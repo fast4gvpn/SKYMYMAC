@@ -85,6 +85,7 @@ public final class NTFSManager: ObservableObject, SkyModule {
     @Published public private(set) var detectedDriver: NTFSDriverKind = .none
     @Published public private(set) var volumes: [NTFSVolumeItem] = []
     @Published public private(set) var busyPartitionID: String?
+    @Published public private(set) var isInstallingDriver: Bool = false
     @Published public private(set) var statusMessage: String?
     @Published public private(set) var statusIsError: Bool = false
 
@@ -96,7 +97,6 @@ public final class NTFSManager: ObservableObject, SkyModule {
     private var failureCounts: [String: Int] = [:]
     private var suppressedWholeDisksUntil: [String: Date] = [:]
     private var pendingPassTask: Task<Void, Never>?
-    private var lastInstallerLaunchAt: Date?
 
     private init() {
         if UserDefaults.standard.object(forKey: "skymymac_ntfs_auto_rw") != nil {
@@ -429,8 +429,8 @@ public final class NTFSManager: ObservableObject, SkyModule {
         if detectedDriver == .none {
             statusIsError = true
             statusMessage = tr(
-                "Chưa có driver ghi NTFS. Bấm 'Cài qua Brew' bên dưới để cài miễn phí (không cần vào Recovery).",
-                "No NTFS R/W driver found. Click 'Install via Brew' below."
+                "Chưa có driver ghi NTFS. Bấm 'Cài 1 chạm' ở trên để tự cài FUSE-T + NTFS-3G miễn phí (không cần Brew hay Recovery).",
+                "No NTFS R/W driver found. Click '1-Click Install' above for free kextless FUSE-T + NTFS-3G (no Brew/Recovery)."
             )
             return
         }
@@ -520,140 +520,174 @@ public final class NTFSManager: ObservableObject, SkyModule {
         NSWorkspace.shared.open(URL(fileURLWithPath: volume.mountPath))
     }
 
-    /// Generates a self-contained installer script that installs Homebrew (if missing), FUSE-T (kext-less), and NTFS-3G linked directly against libfuse-t.
-    public nonisolated static func openSourceInstallerScriptContents() -> String {
-        #"""
-        #!/bin/bash
-        set -e
+    public nonisolated static let fuseTPkgURL = URL(
+        string: "https://github.com/macos-fuse-t/fuse-t/releases/download/1.2.9/fuse-t-macos-installer-1.2.9.pkg"
+    )!
 
-        echo "=================================================="
-        echo "  SkyMyMac — Cài đặt tự động FUSE-T + NTFS-3G"
-        echo "  (Không cần vào Recovery tắt bảo mật SIP)"
-        echo "=================================================="
-        echo ""
+    public nonisolated static func bundledNTFSBinaries() -> (ntfs3g: URL, ntfsfix: URL)? {
+        let fm = FileManager.default
+        var candidateRoots: [URL] = []
+        if let res = Bundle.main.resourceURL {
+            candidateRoots.append(res.appendingPathComponent("ntfs"))
+        }
+        let cwdNTFS = URL(fileURLWithPath: fm.currentDirectoryPath).appendingPathComponent("Resources/ntfs")
+        candidateRoots.append(cwdNTFS)
 
-        load_brew_env() {
-          if [ -x /opt/homebrew/bin/brew ]; then
-            eval "$(/opt/homebrew/bin/brew shellenv)"
-            return 0
-          elif [ -x /usr/local/bin/brew ]; then
-            eval "$(/usr/local/bin/brew shellenv)"
-            return 0
-          fi
-          return 1
+        for root in candidateRoots {
+            let bin3g = root.appendingPathComponent("ntfs-3g")
+            let binFix = root.appendingPathComponent("ntfsfix")
+            if fm.fileExists(atPath: bin3g.path), fm.fileExists(atPath: binFix.path) {
+                return (bin3g, binFix)
+            }
+        }
+        return nil
+    }
+
+    public nonisolated static func isFuseTInstalled() -> Bool {
+        let fm = FileManager.default
+        return fm.fileExists(atPath: "/Library/Application Support/fuse-t")
+            || fm.fileExists(atPath: "/usr/local/lib/libfuse-t.dylib")
+    }
+
+    public nonisolated static func buildDirectInstallCommand(
+        fuseTPkgPath: String?,
+        ntfs3gPath: String,
+        ntfsfixPath: String
+    ) -> String {
+        func shQuote(_ s: String) -> String {
+            "'" + s.replacingOccurrences(of: "'", with: "'\\''") + "'"
+        }
+        var lines: [String] = ["set -e"]
+        if let pkg = fuseTPkgPath {
+            lines.append("/usr/sbin/installer -pkg \(shQuote(pkg)) -target /")
+            lines.append("rm -f \(shQuote(pkg))")
+        }
+        lines.append("mkdir -p /usr/local/bin")
+        lines.append("cp -f \(shQuote(ntfs3gPath)) /usr/local/bin/ntfs-3g")
+        lines.append("cp -f \(shQuote(ntfsfixPath)) /usr/local/bin/ntfsfix")
+        lines.append("chmod 755 /usr/local/bin/ntfs-3g /usr/local/bin/ntfsfix")
+        lines.append("xattr -dr com.apple.quarantine /usr/local/bin/ntfs-3g /usr/local/bin/ntfsfix 2>/dev/null || true")
+        return lines.joined(separator: " && ")
+    }
+
+    /// 1-click zero-Brew installer: downloads official kext-less FUSE-T .pkg (no Recovery/SIP needed) and installs bundled universal ntfs-3g + ntfsfix with a single macOS admin prompt.
+    public func installOpenSourceDriver() {
+        guard !isInstallingDriver else { return }
+        guard let bins = Self.bundledNTFSBinaries() else {
+            statusIsError = true
+            statusMessage = tr(
+                "Không tìm thấy gói ntfs-3g đi kèm trong ứng dụng. Vui lòng tải lại bản phát hành mới nhất.",
+                "Bundled ntfs-3g binaries not found inside app bundle. Please re-download the latest release."
+            )
+            return
         }
 
-        # 1. Nạp Homebrew nếu đã có sẵn nhưng chưa nằm trong PATH
-        load_brew_env || true
+        isInstallingDriver = true
+        statusIsError = false
+        let needFuseT = !Self.isFuseTInstalled()
+        statusMessage = needFuseT
+            ? tr("Đang tải FUSE-T chính chủ (không cần Brew)...", "Downloading official FUSE-T (no Brew required)...")
+            : tr("Đang cài đặt NTFS-3G (nhập mật khẩu Mac nếu được hỏi)...", "Installing NTFS-3G (enter Mac password if prompted)...")
 
-        # 2. Tự động cài Homebrew nếu máy mới chưa có brew
-        if ! command -v brew >/dev/null 2>&1; then
-          echo "🍺 [1/3] Máy mới chưa có Homebrew. Đang tự động cài Homebrew..."
-          echo "👉 Nếu được hỏi Password, hãy nhập mật khẩu mở máy Mac (khi gõ sẽ không hiện ký tự) rồi bấm Enter."
-          echo ""
-          /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
-          if ! load_brew_env; then
-            echo "❌ Không tìm thấy Homebrew sau khi cài. Vui lòng thử lại."
-            exit 1
-          fi
-          SHELLENV_LINE="eval \"\$($(command -v brew) shellenv)\""
-          if [ ! -f "$HOME/.zprofile" ] || ! grep -Fq "brew shellenv" "$HOME/.zprofile" 2>/dev/null; then
-            echo "$SHELLENV_LINE" >> "$HOME/.zprofile"
-          fi
-        else
-          echo "✅ [1/3] Đã có sẵn Homebrew: $(command -v brew)"
-        fi
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            var downloadedPkgURL: URL?
 
-        BREW_PREFIX="$(brew --prefix)"
-        export PATH="$BREW_PREFIX/bin:$BREW_PREFIX/sbin:$PATH"
+            do {
+                if needFuseT {
+                    let (tempFile, response) = try await URLSession.shared.download(from: Self.fuseTPkgURL)
+                    if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
+                        throw NSError(
+                            domain: "SkyMyMac.NTFS",
+                            code: http.statusCode,
+                            userInfo: [NSLocalizedDescriptionKey: "HTTP \(http.statusCode)"]
+                        )
+                    }
+                    let dest = FileManager.default.temporaryDirectory.appendingPathComponent("skymymac-fuse-t-\(UUID().uuidString).pkg")
+                    try? FileManager.default.removeItem(at: dest)
+                    try FileManager.default.moveItem(at: tempFile, to: dest)
+                    downloadedPkgURL = dest
+                }
 
-        if ! xcode-select -p >/dev/null 2>&1; then
-          echo "🛠 Đang kích hoạt Apple Command Line Tools (bấm Cài đặt / Install nếu có hộp thoại hiện ra)..."
-          xcode-select --install 2>/dev/null || true
-          until xcode-select -p >/dev/null 2>&1; do
-            sleep 3
-          done
-        fi
+                self.statusMessage = tr(
+                    "Đang cài đặt FUSE-T + NTFS-3G — nhập mật khẩu Mac 1 lần trong hộp thoại hiện ra...",
+                    "Installing FUSE-T + NTFS-3G — enter your Mac password once in the prompt..."
+                )
 
-        # 3. Cài FUSE-T (kext-less, không cần tắt SIP)
-        if [ ! -d "/Library/Application Support/fuse-t" ] && [ ! -f "/usr/local/lib/libfuse-t.dylib" ]; then
-          echo ""
-          echo "📦 [2/3] Đang cài đặt FUSE-T (có thể hỏi mật khẩu Mac để cài gói .pkg)..."
-          brew install --cask fuse-t
-        else
-          echo "✅ [2/3] Đã có sẵn FUSE-T."
-        fi
+                let shellCmd = Self.buildDirectInstallCommand(
+                    fuseTPkgPath: downloadedPkgURL?.path,
+                    ntfs3gPath: bins.ntfs3g.path,
+                    ntfsfixPath: bins.ntfsfix.path
+                )
 
-        # 4. Biên dịch & cài NTFS-3G liên kết trực tiếp với libfuse-t
-        if [ ! -x /usr/local/bin/ntfs-3g ] && [ ! -x "$BREW_PREFIX/bin/ntfs-3g" ]; then
-          echo ""
-          echo "🔧 [3/3] Đang cài công cụ biên dịch & NTFS-3G tương thích FUSE-T..."
-          brew install git autoconf automake libtool pkgconf libgcrypt
-          BUILD_DIR="/tmp/skymymac-ntfs3g-build"
-          rm -rf "$BUILD_DIR"
-          git clone --depth 1 https://github.com/macos-fuse-t/ntfs-3g "$BUILD_DIR"
-          cd "$BUILD_DIR"
-          mkdir -p m4
-          export LIBTOOLIZE=glibtoolize
-          export ACLOCAL_PATH="$BREW_PREFIX/share/aclocal:${ACLOCAL_PATH:-}"
-          export PKG_CONFIG_PATH="/usr/local/lib/pkgconfig:$BREW_PREFIX/lib/pkgconfig:${PKG_CONFIG_PATH:-}"
-          export CPPFLAGS="-I/usr/local/include/fuse"
-          export LDFLAGS="-L/usr/local/lib -lfuse-t -Wl,-rpath,/usr/local/lib"
-          ./autogen.sh
-          ./configure \
-            --prefix=/usr/local \
-            --exec-prefix=/usr/local \
-            --bindir=/usr/local/bin \
-            --sbindir=/usr/local/bin \
-            --with-fuse=external \
-            --disable-crypto \
-            --disable-mount-helper
-          make -j"$(sysctl -n hw.ncpu)"
-          sudo make install
-          cd /tmp
-          rm -rf "$BUILD_DIR"
-        else
-          echo "✅ [3/3] Đã có sẵn NTFS-3G."
-        fi
+                let result: (exitCode: Int32, output: String) = await withCheckedContinuation { continuation in
+                    DispatchQueue.global(qos: .userInitiated).async {
+                        let escaped = shellCmd
+                            .replacingOccurrences(of: "\\", with: "\\\\")
+                            .replacingOccurrences(of: "\"", with: "\\\"")
+                        let appleScript = "do shell script \"\(escaped)\" with administrator privileges"
+                        let proc = Process()
+                        let pipe = Pipe()
+                        proc.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+                        proc.arguments = ["-e", appleScript]
+                        proc.standardOutput = pipe
+                        proc.standardError = pipe
+                        do {
+                            try proc.run()
+                            proc.waitUntilExit()
+                            let data = pipe.fileHandleForReading.readDataToEndOfFile()
+                            let out = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                            continuation.resume(returning: (proc.terminationStatus, out))
+                        } catch {
+                            continuation.resume(returning: (-1, error.localizedDescription))
+                        }
+                    }
+                }
 
-        echo ""
-        echo "✅ Đã cài xong FUSE-T + NTFS-3G cho SkyMyMac!"
-        echo "👉 Bạn có thể đóng Terminal và quay lại SkyMyMac (bấm nút ↻ để kiểm tra)."
-        """#
+                if let pkg = downloadedPkgURL {
+                    try? FileManager.default.removeItem(at: pkg)
+                }
+
+                self.isInstallingDriver = false
+                self.refresh()
+
+                if result.exitCode == 0, self.detectedDriver != .none {
+                    self.statusIsError = false
+                    self.statusMessage = tr(
+                        "Đã cài xong FUSE-T + NTFS-3G! Đang tự mở Đọc/Ghi cho các ổ NTFS...",
+                        "Installed FUSE-T + NTFS-3G! Unlocking NTFS drives..."
+                    )
+                    if self.isAutoRemountEnabled {
+                        self.failureCounts.removeAll()
+                        self.enqueueAllReadOnlyVolumes()
+                    }
+                } else if result.output.lowercased().contains("user canceled") || result.output.contains("-128") {
+                    self.statusIsError = false
+                    self.statusMessage = tr(
+                        "Đã huỷ cài đặt. Bấm 'Cài 1 chạm' khi bạn muốn cài.",
+                        "Installation canceled. Click '1-Click Install' whenever you're ready."
+                    )
+                } else {
+                    self.statusIsError = true
+                    self.statusMessage = result.output.isEmpty
+                        ? tr("Cài đặt FUSE-T + NTFS-3G thất bại.", "FUSE-T + NTFS-3G installation failed.")
+                        : result.output
+                }
+            } catch {
+                if let pkg = downloadedPkgURL {
+                    try? FileManager.default.removeItem(at: pkg)
+                }
+                self.isInstallingDriver = false
+                self.statusIsError = true
+                self.statusMessage = tr(
+                    "Không tải được FUSE-T: \(error.localizedDescription)",
+                    "Failed to download FUSE-T: \(error.localizedDescription)"
+                )
+            }
+        }
     }
 
     public func installOpenSourceDriverInTerminal() {
-        // Prevent opening duplicate Terminal windows when double-clicked
-        if let last = lastInstallerLaunchAt, Date().timeIntervalSince(last) < 2.5 {
-            return
-        }
-        lastInstallerLaunchAt = Date()
-
-        let scriptURL = URL(fileURLWithPath: "/tmp/skymymac-install-ntfs.sh")
-        do {
-            try Self.openSourceInstallerScriptContents().write(to: scriptURL, atomically: true, encoding: .utf8)
-            try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: scriptURL.path)
-        } catch {
-            statusIsError = true
-            statusMessage = error.localizedDescription
-            return
-        }
-
-        statusIsError = false
-        statusMessage = tr(
-            "Đã mở Terminal để tự cài Homebrew, FUSE-T & NTFS-3G. Nếu được hỏi mật khẩu Mac, hãy nhập rồi bấm Enter.",
-            "Opened Terminal to auto-install Homebrew, FUSE-T & NTFS-3G. Enter your Mac password if prompted."
-        )
-
-        let appleScript = """
-        tell application "Terminal"
-            activate
-            do script "bash /tmp/skymymac-install-ntfs.sh"
-        end tell
-        """
-        let proc = Process()
-        proc.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
-        proc.arguments = ["-e", appleScript]
-        try? proc.run()
+        installOpenSourceDriver()
     }
 }

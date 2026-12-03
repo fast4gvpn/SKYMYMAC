@@ -1133,19 +1133,27 @@ private struct NTFSRWCardView: View {
                 VStack(alignment: .leading, spacing: 5) {
                     HStack(spacing: 6) {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(tr("Cài miễn phí FUSE-T + NTFS-3G (không cần vào Recovery tắt bảo mật):", "Install free kextless FUSE-T + NTFS-3G (no Recovery needed):"))
+                            Text(tr("Cài miễn phí FUSE-T + NTFS-3G (không cần Brew / Terminal / Recovery):", "Install free kextless FUSE-T + NTFS-3G (no Brew / Terminal / Recovery):"))
                                 .font(.system(size: 10))
                                 .foregroundColor(Tone.muted)
-                            Text(tr("Tự cài cả Homebrew nếu máy mới chưa có. Nếu Terminal hỏi Password, hãy nhập mật khẩu máy.", "Auto-installs Homebrew if missing on a new Mac. Enter Mac password if prompted."))
+                            Text(tr("1. Bấm 'Cài 1 chạm'  →  2. Nhập mật khẩu Mac 1 lần  →  3. Tự mở Đọc/Ghi NTFS ngay.", "1. Click '1-Click Install'  →  2. Enter Mac password once  →  3. Drives unlock automatically."))
                                 .font(.system(size: 9))
                                 .foregroundColor(Tone.muted.opacity(0.85))
                         }
                         Spacer()
-                        Button(tr("Cài tự động", "Auto Install")) {
-                            ntfs.installOpenSourceDriverInTerminal()
+                        Button(action: { ntfs.installOpenSourceDriver() }) {
+                            HStack(spacing: 4) {
+                                if ntfs.isInstallingDriver {
+                                    ProgressView()
+                                        .controlSize(.mini)
+                                        .scaleEffect(0.75)
+                                }
+                                Text(ntfs.isInstallingDriver ? tr("Đang cài...", "Installing...") : tr("Cài 1 chạm", "1-Click Install"))
+                            }
                         }
                         .buttonStyle(.borderedProminent)
                         .controlSize(.mini)
+                        .disabled(ntfs.isInstallingDriver)
                     }
                 }
             }

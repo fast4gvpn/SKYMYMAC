@@ -102,25 +102,27 @@ struct HardwareTests {
     }
 
     @Test
-    func ntfsInstallerScriptSyntaxAndFlow() throws {
-        let script = NTFSManager.openSourceInstallerScriptContents()
-        #expect(script.contains("/opt/homebrew/bin/brew"))
-        #expect(script.contains("Homebrew/install/HEAD/install.sh"))
-        #expect(script.contains("brew install --cask fuse-t"))
-        #expect(script.contains("https://github.com/macos-fuse-t/ntfs-3g"))
-        #expect(script.contains("--disable-mount-helper"))
-        #expect(!script.contains("gromgit/fuse"))
-        #expect(!script.contains("ntfs-3g-mac"))
+    func ntfsDirectInstallCommandAndBundledBinaries() {
+        let cmdWithPkg = NTFSManager.buildDirectInstallCommand(
+            fuseTPkgPath: "/tmp/fuse-t.pkg",
+            ntfs3gPath: "/Applications/SkyMyMac.app/Contents/Resources/ntfs/ntfs-3g",
+            ntfsfixPath: "/Applications/SkyMyMac.app/Contents/Resources/ntfs/ntfsfix"
+        )
+        #expect(cmdWithPkg.contains("/usr/sbin/installer -pkg '/tmp/fuse-t.pkg' -target /"))
+        #expect(cmdWithPkg.contains("cp -f '/Applications/SkyMyMac.app/Contents/Resources/ntfs/ntfs-3g' /usr/local/bin/ntfs-3g"))
+        #expect(cmdWithPkg.contains("cp -f '/Applications/SkyMyMac.app/Contents/Resources/ntfs/ntfsfix' /usr/local/bin/ntfsfix"))
+        #expect(!cmdWithPkg.contains("brew"))
 
-        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("test_skymymac_ntfs_\(UUID().uuidString).sh")
-        defer { try? FileManager.default.removeItem(at: tmp) }
-        try script.write(to: tmp, atomically: true, encoding: .utf8)
+        let cmdNoPkg = NTFSManager.buildDirectInstallCommand(
+            fuseTPkgPath: nil,
+            ntfs3gPath: "/tmp/ntfs-3g",
+            ntfsfixPath: "/tmp/ntfsfix"
+        )
+        #expect(!cmdNoPkg.contains("/usr/sbin/installer"))
+        #expect(cmdNoPkg.contains("chmod 755 /usr/local/bin/ntfs-3g /usr/local/bin/ntfsfix"))
 
-        let proc = Process()
-        proc.executableURL = URL(fileURLWithPath: "/bin/bash")
-        proc.arguments = ["-n", tmp.path]
-        try proc.run()
-        proc.waitUntilExit()
-        #expect(proc.terminationStatus == 0)
+        // Bundled universal binaries must exist in repo Resources/ntfs
+        let bins = NTFSManager.bundledNTFSBinaries()
+        #expect(bins != nil)
     }
 }

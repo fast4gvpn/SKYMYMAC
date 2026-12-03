@@ -23,7 +23,7 @@ cp "$BINARY" "${MACOS}/"
 
 if [ -d "Resources" ]; then
     cp -R Resources/* "${RESOURCES}/"
-    chmod +x "${RESOURCES}/smc" "${RESOURCES}/skymac-power" "${RESOURCES}/install-helper.sh" 2>/dev/null || true
+    chmod +x "${RESOURCES}/smc" "${RESOURCES}/skymac-power" "${RESOURCES}/install-helper.sh" "${RESOURCES}/ntfs/ntfs-3g" "${RESOURCES}/ntfs/ntfsfix" 2>/dev/null || true
 fi
 
 cat > "${CONTENTS}/Info.plist" << 'PLIST'
@@ -43,9 +43,9 @@ cat > "${CONTENTS}/Info.plist" << 'PLIST'
     <key>CFBundleIconFile</key>
     <string>AppIcon</string>
     <key>CFBundleVersion</key>
-    <string>1.4.2</string>
+    <string>1.4.3</string>
     <key>CFBundleShortVersionString</key>
-    <string>1.4.2</string>
+    <string>1.4.3</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>LSMinimumSystemVersion</key>
