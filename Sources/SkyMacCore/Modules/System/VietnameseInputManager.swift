@@ -7,7 +7,7 @@ import Combine
 public final class VietnameseInputManager: ObservableObject, SkyModule {
     public static let shared = VietnameseInputManager()
     public let moduleID = "vietnamese_input"
-    public static let syntheticEventMarker: Int64 = 0x534B_594D
+    public nonisolated static let syntheticEventMarker: Int64 = 0x534B_594D
 
     private enum InjectionMode: Equatable {
         case fast(UInt32, UInt32, UInt32)
@@ -248,6 +248,13 @@ public final class VietnameseInputManager: ObservableObject, SkyModule {
 
     public func toggleEnabled() {
         isEnabled.toggle()
+        HUDToastManager.shared.show(
+            icon: isEnabled ? "character.textbox" : "keyboard",
+            title: isEnabled ? tr("Gõ Tiếng Việt (VI)", "Vietnamese Input (VI)") : tr("Gõ Tiếng Anh (EN)", "English Input (EN)"),
+            subtitle: isEnabled ? method.title : tr("Đã tạm tắt bộ gõ", "Direct English typing"),
+            tint: isEnabled ? Tone.good : Tone.muted,
+            duration: 0.95
+        )
     }
 
     public func resetBuffer() {

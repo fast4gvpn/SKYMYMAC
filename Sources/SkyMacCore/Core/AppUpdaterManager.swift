@@ -27,7 +27,7 @@ public final class AppUpdaterManager: ObservableObject, SkyModule {
     @Published public private(set) var latestVersionTag: String?
     @Published public var isAutoUpdateEnabled: Bool {
         didSet {
-            UserDefaults.standard.set(isAutoUpdateEnabled, forKey: "skymymac_auto_update_github")
+            UserDefaults.standard.set(isAutoUpdateEnabled, forKey: "skymymac_auto_update_github_v2")
             if isAutoUpdateEnabled {
                 Task { @MainActor [weak self] in
                     await self?.checkForUpdates(silent: true, autoInstallIfNewer: true)
@@ -46,10 +46,11 @@ public final class AppUpdaterManager: ObservableObject, SkyModule {
     }
 
     private init() {
-        if UserDefaults.standard.object(forKey: "skymymac_auto_update_github") != nil {
-            self.isAutoUpdateEnabled = UserDefaults.standard.bool(forKey: "skymymac_auto_update_github")
+        if UserDefaults.standard.object(forKey: "skymymac_auto_update_github_v2") != nil {
+            self.isAutoUpdateEnabled = UserDefaults.standard.bool(forKey: "skymymac_auto_update_github_v2")
         } else {
-            self.isAutoUpdateEnabled = true
+            // Default false so background checks show the "⬆ v1.x.x" badge without unexpectedly restarting the app mid-work
+            self.isAutoUpdateEnabled = false
         }
     }
 

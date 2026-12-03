@@ -326,6 +326,36 @@ public final class MouseBoostManager: NSObject, ObservableObject, SkyModule {
                         PinScreenshotManager.shared.pinImage(img, title: first.lastPathComponent)
                     }
                 })
+
+                let imageURLs = ImageToolsManager.filterImageURLs(selectedURLs)
+                if !imageURLs.isEmpty {
+                    let imgMenuRoot = NSMenuItem(
+                        title: tr("Xử lý Ảnh nhanh (\(imageURLs.count) ảnh: Nén / Đổi đuôi / OCR)", "Quick Image Tools (\(imageURLs.count): Compress / Convert / OCR)"),
+                        action: nil,
+                        keyEquivalent: ""
+                    )
+                    imgMenuRoot.image = NSImage(systemSymbolName: "photo.stack.fill", accessibilityDescription: nil)
+                    let imgSub = NSMenu()
+                    imgSub.addItem(makeItem(tr("Bóc chữ trong ảnh (OCR Việt/Anh → Clipboard)", "Extract Text via OCR (VI/EN → Clipboard)"), symbol: "text.viewfinder") {
+                        ScreenOCRManager.shared.recognizeImageFile(at: imageURLs[0])
+                    })
+                    imgSub.addItem(.separator())
+                    imgSub.addItem(makeItem(tr("Nén giảm ~70% dung lượng (.jpg)", "Compress ~70% Smaller (.jpg)"), symbol: "arrow.down.right.and.arrow.up.left") {
+                        ImageToolsManager.shared.processFiles(imageURLs, operation: .compress(quality: 0.68))
+                    })
+                    imgSub.addItem(makeItem(tr("Thu nhỏ chuẩn Full HD 1920px (.jpg)", "Resize Max 1920px Full HD (.jpg)"), symbol: "aspectratio") {
+                        ImageToolsManager.shared.processFiles(imageURLs, operation: .resizeMax(pixels: 1920, quality: 0.84))
+                    })
+                    imgSub.addItem(.separator())
+                    imgSub.addItem(makeItem(tr("Chuyển sang JPG (.jpg)", "Convert to JPG (.jpg)"), symbol: "photo") {
+                        ImageToolsManager.shared.processFiles(imageURLs, operation: .toJPEG(quality: 0.90))
+                    })
+                    imgSub.addItem(makeItem(tr("Chuyển sang PNG (.png)", "Convert to PNG (.png)"), symbol: "photo.fill") {
+                        ImageToolsManager.shared.processFiles(imageURLs, operation: .toPNG)
+                    })
+                    imgMenuRoot.submenu = imgSub
+                    menu.addItem(imgMenuRoot)
+                }
             }
 
             if selectedURLs.contains(where: { ["app", "dmg", "pkg"].contains($0.pathExtension.lowercased()) }) {

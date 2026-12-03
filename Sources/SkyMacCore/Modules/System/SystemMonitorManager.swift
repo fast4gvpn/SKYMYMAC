@@ -298,8 +298,9 @@ public final class SystemMonitorManager: ObservableObject, SkyModule {
             if IORegistryEntryCreateCFProperties(service, &props, kCFAllocatorDefault, 0) == KERN_SUCCESS,
                let dict = props?.takeRetainedValue() as? [String: Any],
                let perf = dict["PerformanceStatistics"] as? [String: Any] {
-                if let util = perf["Device Utilization %"] as? Double { return util }
-                if let util = perf["Device Utilization %"] as? Int { return Double(util) }
+                if let num = perf["Device Utilization %"] as? NSNumber { return num.doubleValue }
+                if let num = perf["Renderer Utilization %"] as? NSNumber { return num.doubleValue }
+                if let num = perf["Tiler Utilization %"] as? NSNumber { return num.doubleValue }
             }
         }
         return nil

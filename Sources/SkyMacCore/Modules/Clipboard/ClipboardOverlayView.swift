@@ -290,6 +290,29 @@ private final class ClipboardThumbnailCache: @unchecked Sendable {
     }
 }
 
+@MainActor
+public final class ClipHoverPreviewModel: ObservableObject {
+    @Published public var item: ClipItem?
+    @Published public var imageURL: URL?
+    public init() {}
+}
+
+public struct ClipHoverPreviewHostView: View {
+    @ObservedObject var model: ClipHoverPreviewModel
+
+    public init(model: ClipHoverPreviewModel) {
+        self.model = model
+    }
+
+    public var body: some View {
+        if let item = model.item {
+            ClipHoverPreviewCard(item: item, imageURL: model.imageURL)
+        } else {
+            Color.clear.frame(width: 340, height: 300)
+        }
+    }
+}
+
 public struct ClipHoverPreviewCard: View {
     public let item: ClipItem
     public let imageURL: URL?

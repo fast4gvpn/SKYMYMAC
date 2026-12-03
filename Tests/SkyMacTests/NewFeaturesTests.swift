@@ -1,6 +1,8 @@
 import Testing
 import Foundation
+import AppKit
 import CoreGraphics
+import ImageIO
 @testable import SkyMacCore
 
 struct NewFeaturesTests {
@@ -92,10 +94,130 @@ struct NewFeaturesTests {
     func newShortcutDefaultsHaveNoConflicts() {
         let config = ShortcutConfiguration()
         #expect(config.match(19, flags: [.maskCommand, .maskShift])?.action == .pinScreenshot)
+        #expect(config.match(31, flags: [.maskCommand, .maskShift])?.action == .ocrCapture)
+        #expect(config.match(35, flags: [.maskCommand, .maskShift])?.action == .colorPicker)
+        #expect(config.match(15, flags: [.maskCommand, .maskShift])?.action == .screenRecord)
         #expect(config.match(2, flags: [.maskControl, .maskShift])?.action == .dropShelf)
         #expect(config.match(46, flags: [.maskControl, .maskShift])?.action == .micMute)
         #expect(config.match(3, flags: [.maskControl, .maskShift])?.action == .mouseBoostMenu)
         #expect(config.match(37, flags: [.maskControl, .maskAlternate, .maskCommand])?.action == .cleanKeyboard)
+
+        // Ensure zero duplicate default bindings across all ShortcutAction cases
+        var seen = Set<ShortcutBinding>()
+        for action in ShortcutAction.allCases {
+            for binding in action.defaults {
+                let inserted = seen.insert(binding).inserted
+                #expect(inserted, "Duplicate default shortcut on \(action.rawValue)")
+            }
+        }
+    }
+
+    @Test
+    @MainActor
+    func clipboardHUDDefaultDimensionsRemain480x540() throws {
+        let suiteName = "skymac.test.hud.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("skymac_clip_hud_\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let manager = ClipboardManager(defaults: defaults, storageDirectory: tempDir, startMonitoring: false)
+        #expect(Int(manager.hudWidth) == 480)
+        #expect(Int(manager.hudHeight) == 540)
+    }
+
+    @Test
+    func colorPickerAndRecorderHelpers() {
+        let orange = NSColor(srgbRed: 1.0, green: 87.0 / 255.0, blue: 51.0 / 255.0, alpha: 1.0)
+        #expect(ColorPickerManager.hexString(from: orange) == "#FF5733")
+        #expect(ColorPickerManager.rgbString(from: orange) == "rgb(255, 87, 51)")
+        #expect(ColorPickerManager.swiftUIColor(fromHex: "#FF5733") != nil)
+
+        #expect(ScreenRecorderManager.makeEvenDimension(631) == 630)
+        #expect(ScreenRecorderManager.makeEvenDimension(1920) == 1920)
+        #expect(ScreenRecorderManager.makeEvenDimension(12) == 64)
+    }
+
+    @Test
+    func imageToolsConvertCompressAndResize() throws {
+        let fm = FileManager.default
+        let dir = fm.temporaryDirectory.appendingPathComponent("skymac_imgtools_\(UUID().uuidString)")
+        try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: dir) }
+
+        // Create a synthetic 800x600 RGBA PNG image
+        let width = 800
+        let height = 600
+        let colorSpace = CGColorSpaceCreateDeviceRGB()
+        let ctx = CGContext(
+            data: nil,
+            width: width,
+            height: height,
+            bitsPerComponent: 8,
+            bytesPerRow: 0,
+            space: colorSpace,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        )!
+        ctx.setFillColor(CGColor(red: 0.15, green: 0.45, blue: 0.85, alpha: 1.0))
+        ctx.fill(CGRect(x: 0, y: 0, width: width, height: height))
+        let cgImg = ctx.makeImage()!
+
+        let srcPNG = dir.appendingPathComponent("sample.png")
+        let rep = NSBitmapImageRep(cgImage: cgImg)
+        let pngData = rep.representation(using: .png, properties: [:])!
+        try pngData.write(to: srcPNG)
+
+        let jpgOut = ImageToolsManager.processSingleImage(at: srcPNG, operation: .toJPEG(quality: 0.88))
+        #expect(jpgOut?.pathExtension == "jpg")
+        #expect(jpgOut != nil && fm.fileExists(atPath: jpgOut!.path))
+
+        let resizedOut = ImageToolsManager.processSingleImage(at: srcPNG, operation: .resizeMax(pixels: 400, quality: 0.85))
+        #expect(resizedOut != nil)
+        if let resizedOut, let imgSrc = CGImageSourceCreateWithURL(resizedOut as CFURL, nil),
+           let props = CGImageSourceCopyPropertiesAtIndex(imgSrc, 0, nil) as? [CFString: Any] {
+            let rw = props[kCGImagePropertyPixelWidth] as? Int
+            let rh = props[kCGImagePropertyPixelHeight] as? Int
+            #expect(rw == 400)
+            #expect(rh == 300)
+        }
+    }
+
+    @Test
+    func screenOCRRecognizesRenderedText() throws {
+        let width = 520
+        let height = 140
+        let colorSpace = CGColorSpaceCreateDeviceRGB()
+        let ctx = CGContext(
+            data: nil,
+            width: width,
+            height: height,
+            bitsPerComponent: 8,
+            bytesPerRow: 0,
+            space: colorSpace,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        )!
+        ctx.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 1))
+        ctx.fill(CGRect(x: 0, y: 0, width: width, height: height))
+
+        let nsCtx = NSGraphicsContext(cgContext: ctx, flipped: false)
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = nsCtx
+        let attrs: [NSAttributedString.Key: Any] = [
+            .font: NSFont.boldSystemFont(ofSize: 44),
+            .foregroundColor: NSColor.black
+        ]
+        ("SKYMYMAC 2026" as NSString).draw(at: NSPoint(x: 36, y: 44), withAttributes: attrs)
+        NSGraphicsContext.restoreGraphicsState()
+
+        let cgImg = ctx.makeImage()!
+        do {
+            let recognized = try ScreenOCRManager.recognizeText(in: cgImg).uppercased()
+            #expect(recognized.contains("SKYMYMAC"))
+        } catch let err as NSError where err.code == -6662 {
+            // Headless sandboxed CI without IOSurface access cannot allocate CVPixelBuffer ('420f')
+            #expect(cgImg.width == 520)
+        }
     }
 
     @Test

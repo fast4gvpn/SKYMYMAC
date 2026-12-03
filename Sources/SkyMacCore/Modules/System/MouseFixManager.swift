@@ -45,15 +45,13 @@ public final class MouseFixManager: ObservableObject, SkyModule {
         static let reverseHorizontal = "skymymac_mouse_reverse_horiz"
         static let scrollMultiplier = "skymymac_mouse_scroll_multiplier"
         static let sideButtons = "skymymac_mouse_side_buttons"
+        static let missionControlChord = "skymymac_mouse_mission_control_chord"
     }
 
     @Published public var isReverseScrollEnabled: Bool {
         didSet {
             UserDefaults.standard.set(isReverseScrollEnabled, forKey: Keys.reverseScroll)
-            KeyInterceptor.shared.updateMouseFixFlags(
-                reverseScroll: isReverseScrollEnabled,
-                sideButtons: isSideButtonsEnabled
-            )
+            syncInterceptorFlags()
         }
     }
 
@@ -72,10 +70,15 @@ public final class MouseFixManager: ObservableObject, SkyModule {
     @Published public var isSideButtonsEnabled: Bool {
         didSet {
             UserDefaults.standard.set(isSideButtonsEnabled, forKey: Keys.sideButtons)
-            KeyInterceptor.shared.updateMouseFixFlags(
-                reverseScroll: isReverseScrollEnabled,
-                sideButtons: isSideButtonsEnabled
-            )
+            syncInterceptorFlags()
+        }
+    }
+
+    /// Press Left + Right mouse buttons simultaneously (<= 300ms) -> Open Mission Control (like 3-finger swipe up).
+    @Published public var isMissionControlChordEnabled: Bool {
+        didSet {
+            UserDefaults.standard.set(isMissionControlChordEnabled, forKey: Keys.missionControlChord)
+            syncInterceptorFlags()
         }
     }
 
@@ -85,12 +88,22 @@ public final class MouseFixManager: ObservableObject, SkyModule {
         let savedMult = UserDefaults.standard.double(forKey: Keys.scrollMultiplier)
         self.scrollMultiplier = savedMult >= 1.0 ? min(3.0, savedMult) : 1.0
         self.isSideButtonsEnabled = UserDefaults.standard.bool(forKey: Keys.sideButtons)
+        if UserDefaults.standard.object(forKey: Keys.missionControlChord) != nil {
+            self.isMissionControlChordEnabled = UserDefaults.standard.bool(forKey: Keys.missionControlChord)
+        } else {
+            self.isMissionControlChordEnabled = true
+        }
     }
 
     public func start() {
+        syncInterceptorFlags()
+    }
+
+    private func syncInterceptorFlags() {
         KeyInterceptor.shared.updateMouseFixFlags(
             reverseScroll: isReverseScrollEnabled,
-            sideButtons: isSideButtonsEnabled
+            sideButtons: isSideButtonsEnabled,
+            missionControlChord: isMissionControlChordEnabled
         )
     }
 

@@ -108,6 +108,12 @@ public final class AudioDeviceManager: ObservableObject, SkyModule {
 
     public func toggleMicMute() {
         setMicMuted(!isMicMuted)
+        HUDToastManager.shared.show(
+            icon: isMicMuted ? "mic.slash.fill" : "mic.fill",
+            title: isMicMuted ? tr("Đã TẮT Micro toàn cục", "Microphone MUTED") : tr("Đã BẬT Micro", "Microphone ON"),
+            tint: isMicMuted ? Tone.bad : Tone.good,
+            duration: 1.0
+        )
     }
 
     public func setMicMuted(_ muted: Bool) {

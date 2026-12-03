@@ -22,6 +22,13 @@ let package = Package(
                 .linkedFramework("Carbon"),
                 .linkedFramework("IOBluetooth"),
                 .linkedFramework("ServiceManagement"),
+                .linkedFramework("Vision"),
+                .linkedFramework("AVFoundation"),
+                .linkedFramework("ScreenCaptureKit"),
+                .linkedFramework("CoreMedia"),
+                .linkedFramework("CoreVideo"),
+                .linkedFramework("ImageIO"),
+                .linkedFramework("UniformTypeIdentifiers"),
                 .linkedLibrary("sqlite3")
             ]
         ),

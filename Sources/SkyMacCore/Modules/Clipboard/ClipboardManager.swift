@@ -13,8 +13,8 @@ public final class ClipboardManager: ObservableObject, SkyModule {
         static let enabled = "skymac_clipboard_enabled"
         static let maxItems = "skymac_clipboard_max_items"
         static let autoCleanupDays = "skymac_clipboard_cleanup_days"
-        static let hudWidth = "skymac_clipboard_hud_width_v2"
-        static let hudHeight = "skymac_clipboard_hud_height_v2"
+        static let hudWidth = "skymac_clipboard_hud_width_v3"
+        static let hudHeight = "skymac_clipboard_hud_height_v3"
     }
 
     @Published public var items: [ClipItem] = []
@@ -86,6 +86,7 @@ public final class ClipboardManager: ObservableObject, SkyModule {
     private var lastChangeCount: Int
     private var hudPanel: NSPanel?
     private var previewPanel: NonKeyPreviewPanel?
+    private let previewModel = ClipHoverPreviewModel()
     private var previewedItemID: UUID?
     private var hudDelegate: HUDWindowDelegate?
     private var hudHostingController: NSHostingController<ClipboardOverlayView>?
@@ -415,6 +416,7 @@ public final class ClipboardManager: ObservableObject, SkyModule {
         }
 
         if hudPanel == nil {
+            isApplyingFrameFromCode = true
             let panel = NSPanel(
                 contentRect: NSRect(x: 0, y: 0, width: hudWidth, height: hudHeight),
                 styleMask: [.nonactivatingPanel, .titled, .resizable, .fullSizeContentView],
@@ -430,6 +432,12 @@ public final class ClipboardManager: ObservableObject, SkyModule {
             panel.hasShadow = true
             panel.minSize = NSSize(width: 320, height: 280)
             panel.maxSize = NSSize(width: 900, height: 900)
+
+            let hosting = NSHostingController(rootView: ClipboardOverlayView(manager: self))
+            hosting.sizingOptions = []
+            panel.contentViewController = hosting
+            panel.setContentSize(NSSize(width: hudWidth, height: hudHeight))
+
             let delegate = HUDWindowDelegate(
                 onResize: { [weak self] newSize in
                     guard let self, !self.isApplyingFrameFromCode else { return }
@@ -442,10 +450,9 @@ public final class ClipboardManager: ObservableObject, SkyModule {
             )
             panel.delegate = delegate
             self.hudDelegate = delegate
-            let hosting = NSHostingController(rootView: ClipboardOverlayView(manager: self))
-            panel.contentViewController = hosting
             self.hudPanel = panel
             self.hudHostingController = hosting
+            isApplyingFrameFromCode = false
         }
 
         applyHUDFrameSize()
@@ -470,7 +477,8 @@ public final class ClipboardManager: ObservableObject, SkyModule {
     private func applyHUDFrameSize() {
         guard let panel = hudPanel else { return }
         let targetSize = NSSize(width: hudWidth, height: hudHeight)
-        if abs(panel.frame.width - targetSize.width) > 1 || abs(panel.frame.height - targetSize.height) > 1 {
+        let currentSize = panel.contentLayoutRect.size
+        if abs(currentSize.width - targetSize.width) > 1 || abs(currentSize.height - targetSize.height) > 1 {
             isApplyingFrameFromCode = true
             panel.setContentSize(targetSize)
             isApplyingFrameFromCode = false
@@ -520,6 +528,9 @@ public final class ClipboardManager: ObservableObject, SkyModule {
     public func showHoverPreview(for item: ClipItem) {
         guard isHUDVisible, let hudFrame = hudPanel?.frame else { return }
         previewedItemID = item.id
+        previewModel.item = item
+        previewModel.imageURL = imageURL(for: item)
+
         let panelWidth: CGFloat = 340
         let panelHeight: CGFloat = 300
 
@@ -537,14 +548,15 @@ public final class ClipboardManager: ObservableObject, SkyModule {
             p.isOpaque = false
             p.hasShadow = true
             p.hidesOnDeactivate = false
+            p.ignoresMouseEvents = true
+            let hosting = NSHostingController(rootView: ClipHoverPreviewHostView(model: previewModel))
+            hosting.sizingOptions = []
+            p.contentViewController = hosting
+            p.setContentSize(NSSize(width: panelWidth, height: panelHeight))
             previewPanel = p
         }
 
         guard let panel = previewPanel else { return }
-        panel.contentViewController = NSHostingController(
-            rootView: ClipHoverPreviewCard(item: item, imageURL: imageURL(for: item))
-        )
-        panel.setContentSize(NSSize(width: panelWidth, height: panelHeight))
 
         let screen = NSScreen.screens.first(where: { $0.frame.intersects(hudFrame) }) ?? NSScreen.main
         let vf = screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)

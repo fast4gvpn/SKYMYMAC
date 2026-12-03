@@ -19,7 +19,7 @@ public final class KeyInterceptor: SkyModule {
     public var isClipboardEnabled = true
     public var isCursorBrightnessEnabled = true
     public var isFinderCutPasteEnabled = true
-    public var isMouseChordEnabled = false
+    public private(set) var isMouseChordEnabled = false
     public var isWindowSwitcherEnabled = true
     public var isVietnameseInputEnabled = false {
         didSet {
@@ -55,6 +55,10 @@ public final class KeyInterceptor: SkyModule {
 
     private var leftMouseDown = false
     private var rightMouseDown = false
+    private var leftMouseDownTime: CFAbsoluteTime = 0
+    private var rightMouseDownTime: CFAbsoluteTime = 0
+    private var firstChordPoint: CGPoint = .zero
+    private var lastChordTriggerTime: CFAbsoluteTime = 0
 
     public var onShortcut: ((ShortcutMatch) -> Bool)?
     public var onBrightnessKey: ((_ increase: Bool) -> Bool)?
@@ -72,10 +76,13 @@ public final class KeyInterceptor: SkyModule {
 
     private init() {}
 
-    public func updateMouseFixFlags(reverseScroll: Bool, sideButtons: Bool) {
-        let changed = (isReverseScrollEnabled != reverseScroll) || (isMouseSideButtonsEnabled != sideButtons)
+    public func updateMouseFixFlags(reverseScroll: Bool, sideButtons: Bool, missionControlChord: Bool = false) {
+        let changed = (isReverseScrollEnabled != reverseScroll)
+            || (isMouseSideButtonsEnabled != sideButtons)
+            || (isMouseChordEnabled != missionControlChord)
         isReverseScrollEnabled = reverseScroll
         isMouseSideButtonsEnabled = sideButtons
+        isMouseChordEnabled = missionControlChord
         if changed && isRunning {
             stop()
             start()
@@ -238,21 +245,45 @@ public final class KeyInterceptor: SkyModule {
             onMouseDown?()
         }
 
-        // Mouse Left+Right chord -> Mission Control
+        // Mouse Left+Right simultaneous chord (<= 300ms) -> Mission Control (like 3-finger swipe up)
         if isMouseChordEnabled {
+            let now = CFAbsoluteTimeGetCurrent()
+            let loc = event.location
             switch type {
             case .leftMouseDown:
                 leftMouseDown = true
-                if rightMouseDown {
-                    onMissionControlChord?()
+                leftMouseDownTime = now
+                if !rightMouseDown {
+                    firstChordPoint = loc
+                } else if abs(now - rightMouseDownTime) <= 0.30,
+                          hypot(loc.x - firstChordPoint.x, loc.y - firstChordPoint.y) <= 16,
+                          now - lastChordTriggerTime > 0.55 {
+                    lastChordTriggerTime = now
+                    leftMouseDown = false
+                    rightMouseDown = false
+                    Self.postSyntheticMouseUp(type: .rightMouseUp, button: .right, at: loc)
+                    DispatchQueue.main.async { [weak self] in
+                        self?.onMissionControlChord?()
+                    }
                     return nil
                 }
             case .leftMouseUp:
                 leftMouseDown = false
             case .rightMouseDown:
                 rightMouseDown = true
-                if leftMouseDown {
-                    onMissionControlChord?()
+                rightMouseDownTime = now
+                if !leftMouseDown {
+                    firstChordPoint = loc
+                } else if abs(now - leftMouseDownTime) <= 0.30,
+                          hypot(loc.x - firstChordPoint.x, loc.y - firstChordPoint.y) <= 16,
+                          now - lastChordTriggerTime > 0.55 {
+                    lastChordTriggerTime = now
+                    leftMouseDown = false
+                    rightMouseDown = false
+                    Self.postSyntheticMouseUp(type: .leftMouseUp, button: .left, at: loc)
+                    DispatchQueue.main.async { [weak self] in
+                        self?.onMissionControlChord?()
+                    }
                     return nil
                 }
             case .rightMouseUp:
@@ -333,5 +364,14 @@ public final class KeyInterceptor: SkyModule {
         }
 
         return Unmanaged.passUnretained(event)
+    }
+
+    private nonisolated static func postSyntheticMouseUp(type: CGEventType, button: CGMouseButton, at point: CGPoint) {
+        let src = CGEventSource(stateID: .hidSystemState)
+        guard let up = CGEvent(mouseEventSource: src, mouseType: type, mouseCursorPosition: point, mouseButton: button) else {
+            return
+        }
+        up.setIntegerValueField(.eventSourceUserData, value: VietnameseInputManager.syntheticEventMarker)
+        up.post(tap: .cgSessionEventTap)
     }
 }

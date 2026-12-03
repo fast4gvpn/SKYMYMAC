@@ -90,12 +90,19 @@ public final class SMCClient: @unchecked Sendable {
         return false
     }
 
-    /// Reads valid Apple Silicon CPU/GPU temperature average (°C) from common SMC sensor keys.
+    /// Reads valid Apple Silicon (M1 / M2 / M3 / M4) CPU/SoC temperature average (°C) from SMC sensor keys.
     public func readAverageCPUTemperature() -> Double? {
-        let candidateKeys = ["Tp09", "Tp0T", "Tp01", "Tp05", "Tp0D", "Tp0H", "Tp0L", "Tp0P", "Tp0X", "Tp0b", "Te05", "Te0L", "Te0P", "Te0S"]
+        let candidateKeys = [
+            // M1 / M1 Pro / Max / Ultra
+            "Tp09", "Tp0T", "Tp01", "Tp05", "Tp0D", "Tp0H", "Tp0L", "Tp0P", "Tp0X", "Tp0b", "Te05", "Te0L", "Te0P", "Te0S",
+            // M2 / M2 Pro / Max / Ultra
+            "Tp1h", "Tp1t", "Tp1p", "Tp1l", "Tp0f", "Tp0j",
+            // M3 / M4 / Pro / Max
+            "Tf04", "Tf09", "Tf0A", "Tf0B", "Tf0D", "Tf0E", "Tf44", "Tf49", "Tf4A", "Tf4B", "Tf4D", "Tf4E", "TW0P"
+        ]
         var readings: [Double] = []
         for key in candidateKeys {
-            if let temp = readFloat(key: key), temp > 5.0 && temp < 120.0 {
+            if let temp = readFloat(key: key), temp > 10.0 && temp < 120.0 {
                 readings.append(temp)
             }
         }

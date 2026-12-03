@@ -389,7 +389,7 @@ public struct FooterView: View {
                         NSWorkspace.shared.open(url)
                     }
                 } label: {
-                    Label(tr("Liên hệ Zalo: 0868326832", "Contact Zalo: 0868326832"), systemImage: "message.fill")
+                    Label(tr("Liên hệ Zalo: 08 6832 6832", "Contact Zalo: 08 6832 6832"), systemImage: "message.fill")
                 }
             } label: {
                 HStack(spacing: 4) {
@@ -405,7 +405,7 @@ public struct FooterView: View {
             .menuStyle(.borderlessButton)
             .fixedSize()
             .onHover { isHoveringZalo = $0 }
-            .help(tr("Bấm để báo lỗi qua Zalo 0868326832 hoặc xem thông tin tác giả", "Click to report bugs via Zalo 0868326832"))
+            .help(tr("Bấm để báo lỗi qua Zalo 08 6832 6832 hoặc xem thông tin tác giả", "Click to report bugs via Zalo 08 6832 6832"))
 
             // Subtle, classy Option A Services Showcase Pill
             Button(action: {

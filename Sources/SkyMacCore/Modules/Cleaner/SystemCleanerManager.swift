@@ -136,6 +136,7 @@ public final class SystemCleanerManager: ObservableObject, SkyModule {
     @Published public var customLargeFileDirectory: URL?
     @Published public private(set) var largeFileScannedCount: Int = 0
     @Published public private(set) var largeFileScanNote: String?
+    public var onModalPanelStateChange: ((Bool) -> Void)?
 
     private let homeDirectory: URL
     private var largeFileScanToken: UUID?
@@ -417,6 +418,8 @@ public final class SystemCleanerManager: ObservableObject, SkyModule {
     // MARK: - 3. Large Files Finder
 
     public func pickLargeFileDirectory() {
+        onModalPanelStateChange?(true)
+        defer { onModalPanelStateChange?(false) }
         NSApp.activate(ignoringOtherApps: true)
         let panel = NSOpenPanel()
         panel.canChooseFiles = false

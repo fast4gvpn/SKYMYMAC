@@ -21,6 +21,8 @@ final class SkyMacApp: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private var statusItem: NSStatusItem!
     private var popover: NSPopover!
     private var expandedWindow: NSWindow?
+    private var popoverOutsideClickMonitor: Any?
+    private var isModalPanelOpen: Bool = false
 
     private let modules: [any SkyModule] = [
         PermissionsManager.shared,
@@ -48,6 +50,11 @@ final class SkyMacApp: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         DropShelfManager.shared,
         PinScreenshotManager.shared,
         CleanModeManager.shared,
+        HUDToastManager.shared,
+        ScreenOCRManager.shared,
+        ColorPickerManager.shared,
+        ImageToolsManager.shared,
+        ScreenRecorderManager.shared,
         VietnameseInputManager.shared,
         MouseFixManager.shared,
         MenuBarHiderManager.shared,
@@ -69,12 +76,18 @@ final class SkyMacApp: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
         let pop = NSPopover()
         pop.contentSize = NSSize(width: 380, height: 570)
-        pop.behavior = .semitransient
+        pop.behavior = .transient
         pop.delegate = self
         pop.contentViewController = NSHostingController(rootView: MainView(isExpandedWindow: false, onExpandWindow: { [weak self] in
             self?.openExpandedWindow()
         }))
         popover = pop
+
+        SystemCleanerManager.shared.onModalPanelStateChange = { [weak self] isModal in
+            guard let self else { return }
+            self.isModalPanelOpen = isModal
+            self.popover?.behavior = isModal ? .applicationDefined : .transient
+        }
 
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         if let button = statusItem.button {
@@ -112,17 +125,46 @@ final class SkyMacApp: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             popover.performClose(nil)
         } else {
             DisplayManager.shared.refreshDisplays()
+            NSApp.activate(ignoringOtherApps: true)
             popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
             popover.contentViewController?.view.window?.makeKey()
         }
     }
 
     func popoverDidShow(_ notification: Notification) {
+        installPopoverOutsideMonitor()
         syncUIVisibility()
     }
 
     func popoverDidClose(_ notification: Notification) {
+        removePopoverOutsideMonitor()
         syncUIVisibility()
+    }
+
+    private func installPopoverOutsideMonitor() {
+        removePopoverOutsideMonitor()
+        popoverOutsideClickMonitor = NSEvent.addGlobalMonitorForEvents(
+            matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self, self.popover.isShown, !self.isModalPanelOpen else { return }
+                let mouseLoc = NSEvent.mouseLocation
+                if let btnWin = self.statusItem?.button?.window, btnWin.frame.contains(mouseLoc) {
+                    return
+                }
+                if let popWin = self.popover.contentViewController?.view.window, popWin.frame.contains(mouseLoc) {
+                    return
+                }
+                self.popover.performClose(nil)
+            }
+        }
+    }
+
+    private func removePopoverOutsideMonitor() {
+        if let monitor = popoverOutsideClickMonitor {
+            NSEvent.removeMonitor(monitor)
+            popoverOutsideClickMonitor = nil
+        }
     }
 
     private func syncUIVisibility() {
@@ -274,9 +316,10 @@ final class SkyMacApp: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             return MouseFixManager.shared.handleOtherMouseDown(event)
         }
         interceptor.onMissionControlChord = {
-            NSWorkspace.shared.open(URL(fileURLWithPath: "/System/Applications/Mission Control.app"))
+            let mcURL = URL(fileURLWithPath: "/System/Applications/Mission Control.app")
+            NSWorkspace.shared.openApplication(at: mcURL, configuration: NSWorkspace.OpenConfiguration())
         }
-        interceptor.onShortcut = { match in
+        interceptor.onShortcut = { [weak self] match in
             switch match.action {
             case .clipboard:
                 guard ClipboardManager.shared.isMonitoringEnabled else { return false }
@@ -287,10 +330,34 @@ final class SkyMacApp: NSObject, NSApplicationDelegate, NSPopoverDelegate {
                 DispatchQueue.main.async { WindowSwitcherManager.shared.handleShortcut(reversed: match.reversed) }
                 return true
             case .screenshot:
-                DispatchQueue.main.async { ScreenshotManager.shared.captureInteractiveToClipboard() }
+                DispatchQueue.main.async {
+                    self?.popover.performClose(nil)
+                    ScreenshotManager.shared.captureInteractiveToClipboard()
+                }
                 return true
             case .pinScreenshot:
-                DispatchQueue.main.async { PinScreenshotManager.shared.captureAndPin() }
+                DispatchQueue.main.async {
+                    self?.popover.performClose(nil)
+                    PinScreenshotManager.shared.captureAndPin()
+                }
+                return true
+            case .ocrCapture:
+                DispatchQueue.main.async {
+                    self?.popover.performClose(nil)
+                    ScreenOCRManager.shared.captureInteractiveAndRecognize()
+                }
+                return true
+            case .colorPicker:
+                DispatchQueue.main.async {
+                    self?.popover.performClose(nil)
+                    ColorPickerManager.shared.pickScreenColor()
+                }
+                return true
+            case .screenRecord:
+                DispatchQueue.main.async {
+                    self?.popover.performClose(nil)
+                    ScreenRecorderManager.shared.toggleRecordingShortcut()
+                }
                 return true
             case .dropShelf:
                 DispatchQueue.main.async { DropShelfManager.shared.toggleShelf() }

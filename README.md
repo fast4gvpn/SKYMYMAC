@@ -4,7 +4,7 @@
 
 <p align="center">
   <a href="https://github.com/fast4gvpn/SKYMYMAC/releases/latest"><b>⬇️ Tải bản cài đặt mới nhất (SkyMyMac.zip)</b></a> •
-  <a href="https://zalo.me/0868326832"><b>💬 Hỗ trợ & Báo lỗi qua Zalo (0868326832)</b></a>
+  <a href="https://zalo.me/0868326832"><b>💬 Hỗ trợ & Báo lỗi qua Zalo (08 6832 6832)</b></a>
 </p>
 
 ---
@@ -35,10 +35,16 @@
 - **Menu Chuột Phải Finder (`MouseBoost Pro-style`):**
   - Kích hoạt bằng `⌥ + Chuột phải` (hoặc `⌃ + Chuột phải` / `Chuột giữa` / `⌃⇧F` / menu `Services` gốc của Finder).
   - Tạo nhanh tệp mới (`.txt`, `.md`, `.docx`, `.csv` chuẩn tiếng Việt Excel, `.sh`, `.py`, `.json`, `.html`), tạo nhanh cây thư mục dự án, sao chép đường dẫn POSIX/Terminal, mở thư mục bằng Terminal/VS Code/Cursor, cắt-chuyển file bằng chuột, gỡ chặn Gatekeeper (`xattr -cr`) và xóa vĩnh viễn bỏ qua Thùng rác.
+- **Studio Nhanh (OCR • Chấm Màu • Quay MP4 • Nén Ảnh):**
+  - **Bóc chữ màn hình tức thì (`Screen OCR` — `⌘⇧O`):** Quét vùng bất kỳ trên màn hình (video, PDF khóa copy, ảnh) bằng Neural Engine `Vision.framework`, nhận diện chuẩn Tiếng Việt có dấu & Tiếng Anh và chép thẳng vào Clipboard.
+  - **Kính lúp Chấm mã màu Pixel (`#HEX` — `⌘⇧P`):** Hút màu bất kỳ điểm ảnh nào trên màn hình (`NSColorSampler`), tự lưu lịch sử màu gần đây và chép mã `#HEX`.
+  - **Quay màn hình / vùng chọn trực tiếp ra `.MP4` nhẹ (`⌘⇧R`):** Sử dụng `ScreenCaptureKit` + phần cứng Apple Silicon H.264 xuất thẳng ra `.mp4` gọn nhẹ ngoài Desktop và tự chép vào Clipboard để gửi ngay qua Zalo/Telegram.
+  - **Đổi đuôi & Nén ảnh nhanh ngay trong Chuột phải Finder:** Chọn 1 hoặc hàng loạt ảnh `.heic / .webp / .png / .tiff` → nén giảm ~70% dung lượng, thu nhỏ chuẩn Full HD `1920px`, đổi sang `.jpg` / `.png` hoặc bóc chữ OCR ngay lập tức.
+  - **Thông báo nổi siêu gọn (`HUD Toast`):** Hiển thị viên thuốc trong suốt xuyên chuột khi chuyển `Gõ VI ↔ Gõ EN`, `Tắt/Bật Mic`, `OCR`, `Chấm màu`.
 - **Khay Kéo-Thả Tệp Tạm Thời (`Dropover / Yoink-style` — `⌃⇧D`):** Lắc nhẹ chuột khi đang kéo file để mở khay nổi, gom nhiều tệp từ nhiều thư mục rồi kéo thả một lượt sang ứng dụng đích.
 - **Chụp & Ghim Ảnh Nổi Trên Cùng (`⌘⇧2`) & Chụp Chú Thích (`⌘⇧1`):** Ghim ảnh tham chiếu nổi trên mọi cửa sổ với thanh chỉnh độ mờ và chế độ **Xuyên chuột** (giữ phím `⌥` để tương tác lại).
 - **Lịch sử Clipboard (`Maccy-style` — `⌘⇧C`):** Lưu văn bản, liên kết, mã màu, hình ảnh, tệp tin; tự lọc mật khẩu nhạy cảm; **giữ chuột `0.4s` trên dòng bất kỳ để hiện bảng xem trước nội dung lớn bên cạnh**.
-- **Mac Mouse Fix & Quản lý Cửa sổ:** Đảo chiều cuộn riêng chuột rời (giữ nguyên Trackpad), nút hông chuột Back/Forward, thu gọn icon Menu Bar (`Hidden Bar — ⌥⌘B`), chia cửa sổ nhanh (`Rectangle`), chuyển cửa sổ có ảnh xem trước (`Alt+Tab`), cắt dán `⌘X → ⌘V` trong Finder và **Khóa bàn phím vệ sinh máy (`⌃⌥⌘L`)**.
+- **Mac Mouse Fix & Quản lý Cửa sổ:** Đảo chiều cuộn riêng chuột rời (giữ nguyên Trackpad), nút hông chuột Back/Forward, **bấm đồng thời Chuột Trái + Phải để mở Mission Control (như vuốt 3 ngón Trackpad)**, thu gọn icon Menu Bar (`Hidden Bar — ⌥⌘B`), chia cửa sổ nhanh (`Rectangle`), chuyển cửa sổ có ảnh xem trước (`Alt+Tab`), cắt dán `⌘X → ⌘V` trong Finder và **Khóa bàn phím vệ sinh máy (`⌃⌥⌘L`)**.
 
 ### 4. 🧹 Quản lý Khởi động & Dọn dẹp Hệ thống
 - **Quản lý `LaunchAgents` & Khởi động cùng macOS (`SMAppService`).**
@@ -77,6 +83,10 @@
 | `⌘⇧C` | Mở bảng Lịch sử Clipboard |
 | `⌘⇧1` | Chụp vùng màn hình & Chú thích |
 | `⌘⇧2` | Chụp vùng màn hình & Ghim nổi trên cùng |
+| `⌘⇧O` | Bóc chữ vùng chọn màn hình (OCR Tiếng Việt / Anh) |
+| `⌘⇧P` | Kính lúp chấm mã màu điểm ảnh (`#HEX`) |
+| `⌘⇧R` | Quay vùng chọn / toàn màn hình trực tiếp ra `.MP4` |
+| `Chuột Trái + Phải` | Mở nhanh Mission Control (như vuốt 3 ngón Trackpad) |
 | `⌃⇧D` | Mở / Ẩn Khay kéo-thả tệp tạm (Drop Shelf) |
 | `⌃⇧M` | Tắt / Bật nhanh Micro toàn cục |
 | `⌃⇧F` hoặc `⌥ + Chuột phải` | Mở Menu Chuột phải nâng cao trong Finder |
@@ -107,4 +117,4 @@ SKYMAC_CLEAN_RELEASE=1 ./build.sh
 ## 📬 Bản quyền & Liên hệ Hỗ trợ
 
 - Phát triển & Bản quyền: **© Doanh** — Giấy phép mã nguồn mở [MIT License](LICENSE).
-- Báo lỗi / Góp ý tính năng: Bấm trực tiếp vào mục **`© Doanh • Zalo / Báo lỗi`** ở góc dưới phần mềm hoặc liên hệ Zalo: [**0868326832**](https://zalo.me/0868326832).
+- Báo lỗi / Góp ý tính năng: Bấm trực tiếp vào mục **`© Doanh • Báo lỗi`** ở góc dưới phần mềm hoặc liên hệ Zalo: [**08 6832 6832**](https://zalo.me/0868326832).

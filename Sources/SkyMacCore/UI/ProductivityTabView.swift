@@ -15,6 +15,11 @@ public struct ProductivityTabView: View {
     @ObservedObject var dropShelf: DropShelfManager = .shared
     @ObservedObject var pinScreenshot: PinScreenshotManager = .shared
     @ObservedObject var cleanMode: CleanModeManager = .shared
+    @ObservedObject var ocr: ScreenOCRManager = .shared
+    @ObservedObject var colorPicker: ColorPickerManager = .shared
+    @ObservedObject var imageTools: ImageToolsManager = .shared
+    @ObservedObject var screenRecorder: ScreenRecorderManager = .shared
+    @ObservedObject var hudToast: HUDToastManager = .shared
 
     @State private var showShortcutEditor = false
     @State private var showSnippets = false
@@ -152,6 +157,133 @@ public struct ProductivityTabView: View {
                             }
                         }
                     }
+                }
+                .padding(10)
+                .cardBackground()
+
+                // Studio Tools Card: Screen OCR, Color Picker, MP4 Screen Recorder, Quick Image Convert/Compress, HUD Toast
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 6) {
+                        Image(systemName: "wand.and.stars")
+                            .foregroundColor(Tone.accent)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(tr("Studio Nhanh: OCR • Chấm Màu • Quay MP4 • Nén Ảnh", "Quick Studio: OCR • Color Picker • MP4 Record • Image Tools"))
+                                .font(.system(size: FS.title, weight: .semibold))
+                            Text(tr("Bóc chữ Việt/Anh (⌘⇧O) • Chấm mã màu #HEX (⌘⇧P) • Quay vùng chọn .MP4 (⌘⇧R)", "Extract VI/EN text (⌘⇧O) • Pick #HEX (⌘⇧P) • Record .MP4 (⌘⇧R)"))
+                                .font(.system(size: FS.caption))
+                                .foregroundColor(Tone.muted)
+                                .lineLimit(1)
+                        }
+                        Spacer()
+                        HStack(spacing: 3) {
+                            ForEach([30, 60], id: \.self) { rate in
+                                SelectableChipButton("\(rate)fps", isSelected: screenRecorder.fps == rate) {
+                                    screenRecorder.fps = rate
+                                }
+                            }
+                        }
+                    }
+
+                    LazyVGrid(columns: [GridItem(.flexible(), spacing: 6), GridItem(.flexible(), spacing: 6)], spacing: 6) {
+                        UniformActionButton(
+                            tr("Bóc chữ OCR (⌘⇧O)", "Screen OCR (⌘⇧O)"),
+                            icon: "text.viewfinder",
+                            isPrimary: true,
+                            tint: Tone.accent
+                        ) {
+                            ocr.captureInteractiveAndRecognize()
+                        }
+
+                        UniformActionButton(
+                            tr("Chấm màu #HEX (⌘⇧P)", "Pick #HEX (⌘⇧P)"),
+                            icon: "eyedropper.halffull",
+                            tint: .orange
+                        ) {
+                            colorPicker.pickScreenColor()
+                        }
+
+                        UniformActionButton(
+                            screenRecorder.isRecording
+                                ? tr("Dừng & Lưu MP4 (\(screenRecorder.formattedDuration))", "Stop & Save MP4 (\(screenRecorder.formattedDuration))")
+                                : tr("Quay vùng .MP4 (⌘⇧R)", "Record Area .MP4 (⌘⇧R)"),
+                            icon: screenRecorder.isRecording ? "stop.circle.fill" : "record.circle.fill",
+                            isPrimary: screenRecorder.isRecording,
+                            tint: .red
+                        ) {
+                            screenRecorder.toggleRecordingShortcut()
+                        }
+
+                        UniformActionButton(
+                            tr("Quay toàn màn .MP4", "Record Full Screen"),
+                            icon: "menubar.dock.rectangle.badge.record",
+                            tint: .red
+                        ) {
+                            screenRecorder.startFullScreenRecording()
+                        }
+
+                        UniformActionButton(
+                            tr("Nén ảnh giảm ~70%", "Compress Images ~70%"),
+                            icon: "arrow.down.right.and.arrow.up.left",
+                            tint: Tone.good
+                        ) {
+                            imageTools.pickAndProcessImages(
+                                operation: .compress(quality: 0.68),
+                                modalHook: SystemCleanerManager.shared.onModalPanelStateChange
+                            )
+                        }
+
+                        UniformActionButton(
+                            tr("Đổi sang JPG (HEIC/WebP)", "Convert to JPG"),
+                            icon: "photo.on.rectangle.angled",
+                            tint: .primary
+                        ) {
+                            imageTools.pickAndProcessImages(
+                                operation: .toJPEG(quality: 0.90),
+                                modalHook: SystemCleanerManager.shared.onModalPanelStateChange
+                            )
+                        }
+                    }
+
+                    if !colorPicker.recentColors.isEmpty {
+                        HStack(spacing: 5) {
+                            Text(tr("Màu gần đây:", "Recent:"))
+                                .font(.system(size: FS.caption))
+                                .foregroundColor(Tone.muted)
+                            ForEach(colorPicker.recentColors.prefix(6), id: \.self) { hex in
+                                Button(action: { colorPicker.copyHex(hex) }) {
+                                    HStack(spacing: 3) {
+                                        RoundedRectangle(cornerRadius: 3, style: .continuous)
+                                            .fill(ColorPickerManager.swiftUIColor(fromHex: hex) ?? .clear)
+                                            .frame(width: 11, height: 11)
+                                            .overlay(RoundedRectangle(cornerRadius: 3).stroke(Color.primary.opacity(0.25), lineWidth: 0.5))
+                                        Text(hex)
+                                            .font(.system(size: 9.5, weight: .medium, design: .monospaced))
+                                    }
+                                    .padding(.horizontal, 5)
+                                    .padding(.vertical, 2)
+                                    .background(Capsule().fill(Color.primary.opacity(0.06)))
+                                }
+                                .buttonStyle(.plain)
+                                .help(tr("Bấm để chép lại \(hex)", "Click to copy \(hex)"))
+                            }
+                            Spacer()
+                        }
+                    }
+
+                    if let status = ocr.lastStatusMessage ?? screenRecorder.statusMessage ?? imageTools.lastSummaryText {
+                        Text(status)
+                            .font(.system(size: 10))
+                            .foregroundColor(Tone.good)
+                            .lineLimit(1)
+                    }
+
+                    Toggle(
+                        tr("Hiện thông báo nổi siêu gọn (HUD Toast) khi chuyển VI/EN, Tắt Mic, OCR...", "Show minimal floating HUD Toast on VI/EN, Mic Mute, OCR..."),
+                        isOn: $hudToast.isEnabled
+                    )
+                    .font(.system(size: FS.caption))
+                    .toggleStyle(.switch)
+                    .controlSize(.mini)
                 }
                 .padding(10)
                 .cardBackground()
@@ -313,6 +445,14 @@ public struct ProductivityTabView: View {
                         .font(.system(size: FS.label))
                         .toggleStyle(.switch)
                         .controlSize(.small)
+
+                    Toggle(
+                        tr("Bấm đồng thời Chuột Trái + Phải → Mở Mission Control (như vuốt 3 ngón)", "Simultaneous Left + Right Click → Open Mission Control"),
+                        isOn: $mouseFix.isMissionControlChordEnabled
+                    )
+                    .font(.system(size: FS.label))
+                    .toggleStyle(.switch)
+                    .controlSize(.small)
                 }
                 .padding(10)
                 .cardBackground()

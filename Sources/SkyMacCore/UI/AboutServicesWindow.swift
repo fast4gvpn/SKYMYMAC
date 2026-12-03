@@ -244,7 +244,7 @@ public struct AboutServicesView: View {
             // Bottom Action Bar: Zalo + Facebook + Copy Bank Account
             HStack(spacing: 8) {
                 UniformActionButton(
-                    tr("Nhắn Zalo Tư Vấn (0868 326 832)", "Chat on Zalo (0868 326 832)"),
+                    tr("Nhắn Zalo Tư Vấn (08 6832 6832)", "Chat on Zalo (08 6832 6832)"),
                     icon: "message.fill",
                     isPrimary: true,
                     tint: Tone.accent,

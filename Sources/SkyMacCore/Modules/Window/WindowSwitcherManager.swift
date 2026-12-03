@@ -1,5 +1,6 @@
 import AppKit
 import CoreGraphics
+import ScreenCaptureKit
 import SwiftUI
 
 public struct SwitcherWindowItem: Identifiable {
@@ -110,17 +111,28 @@ public final class WindowSwitcherManager: ObservableObject, SkyModule {
     private func beginThumbnailCapture() {
         thumbnailGeneration &+= 1
         let gen = thumbnailGeneration
-        let ids = windows.map(\.id)
-        DispatchQueue.global(qos: .userInitiated).async {
-            for wid in ids {
-                guard let cgImg = CGWindowListCreateImage(.null, .optionIncludingWindow, wid, [.boundsIgnoreFraming, .nominalResolution]) else {
+        let ids = Set(windows.map(\.id))
+        guard !ids.isEmpty, CGPreflightScreenCaptureAccess() else { return }
+
+        Task.detached(priority: .userInitiated) { [weak self] in
+            guard let content = try? await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true) else {
+                return
+            }
+            let matchingWindows = content.windows.filter { ids.contains($0.windowID) }
+            for scWin in matchingWindows {
+                let wid = scWin.windowID
+                let filter = SCContentFilter(desktopIndependentWindow: scWin)
+                let cfg = SCStreamConfiguration()
+                cfg.width = 400
+                cfg.height = 240
+                cfg.showsCursor = false
+                guard let cgImg = try? await SCScreenshotManager.captureImage(contentFilter: filter, configuration: cfg) else {
                     continue
                 }
-                let thumb = NSImage(cgImage: cgImg, size: NSSize(width: 200, height: 120))
-                Task { @MainActor [weak self] in
+                await MainActor.run { [weak self] in
                     guard let self, self.thumbnailGeneration == gen else { return }
                     if let idx = self.windows.firstIndex(where: { $0.id == wid }) {
-                        self.windows[idx].thumbnail = thumb
+                        self.windows[idx].thumbnail = NSImage(cgImage: cgImg, size: NSSize(width: 200, height: 120))
                     }
                 }
             }
