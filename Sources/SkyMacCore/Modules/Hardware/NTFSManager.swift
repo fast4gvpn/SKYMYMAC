@@ -542,6 +542,11 @@ public final class NTFSManager: ObservableObject, SkyModule {
                     // Device was unplugged or re-enumerated under a new disk number — silently clear transient message
                     self.statusIsError = false
                     self.statusMessage = nil
+                } else if res.exitCode == 5 {
+                    // macFUSE installed but kernel/system extension not yet allowed or pending reboot — stop retrying!
+                    self.failureCounts[partID] = 99
+                    self.statusIsError = true
+                    self.statusMessage = res.output
                 } else {
                     let prevFails = (self.failureCounts[partID] ?? 0) + 1
                     self.failureCounts[partID] = prevFails
@@ -653,8 +658,16 @@ public final class NTFSManager: ObservableObject, SkyModule {
         }
         var lines: [String] = ["set -e"]
 
-        // Unmount any active fuse-t NFS mounts before swapping drivers
-        lines.append("mount | awk -F' on ' '/^fuse-t:\\// && /\\(nfs/ { sub(/ \\(nfs.*/, \"\", $2); print $2 }' | while IFS= read -r MNT; do [ -n \"$MNT\" ] && (/sbin/umount \"$MNT\" >/dev/null 2>&1 || /sbin/umount -f \"$MNT\" >/dev/null 2>&1 || true); done")
+        // Never leave both FUSE-T and macFUSE active simultaneously (prevents duplicate mount loops)
+        if mode == .macFUSE {
+            lines.append("/usr/bin/pkill -9 -f go-nfsv4 >/dev/null 2>&1 || true")
+            lines.append("mount | awk -F' on ' '/^fuse-t:\\// && /\\(nfs/ { sub(/ \\(nfs.*/, \"\", $2); print $2 }' | while IFS= read -r MNT; do [ -n \"$MNT\" ] && (/sbin/umount -f \"$MNT\" >/dev/null 2>&1 || true); done")
+            lines.append("if [ -x '/Library/Application Support/fuse-t/uninstall.sh' ]; then printf 'Y\\n' | '/Library/Application Support/fuse-t/uninstall.sh' >/dev/null 2>&1 || true; fi")
+            lines.append("rm -rf '/Applications/fuse-t.app' '/Library/Application Support/fuse-t' /usr/local/bin/ntfs-3g-fuset")
+        } else {
+            lines.append("if [ -x '/Library/Filesystems/macfuse.fs/Contents/Resources/uninstall_macfuse' ]; then '/Library/Filesystems/macfuse.fs/Contents/Resources/uninstall_macfuse' >/dev/null 2>&1 || true; fi")
+            lines.append("rm -rf /usr/local/bin/ntfs-3g-macfuse")
+        }
 
         if let pkg = packagePath {
             switch mode {
@@ -811,6 +824,36 @@ public final class NTFSManager: ObservableObject, SkyModule {
                 self.statusMessage = tr(
                     "Không tải được \(modeName): \(error.localizedDescription)",
                     "Failed to download \(modeName): \(error.localizedDescription)"
+                )
+            }
+        }
+    }
+
+    public func cleanupConflictingFuseT() {
+        let cmd = """
+        set -e
+        /usr/bin/pkill -9 -f go-nfsv4 >/dev/null 2>&1 || true
+        mount | awk -F' on ' '/^fuse-t:\\// && /\\(nfs/ { sub(/ \\(nfs.*/, "", $2); print $2 }' | while IFS= read -r MNT; do [ -n "$MNT" ] && (/sbin/umount -f "$MNT" >/dev/null 2>&1 || true); done
+        if [ -x '/Library/Application Support/fuse-t/uninstall.sh' ]; then printf 'Y\\n' | '/Library/Application Support/fuse-t/uninstall.sh' >/dev/null 2>&1 || true; fi
+        rm -rf '/Applications/fuse-t.app' '/Library/Application Support/fuse-t' /usr/local/bin/ntfs-3g-fuset
+        """
+        DispatchQueue.global(qos: .userInitiated).async {
+            let escaped = cmd
+                .replacingOccurrences(of: "\\", with: "\\\\")
+                .replacingOccurrences(of: "\"", with: "\\\"")
+            let proc = Process()
+            proc.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+            proc.arguments = ["-e", "do shell script \"\(escaped)\" with administrator privileges"]
+            try? proc.run()
+            proc.waitUntilExit()
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.failureCounts.removeAll()
+                self.refresh()
+                self.statusIsError = false
+                self.statusMessage = tr(
+                    "Đã gỡ sạch FUSE-T cũ để tránh trùng ổ. Nếu macFUSE chưa chạy, hãy bấm 'Mở Bảo mật' → Cho phép → khởi động lại Mac.",
+                    "Removed old FUSE-T cleanly. If macFUSE isn't active yet, open Security → Allow → restart Mac."
                 )
             }
         }

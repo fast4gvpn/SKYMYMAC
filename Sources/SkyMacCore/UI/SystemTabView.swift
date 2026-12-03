@@ -1186,6 +1186,14 @@ private struct NTFSRWCardView: View {
                                 }
                                 .buttonStyle(.bordered)
                                 .controlSize(.mini)
+
+                                if ntfs.hasFuseTNFSMounts || NTFSManager.isFuseTInstalled() {
+                                    Button(tr("Gỡ FUSE-T cũ", "Remove FUSE-T")) {
+                                        ntfs.cleanupConflictingFuseT()
+                                    }
+                                    .buttonStyle(.bordered)
+                                    .controlSize(.mini)
+                                }
                             }
                         }
                     } else {

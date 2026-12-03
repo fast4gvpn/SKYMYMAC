@@ -190,7 +190,7 @@ case "$1" in
         echo "MODE:" $("$SMC" -k "F${ID}Md" -r 2>/dev/null || true)
         ;;
     version)
-        echo "HELPER_VERSION:8"
+        echo "HELPER_VERSION:9"
         ;;
     ntfs-rw)
         PART="${2:-}"
@@ -240,20 +240,14 @@ case "$1" in
 
         MOUNTED_OK=0
         DRIVER_USED=""
+        LAST_NTFS_ERR=""
 
         try_mount_drivers() {
-            # Priority 1: ntfs-3g (FUSE-T kextless or macFUSE) with sync + windows_names for crash/unplug safety
+            # Priority 1: ntfs-3g (macFUSE native disks or FUSE-T) with sync + windows_names for crash/unplug safety
             for BIN in /usr/local/bin/ntfs-3g /opt/homebrew/bin/ntfs-3g /opt/homebrew/sbin/ntfs-3g /usr/local/sbin/ntfs-3g; do
                 if [ -x "$BIN" ]; then
-                    # On macOS 26+ with FUSE-T FSKit extension, mount via backend=fskit first so each drive appears as an individual local disk in Finder sidebar (just like SSD 1TB)
-                    if [ -d "/Applications/fuse-t.app/Contents/Extensions/FskitSrvModule.appex" ]; then
-                        if "$BIN" "/dev/$PART" "$MNT_POINT" -o "backend=fskit,local,allow_other,auto_xattr,recover,sync,windows_names,uid=${UID_NUM},gid=${GID_NUM},volname=${SAFE_NAME}" >/dev/null 2>&1; then
-                            MOUNTED_OK=1
-                            DRIVER_USED="ntfs-3g-fskit"
-                            return 0
-                        fi
-                    fi
-                    if "$BIN" "/dev/$PART" "$MNT_POINT" -o "local,allow_other,auto_xattr,recover,sync,windows_names,uid=${UID_NUM},gid=${GID_NUM},volname=${SAFE_NAME}" >/dev/null 2>&1; then
+                    LAST_NTFS_ERR=$("$BIN" "/dev/$PART" "$MNT_POINT" -o "local,allow_other,auto_xattr,recover,sync,windows_names,uid=${UID_NUM},gid=${GID_NUM},volname=${SAFE_NAME}" 2>&1)
+                    if [ $? -eq 0 ]; then
                         MOUNTED_OK=1
                         DRIVER_USED="ntfs-3g-sync"
                         return 0
@@ -305,7 +299,15 @@ case "$1" in
         else
             rmdir "$MNT_POINT" 2>/dev/null || true
             /usr/sbin/diskutil mount "/dev/$PART" >/dev/null 2>&1 || true
-            echo "ERROR: Không tìm thấy driver ghi NTFS hoạt động hoặc ổ đang bị khoá Hibernate từ Windows."
+            if [ -d "/Library/Filesystems/macfuse.fs" ] && ! /usr/sbin/kextstat 2>/dev/null | grep -qi "macfuse"; then
+                echo "ERROR: macFUSE chưa được macOS nạp (cần bấm 'Mở Bảo mật' -> Cho phép 'Benjamin Fleischer' và khởi động lại Mac 1 lần)."
+                exit 5
+            fi
+            if [ -n "$LAST_NTFS_ERR" ]; then
+                echo "ERROR: $LAST_NTFS_ERR"
+            else
+                echo "ERROR: Không tìm thấy driver ghi NTFS hoạt động hoặc ổ đang bị khoá Hibernate từ Windows."
+            fi
             exit 4
         fi
         ;;

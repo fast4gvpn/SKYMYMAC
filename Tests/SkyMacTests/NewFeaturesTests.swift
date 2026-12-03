@@ -248,6 +248,6 @@ struct NewFeaturesTests {
         timer.cancel()
         #expect(timer.isActive == false)
         #expect(timer.remainingFormatted == "00:00")
-        #expect(PrivilegedHelper.ntfsMinVersion == 8)
+        #expect(PrivilegedHelper.ntfsMinVersion == 9)
     }
 }
