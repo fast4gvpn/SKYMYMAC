@@ -86,6 +86,7 @@ public final class NTFSManager: ObservableObject, SkyModule {
     @Published public private(set) var volumes: [NTFSVolumeItem] = []
     @Published public private(set) var busyPartitionID: String?
     @Published public private(set) var isInstallingDriver: Bool = false
+    @Published public private(set) var hasFuseTNFSMounts: Bool = false
     @Published public private(set) var statusMessage: String?
     @Published public private(set) var statusIsError: Bool = false
 
@@ -250,6 +251,7 @@ public final class NTFSManager: ObservableObject, SkyModule {
     public func refresh() {
         refreshDriverStatus()
         volumes = Self.scanNTFSVolumes()
+        hasFuseTNFSMounts = Self.detectFuseTNFSMounts()
         let activeIDs = Set(volumes.map(\.id))
         failureCounts = failureCounts.filter { activeIDs.contains($0.key) }
 
@@ -339,6 +341,57 @@ public final class NTFSManager: ObservableObject, SkyModule {
               allowed.first?.isNumber == true,
               allowed.last?.isNumber == true else { return nil }
         return "disk" + allowed
+    }
+
+    public nonisolated static func detectFuseTNFSMounts() -> Bool {
+        var fsList: UnsafeMutablePointer<statfs>?
+        let count = Int(getmntinfo(&fsList, MNT_NOWAIT))
+        guard count > 0, let fsList else { return false }
+        for i in 0..<count {
+            var stat = fsList[i]
+            let dev = withUnsafePointer(to: &stat.f_mntfromname) {
+                $0.withMemoryRebound(to: CChar.self, capacity: Int(MAXPATHLEN)) { String(cString: $0) }
+            }
+            let fsType = withUnsafePointer(to: &stat.f_fstypename) {
+                $0.withMemoryRebound(to: CChar.self, capacity: Int(MFSTYPENAMELEN)) { String(cString: $0) }
+            }
+            if fsType == "nfs", dev.hasPrefix("fuse-t:/") {
+                return true
+            }
+        }
+        return false
+    }
+
+    public nonisolated static func isFSKitModulePresent() -> Bool {
+        FileManager.default.fileExists(atPath: "/Applications/fuse-t.app/Contents/Extensions/FskitSrvModule.appex")
+    }
+
+    public func openFSKitExtensionSettings() {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.LoginItems-Settings.extension") {
+            NSWorkspace.shared.open(url)
+        }
+        statusIsError = false
+        statusMessage = tr(
+            "Trong cửa sổ vừa mở: kéo xuống mục 'Phần mở rộng hệ thống tệp' (File System Extensions) → bấm (i) → Bật 'fuse-t', sau đó bấm 'Gắn lại dạng ổ rời'.",
+            "In Settings: scroll to 'File System Extensions' → click (i) → Enable 'fuse-t', then click 'Remount as Disks'."
+        )
+    }
+
+    public func remountNFSVolumesAsFSKit() {
+        statusIsError = false
+        statusMessage = tr("Đang gỡ mục mạng fuse-t và gắn lại từng ổ NTFS...", "Unmounting fuse-t network share and remounting NTFS disks...")
+        DispatchQueue.global(qos: .userInitiated).async {
+            if !PrivilegedHelper.isInstalled || PrivilegedHelper.installedVersion() < PrivilegedHelper.ntfsMinVersion {
+                _ = PrivilegedHelper.install()
+            }
+            _ = PrivilegedHelper.runPowerCommand(["ntfs-remount-fskit"])
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.failureCounts.removeAll()
+                self.refresh()
+                self.scheduleAutoRemountPasses()
+            }
+        }
     }
 
     public nonisolated static func isNTFSFilesystem(fsTypeName: String, formatDescription: String?) -> Bool {

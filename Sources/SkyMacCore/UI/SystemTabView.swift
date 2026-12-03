@@ -1165,6 +1165,32 @@ private struct NTFSRWCardView: View {
             .font(.system(size: 9))
             .foregroundColor(Tone.muted.opacity(0.9))
 
+            if ntfs.hasFuseTNFSMounts && NTFSManager.isFSKitModulePresent() {
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(tr(
+                        "Ổ NTFS đang gộp trong mục mạng 'fuse-t (NFS)'. Để hiện từng ổ rời ngoài Finder giống SSD 1TB: bật 'fuse-t' trong Phần mở rộng hệ thống tệp rồi bấm Gắn lại.",
+                        "NTFS drives are currently grouped under 'fuse-t (NFS)'. To mount them as individual local disks like SSD 1TB: enable 'fuse-t' in File System Extensions, then Remount."
+                    ))
+                    .font(.system(size: 9))
+                    .foregroundColor(Tone.warn)
+                    HStack(spacing: 6) {
+                        Button(tr("1. Mở cài đặt FSKit", "1. Open FSKit Settings")) {
+                            ntfs.openFSKitExtensionSettings()
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.mini)
+
+                        Button(tr("2. Gắn lại dạng ổ rời", "2. Remount as Disks")) {
+                            ntfs.remountNFSVolumesAsFSKit()
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.mini)
+                    }
+                }
+                .padding(7)
+                .background(RoundedRectangle(cornerRadius: 6).fill(Tone.warn.opacity(0.10)))
+            }
+
             if ntfs.volumes.isEmpty {
                 Text(tr("Chưa có ổ định dạng NTFS nào đang cắm (ổ ExFAT / APFS đã đọc/ghi sẵn).", "No NTFS volume currently mounted (ExFAT / APFS drives are natively R/W)."))
                     .font(.system(size: 10))

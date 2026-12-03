@@ -190,7 +190,7 @@ case "$1" in
         echo "MODE:" $("$SMC" -k "F${ID}Md" -r 2>/dev/null || true)
         ;;
     version)
-        echo "HELPER_VERSION:7"
+        echo "HELPER_VERSION:8"
         ;;
     ntfs-rw)
         PART="${2:-}"
@@ -245,6 +245,14 @@ case "$1" in
             # Priority 1: ntfs-3g (FUSE-T kextless or macFUSE) with sync + windows_names for crash/unplug safety
             for BIN in /usr/local/bin/ntfs-3g /opt/homebrew/bin/ntfs-3g /opt/homebrew/sbin/ntfs-3g /usr/local/sbin/ntfs-3g; do
                 if [ -x "$BIN" ]; then
+                    # On macOS 26+ with FUSE-T FSKit extension, mount via backend=fskit first so each drive appears as an individual local disk in Finder sidebar (just like SSD 1TB)
+                    if [ -d "/Applications/fuse-t.app/Contents/Extensions/FskitSrvModule.appex" ]; then
+                        if "$BIN" "/dev/$PART" "$MNT_POINT" -o "backend=fskit,local,allow_other,auto_xattr,recover,sync,windows_names,uid=${UID_NUM},gid=${GID_NUM},volname=${SAFE_NAME}" >/dev/null 2>&1; then
+                            MOUNTED_OK=1
+                            DRIVER_USED="ntfs-3g-fskit"
+                            return 0
+                        fi
+                    fi
                     if "$BIN" "/dev/$PART" "$MNT_POINT" -o "local,allow_other,auto_xattr,recover,sync,windows_names,uid=${UID_NUM},gid=${GID_NUM},volname=${SAFE_NAME}" >/dev/null 2>&1; then
                         MOUNTED_OK=1
                         DRIVER_USED="ntfs-3g-sync"
@@ -327,6 +335,20 @@ case "$1" in
             echo "ERROR: Không tìm thấy công cụ sửa lỗi NTFS (ntfsfix / tuxera_autorepair)."
             exit 4
         fi
+        ;;
+    ntfs-remount-fskit)
+        mount | awk -F' on ' '/^fuse-t:\// && /\(nfs/ { sub(/ \(nfs.*/, "", $2); print $2 }' | while IFS= read -r MNT; do
+            [ -n "$MNT" ] && (/sbin/umount "$MNT" >/dev/null 2>&1 || /sbin/umount -f "$MNT" >/dev/null 2>&1 || true)
+        done
+        for DSK in $(/usr/sbin/diskutil list external physical | awk '/Windows_NTFS|Microsoft Basic Data/ {print $NF}'); do
+            case "$DSK" in
+                disk[24-9]s[1-9]*|disk[1-9][0-9]*s[1-9]*)
+                    /usr/sbin/diskutil mount "/dev/$DSK" >/dev/null 2>&1 || true
+                    ;;
+            esac
+        done
+        echo "NTFS_REMOUNT_FSKIT_OK"
+        exit 0
         ;;
     discharge-on)
         HANDLED=0
