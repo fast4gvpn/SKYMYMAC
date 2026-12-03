@@ -25,6 +25,16 @@ public final class AppUpdaterManager: ObservableObject, SkyModule {
     @Published public private(set) var state: AppUpdateState = .idle
     @Published public private(set) var latestDownloadURL: URL?
     @Published public private(set) var latestVersionTag: String?
+    @Published public var isAutoUpdateEnabled: Bool {
+        didSet {
+            UserDefaults.standard.set(isAutoUpdateEnabled, forKey: "skymymac_auto_update_github")
+            if isAutoUpdateEnabled {
+                Task { @MainActor [weak self] in
+                    await self?.checkForUpdates(silent: true, autoInstallIfNewer: true)
+                }
+            }
+        }
+    }
 
     public var currentVersion: String {
         (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? SkyLogger.appVersion
@@ -35,13 +45,20 @@ public final class AppUpdaterManager: ObservableObject, SkyModule {
         return false
     }
 
-    private init() {}
+    private init() {
+        if UserDefaults.standard.object(forKey: "skymymac_auto_update_github") != nil {
+            self.isAutoUpdateEnabled = UserDefaults.standard.bool(forKey: "skymymac_auto_update_github")
+        } else {
+            self.isAutoUpdateEnabled = true
+        }
+    }
 
     public func start() {
-        // Quietly check GitHub Releases once 8s after launch
+        // Quietly check GitHub Releases 8s after launch (auto-installs if user enabled Auto-Update)
         Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: 8_000_000_000)
-            await self?.checkForUpdates(silent: true, autoInstallIfNewer: false)
+            guard let self else { return }
+            await self.checkForUpdates(silent: true, autoInstallIfNewer: self.isAutoUpdateEnabled)
         }
     }
 

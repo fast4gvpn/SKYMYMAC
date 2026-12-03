@@ -13,8 +13,8 @@ public final class ClipboardManager: ObservableObject, SkyModule {
         static let enabled = "skymac_clipboard_enabled"
         static let maxItems = "skymac_clipboard_max_items"
         static let autoCleanupDays = "skymac_clipboard_cleanup_days"
-        static let hudWidth = "skymac_clipboard_hud_width"
-        static let hudHeight = "skymac_clipboard_hud_height"
+        static let hudWidth = "skymac_clipboard_hud_width_v2"
+        static let hudHeight = "skymac_clipboard_hud_height_v2"
     }
 
     @Published public var items: [ClipItem] = []
@@ -137,8 +137,8 @@ public final class ClipboardManager: ObservableObject, SkyModule {
         self.autoCleanupDays = defaults.integer(forKey: Keys.autoCleanupDays)
         let savedW = defaults.double(forKey: Keys.hudWidth)
         let savedH = defaults.double(forKey: Keys.hudHeight)
-        self.hudWidth = savedW >= 320 ? min(900, savedW) : 440
-        self.hudHeight = savedH >= 280 ? min(900, savedH) : 520
+        self.hudWidth = savedW >= 320 ? min(900, savedW) : 480
+        self.hudHeight = savedH >= 280 ? min(900, savedH) : 540
 
         try? FileManager.default.createDirectory(at: imagesDirectory, withIntermediateDirectories: true)
         loadItems()

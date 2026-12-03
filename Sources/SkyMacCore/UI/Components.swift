@@ -17,9 +17,9 @@ public struct HeaderBar: View {
     private var versionButtonLabel: String {
         switch updater.state {
         case .checking:
-            return tr("Đang tìm...", "Checking...")
+            return tr("Đang kiểm tra...", "Checking...")
         case .upToDate:
-            return "✓ v\(updater.currentVersion)"
+            return "v\(updater.currentVersion) ✓"
         case .available(let ver, _):
             return "⬆ v\(ver)"
         case .downloading:
@@ -27,67 +27,70 @@ public struct HeaderBar: View {
         case .installing:
             return tr("Đang cài...", "Installing...")
         case .failed:
-            return "! v\(updater.currentVersion)"
+            return "v\(updater.currentVersion) !"
         case .idle:
-            return "v\(updater.currentVersion) ↻"
+            return "v\(updater.currentVersion)"
         }
     }
 
     public var body: some View {
         VStack(spacing: 4) {
-            HStack(spacing: 6) {
+            HStack(spacing: 7) {
                 Image(systemName: "sparkles.rectangle.stack.fill")
-                    .font(.system(size: FS.subhead, weight: .semibold))
+                    .font(.system(size: 16, weight: .semibold))
                     .foregroundColor(Tone.accent)
-                Text("SkyMyMac")
-                    .font(.system(size: FS.subhead, weight: .semibold))
 
-                Menu {
-                    Button {
-                        updater.checkAndInstallIfAvailable()
-                    } label: {
-                        Label(
-                            updater.hasUpdateAvailable
-                                ? tr("Tải & Cập nhật tự động ngay", "Download & Install Update Now")
-                                : tr("Kiểm tra & Tự động cập nhật từ GitHub", "Check & Auto-Update from GitHub"),
-                            systemImage: "arrow.down.circle.fill"
-                        )
-                    }
+                VStack(alignment: .leading, spacing: 0) {
+                    Text("SkyMyMac")
+                        .font(.system(size: FS.subhead, weight: .bold))
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
 
-                    Button {
-                        updater.forceReinstallLatestFromGitHub()
-                    } label: {
-                        Label(tr("Cài đặt lại bản Release mới nhất từ GitHub", "Reinstall Latest Release from GitHub"), systemImage: "arrow.clockwise.circle")
-                    }
+                    Menu {
+                        Toggle(isOn: $updater.isAutoUpdateEnabled) {
+                            Text(tr("Tự động cập nhật từ GitHub", "Auto-Update from GitHub"))
+                        }
 
-                    Divider()
-
-                    Button {
-                        NSWorkspace.shared.open(AppUpdaterManager.releasesWebURL)
-                    } label: {
-                        Label(tr("Mở trang GitHub (fast4gvpn/SKYMYMAC)", "Open GitHub Releases"), systemImage: "safari")
-                    }
-                } label: {
-                    Text(versionButtonLabel)
-                        .font(.system(size: FS.caption, weight: updater.hasUpdateAvailable ? .bold : .medium, design: .monospaced))
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(
-                            Capsule().fill(
+                        Button {
+                            updater.checkAndInstallIfAvailable()
+                        } label: {
+                            Label(
                                 updater.hasUpdateAvailable
-                                    ? Tone.warn.opacity(0.22)
-                                    : Color.primary.opacity(0.07)
+                                    ? tr("Tải & Cập nhật bản mới ngay", "Download & Install Update Now")
+                                    : tr("Kiểm tra bản cập nhật ngay", "Check for Updates Now"),
+                                systemImage: "arrow.down.circle"
                             )
-                        )
-                        .foregroundColor(updater.hasUpdateAvailable ? Tone.warn : Tone.muted)
-                }
-                .menuStyle(.borderlessButton)
-                .fixedSize()
-                .help(tr("Kiểm tra & Tự động cập nhật ứng dụng từ GitHub", "Check & Auto-Update from GitHub"))
-                .onHover {
-                    hoveredHint = $0
-                        ? tr("Phiên bản & Cập nhật tự động từ GitHub (fast4gvpn/SKYMYMAC)", "Version & 1-click Auto-Update from GitHub")
-                        : nil
+                        }
+
+                        Button {
+                            updater.forceReinstallLatestFromGitHub()
+                        } label: {
+                            Label(tr("Cài đặt lại từ GitHub Release", "Reinstall Latest Release"), systemImage: "arrow.clockwise")
+                        }
+
+                        Divider()
+
+                        Button {
+                            NSWorkspace.shared.open(AppUpdaterManager.releasesWebURL)
+                        } label: {
+                            Label(tr("Mở trang GitHub (fast4gvpn/SKYMYMAC)", "Open GitHub Releases"), systemImage: "safari")
+                        }
+                    } label: {
+                        Text(versionButtonLabel)
+                            .font(.system(size: 9.5, weight: updater.hasUpdateAvailable ? .bold : .medium, design: .monospaced))
+                            .foregroundColor(updater.hasUpdateAvailable ? Tone.warn : Tone.muted)
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
+                    }
+                    .menuStyle(.borderlessButton)
+                    .menuIndicator(.hidden)
+                    .fixedSize()
+                    .help(tr("Bấm để tuỳ chỉnh Tự động cập nhật từ GitHub", "Click for GitHub Auto-Update options"))
+                    .onHover {
+                        hoveredHint = $0
+                            ? tr("Phiên bản v\(updater.currentVersion) • Bấm để bật/tắt Tự động cập nhật GitHub", "Version v\(updater.currentVersion) • Click for GitHub Auto-Update")
+                            : nil
+                    }
                 }
 
                 Button(action: { language.toggleLanguage() }) {

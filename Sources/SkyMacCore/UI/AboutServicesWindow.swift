@@ -38,10 +38,16 @@ public final class AboutServicesWindowController {
 
 public struct AboutServicesView: View {
     @State private var showFullPoster = true
+    @State private var showDonateSheet = false
     @State private var copiedSTK = false
 
     private var posterImage: NSImage? {
         guard let url = Bundle.main.url(forResource: "adobe_pricing", withExtension: "jpg") else { return nil }
+        return NSImage(contentsOf: url)
+    }
+
+    private var donateQRImage: NSImage? {
+        guard let url = Bundle.main.url(forResource: "donate_qr", withExtension: "jpg") else { return nil }
         return NSImage(contentsOf: url)
     }
 
@@ -51,52 +57,84 @@ public struct AboutServicesView: View {
         VStack(spacing: 0) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
-                    // 1. App Copyright & Author Banner
-                    HStack(spacing: 12) {
-                        ZStack {
-                            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                .fill(
-                                    LinearGradient(
-                                        colors: [Tone.accent, Tone.accent.opacity(0.65)],
-                                        startPoint: .topLeading,
-                                        endPoint: .bottomTrailing
+                    // 1. App Copyright, Author & Coffee Donate Banner
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack(spacing: 12) {
+                            ZStack {
+                                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                    .fill(
+                                        LinearGradient(
+                                            colors: [Tone.accent, Tone.accent.opacity(0.65)],
+                                            startPoint: .topLeading,
+                                            endPoint: .bottomTrailing
+                                        )
                                     )
-                                )
-                                .frame(width: 48, height: 48)
-                            Image(systemName: "sparkles.rectangle.stack.fill")
-                                .font(.system(size: 22, weight: .bold))
-                                .foregroundColor(.white)
+                                    .frame(width: 48, height: 48)
+                                Image(systemName: "sparkles.rectangle.stack.fill")
+                                    .font(.system(size: 22, weight: .bold))
+                                    .foregroundColor(.white)
+                            }
+
+                            VStack(alignment: .leading, spacing: 3) {
+                                HStack(spacing: 6) {
+                                    Text("SkyMyMac")
+                                        .font(.system(size: 16, weight: .bold))
+                                    Text("v\(SkyLogger.appVersion)")
+                                        .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                                        .padding(.horizontal, 6)
+                                        .padding(.vertical, 2)
+                                        .background(Capsule().fill(Tone.accent.opacity(0.15)))
+                                        .foregroundColor(Tone.accent)
+                                }
+                                Text(tr(
+                                    "Bản quyền phát triển © Doanh • Bộ tiện ích hệ thống miễn phí dành cho người dùng macOS.",
+                                    "Developed by © Doanh • Free all-in-one system utility for macOS users."
+                                ))
+                                .font(.system(size: FS.label))
+                                .foregroundColor(Tone.muted)
+                            }
+
+                            Spacer()
+
+                            Button(action: {
+                                NSWorkspace.shared.open(AppUpdaterManager.releasesWebURL)
+                            }) {
+                                Label("GitHub", systemImage: "arrow.up.right.square")
+                                    .font(.system(size: FS.caption, weight: .semibold))
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
                         }
 
-                        VStack(alignment: .leading, spacing: 3) {
-                            HStack(spacing: 6) {
-                                Text("SkyMyMac")
-                                    .font(.system(size: 16, weight: .bold))
-                                Text("v\(SkyLogger.appVersion)")
-                                    .font(.system(size: 11, weight: .semibold, design: .monospaced))
-                                    .padding(.horizontal, 6)
-                                    .padding(.vertical, 2)
-                                    .background(Capsule().fill(Tone.accent.opacity(0.15)))
-                                    .foregroundColor(Tone.accent)
-                            }
+                        Divider()
+
+                        // Buy Me a Coffee / Donate Bar
+                        HStack(spacing: 10) {
+                            Image(systemName: "cup.and.saucer.fill")
+                                .font(.system(size: 15))
+                                .foregroundColor(Tone.warn)
                             Text(tr(
-                                "Bản quyền phát triển © Doanh • Bộ tiện ích hệ thống miễn phí dành cho người dùng macOS.",
-                                "Developed by © Doanh • Free all-in-one system utility for macOS users."
+                                "Nếu thấy SkyMyMac hữu ích cho công việc, hãy mời mình 1 cốc cafe để tiếp thêm động lực nhé! ☕❤️",
+                                "If SkyMyMac helps your daily workflow, consider buying me a coffee! ☕❤️"
                             ))
                             .font(.system(size: FS.label))
-                            .foregroundColor(Tone.muted)
+                            .foregroundColor(.primary.opacity(0.9))
+                            Spacer()
+                            UniformActionButton(
+                                tr("Mời Cafe (Donate)", "Donate QR"),
+                                icon: "qrcode",
+                                isPrimary: true,
+                                tint: Tone.warn,
+                                expandWidth: false
+                            ) {
+                                showDonateSheet = true
+                            }
                         }
-
-                        Spacer()
-
-                        Button(action: {
-                            NSWorkspace.shared.open(AppUpdaterManager.releasesWebURL)
-                        }) {
-                            Label("GitHub", systemImage: "arrow.up.right.square")
-                                .font(.system(size: FS.caption, weight: .semibold))
-                        }
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
+                        .padding(8)
+                        .background(
+                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                .fill(Tone.warn.opacity(0.09))
+                        )
                     }
                     .padding(12)
                     .cardBackground()
@@ -137,10 +175,10 @@ public struct AboutServicesView: View {
                                 iconColor: .blue,
                                 title: "Google Drive / Google One Chính Chủ",
                                 subtitle: tr(
-                                    "Nâng cấp dung lượng 100GB / 200GB / 2TB+ trực tiếp trên Gmail cá nhân, dữ liệu riêng tư an toàn tuyệt đối, bảo hành trọn gói.",
-                                    "Direct storage upgrade (100GB / 200GB / 2TB+) on your personal Google account with full privacy."
+                                    "Nâng cấp dung lượng 100GB / 200GB / 2TB / 5TB trực tiếp trên Gmail cá nhân, dữ liệu riêng tư an toàn tuyệt đối, bảo hành trọn gói.",
+                                    "Direct storage upgrade (100GB / 200GB / 2TB / 5TB) on your personal Google account with full privacy."
                                 ),
-                                badge: "100GB – 2TB+"
+                                badge: "100GB – 5TB"
                             )
 
                             ServiceHighlightRow(
@@ -253,6 +291,78 @@ public struct AboutServicesView: View {
             .background(Color(nsColor: .windowBackgroundColor))
         }
         .frame(minWidth: 520, maxWidth: .infinity, minHeight: 520, maxHeight: .infinity)
+        .sheet(isPresented: $showDonateSheet) {
+            DonateQRSheetView(
+                qrImage: donateQRImage,
+                onClose: { showDonateSheet = false }
+            )
+        }
+    }
+}
+
+private struct DonateQRSheetView: View {
+    let qrImage: NSImage?
+    let onClose: () -> Void
+    @State private var copied = false
+
+    var body: some View {
+        VStack(spacing: 12) {
+            HStack {
+                Image(systemName: "cup.and.saucer.fill")
+                    .foregroundColor(Tone.warn)
+                Text(tr("Mời Doanh 1 cốc cafe ☕", "Buy Doanh a Coffee ☕"))
+                    .font(.system(size: 15, weight: .bold))
+                Spacer()
+                Button(action: onClose) {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 16))
+                        .foregroundColor(Tone.muted)
+                }
+                .buttonStyle(.plain)
+            }
+
+            if let qrImage {
+                Image(nsImage: qrImage)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(maxWidth: 300, maxHeight: 370)
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .stroke(Color.primary.opacity(0.1), lineWidth: 1)
+                    )
+            } else {
+                Text("TECHCOMBANK • NGUYEN DUY ANH\nSTK: 7172 8888 888")
+                    .font(.system(size: 14, weight: .bold, design: .monospaced))
+                    .multilineTextAlignment(.center)
+                    .padding(24)
+            }
+
+            Text(tr("Cảm ơn bạn rất nhiều vì đã ủng hộ SkyMyMac! ❤️", "Thank you so much for supporting SkyMyMac! ❤️"))
+                .font(.system(size: FS.label))
+                .foregroundColor(Tone.muted)
+
+            HStack(spacing: 8) {
+                UniformActionButton(
+                    copied ? tr("✓ Đã sao chép STK: 71728888888", "✓ Copied: 71728888888") : tr("Sao chép STK: 7172 8888 888", "Copy Acct: 7172 8888 888"),
+                    icon: copied ? "checkmark.circle.fill" : "doc.on.doc",
+                    isPrimary: true,
+                    tint: copied ? Tone.good : Tone.accent,
+                    expandWidth: false
+                ) {
+                    let pb = NSPasteboard.general
+                    pb.clearContents()
+                    pb.setString("71728888888", forType: .string)
+                    copied = true
+                }
+
+                UniformActionButton(tr("Đóng", "Close"), expandWidth: false) {
+                    onClose()
+                }
+            }
+        }
+        .padding(16)
+        .frame(width: 350)
     }
 }
 
