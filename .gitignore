@@ -1,0 +1,23 @@
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+._*
+
+# SwiftPM & Xcode Build Artifacts
+.build/
+build/
+.swiftpm/
+*.xcodeproj
+*.xcworkspace
+xcuserdata/
+DerivedData/
+
+# Packages, Logs & Local Keys
+*.zip
+*.dmg
+*.pkg
+*.log
+*.p12
+*.pem
+*.cer

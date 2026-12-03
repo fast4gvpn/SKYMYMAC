@@ -1,0 +1,594 @@
+import Foundation
+import AppKit
+import SwiftUI
+import Combine
+
+public struct JunkCategoryItem: Identifiable, Equatable, Sendable {
+    public let id: String
+    public let icon: String
+    public var sizeBytes: Int64
+    public var fileCount: Int
+    public var isSelected: Bool
+    public let directoryURLs: [URL]
+
+    public init(
+        id: String,
+        icon: String,
+        sizeBytes: Int64 = 0,
+        fileCount: Int = 0,
+        isSelected: Bool = true,
+        directoryURLs: [URL]
+    ) {
+        self.id = id
+        self.icon = icon
+        self.sizeBytes = sizeBytes
+        self.fileCount = fileCount
+        self.isSelected = isSelected
+        self.directoryURLs = directoryURLs
+    }
+
+    public var sizeFormatted: String {
+        SystemCleanerManager.formatBytes(sizeBytes)
+    }
+
+    @MainActor
+    public var localizedTitle: String {
+        switch id {
+        case "caches": return tr("Bộ nhớ đệm ứng dụng", "App & Web Caches")
+        case "media_cache": return tr("Cache Media & Render", "Media & Render Cache")
+        case "logs": return tr("Nhật ký & Báo cáo lỗi", "Logs & Crash Reports")
+        case "trash": return tr("Thùng rác hệ thống", "System Trash")
+        case "developer": return tr("Dữ liệu rác Xcode", "Xcode DerivedData")
+        default: return id
+        }
+    }
+}
+
+public struct LeftoverFileItem: Identifiable, Equatable, Sendable {
+    public let id: UUID
+    public let categoryName: String
+    public let url: URL
+    public let sizeBytes: Int64
+    public var isSelected: Bool
+
+    public init(id: UUID = UUID(), categoryName: String, url: URL, sizeBytes: Int64, isSelected: Bool = true) {
+        self.id = id
+        self.categoryName = categoryName
+        self.url = url
+        self.sizeBytes = sizeBytes
+        self.isSelected = isSelected
+    }
+
+    public var sizeFormatted: String { SystemCleanerManager.formatBytes(sizeBytes) }
+}
+
+public struct InstalledAppItem: Identifiable, Equatable, Sendable {
+    public let id: String
+    public let name: String
+    public let bundleID: String
+    public let appURL: URL
+    public var appSizeBytes: Int64
+    public var leftovers: [LeftoverFileItem]
+    public var isInspectingLeftovers: Bool
+
+    public init(
+        id: String,
+        name: String,
+        bundleID: String,
+        appURL: URL,
+        appSizeBytes: Int64,
+        leftovers: [LeftoverFileItem] = [],
+        isInspectingLeftovers: Bool = false
+    ) {
+        self.id = id
+        self.name = name
+        self.bundleID = bundleID
+        self.appURL = appURL
+        self.appSizeBytes = appSizeBytes
+        self.leftovers = leftovers
+        self.isInspectingLeftovers = isInspectingLeftovers
+    }
+
+    public var totalSizeBytes: Int64 {
+        appSizeBytes + leftovers.filter(\.isSelected).reduce(0) { $0 + $1.sizeBytes }
+    }
+
+    public var totalSizeFormatted: String { SystemCleanerManager.formatBytes(totalSizeBytes) }
+}
+
+public struct LargeFileItem: Identifiable, Equatable, Sendable {
+    public let id: UUID
+    public let name: String
+    public let url: URL
+    public let sizeBytes: Int64
+    public let modificationDate: Date
+
+    public init(id: UUID = UUID(), name: String, url: URL, sizeBytes: Int64, modificationDate: Date) {
+        self.id = id
+        self.name = name
+        self.url = url
+        self.sizeBytes = sizeBytes
+        self.modificationDate = modificationDate
+    }
+
+    public var sizeFormatted: String { SystemCleanerManager.formatBytes(sizeBytes) }
+}
+
+@MainActor
+public final class SystemCleanerManager: ObservableObject, SkyModule {
+    public static let shared = SystemCleanerManager()
+    public let moduleID = "cleaner"
+
+    @Published public var selectedSection: Int = 0 // 0: Junk, 1: Apps, 2: Large Files
+    @Published public var junkCategories: [JunkCategoryItem] = []
+    @Published public var isScanningJunk: Bool = false
+    @Published public var isCleaningJunk: Bool = false
+    @Published public var lastCleanMessage: String?
+
+    @Published public var installedApps: [InstalledAppItem] = []
+    @Published public var isScanningApps: Bool = false
+    @Published public private(set) var inspectedAppIDs: Set<String> = []
+
+    @Published public var largeFiles: [LargeFileItem] = []
+    @Published public var isScanningLargeFiles: Bool = false
+    @Published public var minLargeFileMB: Int = 100
+    @Published public var largeFileMaxResults: Int = 80
+    @Published public var customLargeFileDirectory: URL?
+    @Published public private(set) var largeFileScannedCount: Int = 0
+    @Published public private(set) var largeFileScanNote: String?
+
+    private let homeDirectory: URL
+    private var largeFileScanToken: UUID?
+
+    public init(homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser) {
+        self.homeDirectory = homeDirectory
+    }
+
+    public func start() {}
+    public func stop() {}
+
+    public var totalSelectedJunkBytes: Int64 {
+        junkCategories.filter(\.isSelected).reduce(0) { $0 + $1.sizeBytes }
+    }
+
+    public nonisolated static func formatBytes(_ bytes: Int64) -> String {
+        let formatter = ByteCountFormatter()
+        formatter.allowedUnits = [.useMB, .useGB, .useKB]
+        formatter.countStyle = .file
+        return formatter.string(fromByteCount: max(0, bytes))
+    }
+
+    // MARK: - 1. Junk Scanner
+
+    public func scanJunk() {
+        guard !isScanningJunk else { return }
+        isScanningJunk = true
+        lastCleanMessage = nil
+        let home = homeDirectory
+
+        let definitions: [(id: String, icon: String, urls: [URL])] = [
+            ("caches", "archivebox", [home.appendingPathComponent("Library/Caches")]),
+            ("media_cache", "film.stack", [
+                home.appendingPathComponent("Library/Application Support/Adobe/Common/Media Cache Files"),
+                home.appendingPathComponent("Library/Application Support/Adobe/Common/Media Cache"),
+                home.appendingPathComponent("Library/Application Support/Adobe/Common/Peak Files")
+            ]),
+            ("logs", "doc.text.magnifyingglass", [
+                home.appendingPathComponent("Library/Logs"),
+                home.appendingPathComponent("Library/Logs/DiagnosticReports")
+            ]),
+            ("trash", "trash", [home.appendingPathComponent(".Trash")]),
+            ("developer", "hammer", [home.appendingPathComponent("Library/Developer/Xcode/DerivedData")])
+        ]
+
+        DispatchQueue.global(qos: .userInitiated).async {
+            var results: [JunkCategoryItem] = []
+            for def in definitions {
+                var totalBytes: Int64 = 0
+                var count = 0
+                for url in def.urls {
+                    let stats = Self.measureDirectory(at: url)
+                    totalBytes += stats.bytes
+                    count += stats.files
+                }
+                results.append(JunkCategoryItem(
+                    id: def.id,
+                    icon: def.icon,
+                    sizeBytes: totalBytes,
+                    fileCount: count,
+                    isSelected: totalBytes > 0,
+                    directoryURLs: def.urls
+                ))
+            }
+            Task { @MainActor [weak self] in
+                self?.junkCategories = results
+                self?.isScanningJunk = false
+            }
+        }
+    }
+
+    public func cleanSelectedJunk() {
+        guard !isCleaningJunk else { return }
+        let selected = junkCategories.filter { $0.isSelected && $0.sizeBytes > 0 }
+        guard !selected.isEmpty else { return }
+
+        isCleaningJunk = true
+        DispatchQueue.global(qos: .userInitiated).async {
+            var freedBytes: Int64 = 0
+            let fm = FileManager.default
+            for cat in selected {
+                for dirURL in cat.directoryURLs {
+                    guard let children = try? fm.contentsOfDirectory(
+                        at: dirURL,
+                        includingPropertiesForKeys: [.totalFileAllocatedSizeKey],
+                        options: []
+                    ) else { continue }
+                    for child in children {
+                        let size = Self.measureDirectory(at: child).bytes
+                        if cat.id == "trash" {
+                            if (try? fm.removeItem(at: child)) != nil {
+                                freedBytes += size
+                            }
+                        } else {
+                            if (try? fm.trashItem(at: child, resultingItemURL: nil)) != nil {
+                                freedBytes += size
+                            } else if (try? fm.removeItem(at: child)) != nil {
+                                freedBytes += size
+                            }
+                        }
+                    }
+                }
+            }
+            Task { @MainActor [weak self] in
+                self?.isCleaningJunk = false
+                self?.lastCleanMessage = tr("Đã giải phóng ", "Freed ") + Self.formatBytes(freedBytes)
+                self?.scanJunk()
+            }
+        }
+    }
+
+    // MARK: - 2. Smart App Uninstaller
+
+    public func scanInstalledApps(applicationsDir: URL = URL(fileURLWithPath: "/Applications")) {
+        guard !isScanningApps else { return }
+        isScanningApps = true
+
+        DispatchQueue.global(qos: .userInitiated).async {
+            let fm = FileManager.default
+            let urls = (try? fm.contentsOfDirectory(
+                at: applicationsDir,
+                includingPropertiesForKeys: nil,
+                options: [.skipsHiddenFiles]
+            )) ?? []
+
+            var apps: [InstalledAppItem] = []
+            for url in urls where url.pathExtension == "app" {
+                let bundle = Bundle(url: url)
+                let bundleID = bundle?.bundleIdentifier ?? url.deletingPathExtension().lastPathComponent
+                let name = (bundle?.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String)
+                    ?? (bundle?.object(forInfoDictionaryKey: "CFBundleName") as? String)
+                    ?? url.deletingPathExtension().lastPathComponent
+                let size = Self.measureDirectory(at: url).bytes
+                apps.append(InstalledAppItem(
+                    id: bundleID + "|" + url.path,
+                    name: name,
+                    bundleID: bundleID,
+                    appURL: url,
+                    appSizeBytes: size
+                ))
+            }
+            apps.sort { $0.appSizeBytes > $1.appSizeBytes }
+            Task { @MainActor [weak self] in
+                self?.installedApps = apps
+                self?.isScanningApps = false
+            }
+        }
+    }
+
+    public func inspectLeftovers(for app: InstalledAppItem) {
+        guard let idx = installedApps.firstIndex(where: { $0.id == app.id }) else { return }
+        installedApps[idx].isInspectingLeftovers = true
+        let home = homeDirectory
+        let bundleID = app.bundleID
+        let appName = app.name
+
+        DispatchQueue.global(qos: .userInitiated).async {
+            let found = Self.findLeftovers(bundleID: bundleID, appName: appName, homeDirectory: home)
+            Task { @MainActor [weak self] in
+                guard let self, let currentIdx = self.installedApps.firstIndex(where: { $0.id == app.id }) else { return }
+                self.installedApps[currentIdx].leftovers = found
+                self.installedApps[currentIdx].isInspectingLeftovers = false
+                self.inspectedAppIDs.insert(app.id)
+            }
+        }
+    }
+
+    public func toggleLeftoverSelection(appID: String, itemID: UUID) {
+        guard let aIdx = installedApps.firstIndex(where: { $0.id == appID }),
+              let lIdx = installedApps[aIdx].leftovers.firstIndex(where: { $0.id == itemID }) else { return }
+        installedApps[aIdx].leftovers[lIdx].isSelected.toggle()
+    }
+
+    public func deleteLeftover(for app: InstalledAppItem, item: LeftoverFileItem) {
+        DispatchQueue.global(qos: .userInitiated).async {
+            let fm = FileManager.default
+            var ok = false
+            if (try? fm.trashItem(at: item.url, resultingItemURL: nil)) != nil {
+                ok = true
+            } else if (try? fm.removeItem(at: item.url)) != nil {
+                ok = true
+            }
+            Task { @MainActor [weak self] in
+                guard let self, ok else { return }
+                if let aIdx = self.installedApps.firstIndex(where: { $0.id == app.id }) {
+                    self.installedApps[aIdx].leftovers.removeAll { $0.id == item.id }
+                }
+                self.lastCleanMessage = tr(
+                    "Đã xoá \(item.url.lastPathComponent) (\(item.sizeFormatted)).",
+                    "Deleted \(item.url.lastPathComponent) (\(item.sizeFormatted))."
+                )
+            }
+        }
+    }
+
+    public func cleanSelectedLeftovers(for app: InstalledAppItem) {
+        let selected = app.leftovers.filter(\.isSelected)
+        guard !selected.isEmpty else { return }
+        DispatchQueue.global(qos: .userInitiated).async {
+            let fm = FileManager.default
+            var freed: Int64 = 0
+            var removedIDs = Set<UUID>()
+            for item in selected {
+                if (try? fm.trashItem(at: item.url, resultingItemURL: nil)) != nil || (try? fm.removeItem(at: item.url)) != nil {
+                    freed += item.sizeBytes
+                    removedIDs.insert(item.id)
+                }
+            }
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                if let aIdx = self.installedApps.firstIndex(where: { $0.id == app.id }) {
+                    self.installedApps[aIdx].leftovers.removeAll { removedIDs.contains($0.id) }
+                }
+                self.lastCleanMessage = tr(
+                    "Đã dọn \(Self.formatBytes(freed)) rác của \(app.name).",
+                    "Cleaned \(Self.formatBytes(freed)) leftovers for \(app.name)."
+                )
+            }
+        }
+    }
+
+    public func uninstallApp(_ app: InstalledAppItem) {
+        let urlsToTrash = [app.appURL] + app.leftovers.filter(\.isSelected).map(\.url)
+        DispatchQueue.global(qos: .userInitiated).async {
+            let fm = FileManager.default
+            for url in urlsToTrash {
+                _ = try? fm.trashItem(at: url, resultingItemURL: nil)
+            }
+            Task { @MainActor [weak self] in
+                self?.installedApps.removeAll { $0.id == app.id }
+                self?.lastCleanMessage = tr("Đã chuyển \(app.name) vào Thùng rác.", "Moved \(app.name) to Trash.")
+            }
+        }
+    }
+
+    public nonisolated static func findLeftovers(
+        bundleID: String,
+        appName: String,
+        homeDirectory: URL
+    ) -> [LeftoverFileItem] {
+        let library = homeDirectory.appendingPathComponent("Library")
+        let searchRoots: [(label: String, url: URL)] = [
+            ("Application Support", library.appendingPathComponent("Application Support")),
+            ("Caches", library.appendingPathComponent("Caches")),
+            ("Preferences", library.appendingPathComponent("Preferences")),
+            ("Saved State", library.appendingPathComponent("Saved Application State")),
+            ("Containers", library.appendingPathComponent("Containers")),
+            ("Group Containers", library.appendingPathComponent("Group Containers")),
+            ("Logs", library.appendingPathComponent("Logs"))
+        ]
+
+        let fm = FileManager.default
+        let lowerBundle = bundleID.lowercased()
+        let lowerName = appName.lowercased()
+        var results: [LeftoverFileItem] = []
+
+        for root in searchRoots {
+            guard let contents = try? fm.contentsOfDirectory(at: root.url, includingPropertiesForKeys: nil, options: []) else {
+                continue
+            }
+            for itemURL in contents {
+                let itemName = itemURL.lastPathComponent.lowercased()
+                let matchesBundle = !lowerBundle.isEmpty && itemName.contains(lowerBundle)
+                let matchesName = lowerName.count >= 3 && itemName == lowerName
+                if matchesBundle || matchesName {
+                    let size = measureDirectory(at: itemURL).bytes
+                    results.append(LeftoverFileItem(
+                        categoryName: root.label,
+                        url: itemURL,
+                        sizeBytes: size,
+                        isSelected: true
+                    ))
+                }
+            }
+        }
+        return results.sorted { $0.sizeBytes > $1.sizeBytes }
+    }
+
+    // MARK: - 3. Large Files Finder
+
+    public func pickLargeFileDirectory() {
+        NSApp.activate(ignoringOtherApps: true)
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.allowsMultipleSelection = false
+        panel.canCreateDirectories = false
+        panel.prompt = tr("Chọn thư mục", "Select Folder")
+        panel.message = tr("Chọn thư mục hoặc ổ cứng cần quét tìm tệp dung lượng lớn", "Choose a folder or external drive to scan for large files")
+        if panel.runModal() == .OK, let url = panel.url {
+            customLargeFileDirectory = url
+            scanLargeFiles()
+        }
+    }
+
+    public func resetLargeFileDirectory() {
+        customLargeFileDirectory = nil
+    }
+
+    public func cancelLargeFileScan() {
+        largeFileScanToken = nil
+        isScanningLargeFiles = false
+        largeFileScanNote = tr("Đã dừng quét (hiển thị các tệp đã tìm thấy).", "Scan stopped (showing files found so far).")
+    }
+
+    public func scanLargeFiles(directories: [URL]? = nil) {
+        guard !isScanningLargeFiles else { return }
+        let token = UUID()
+        largeFileScanToken = token
+        isScanningLargeFiles = true
+        largeFileScannedCount = 0
+        largeFileScanNote = nil
+
+        let thresholdBytes = Int64(minLargeFileMB) * 1024 * 1024
+        let maxResults = max(20, min(500, largeFileMaxResults))
+        let targets: [URL]
+        if let directories {
+            targets = directories
+        } else if let custom = customLargeFileDirectory {
+            targets = [custom]
+        } else {
+            targets = [
+                homeDirectory.appendingPathComponent("Downloads"),
+                homeDirectory.appendingPathComponent("Movies"),
+                homeDirectory.appendingPathComponent("Documents")
+            ]
+        }
+
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            let fm = FileManager.default
+            var topItems: [LargeFileItem] = []
+            var smallestKept: Int64 = 0
+            let keys: [URLResourceKey] = [.isRegularFileKey, .isDirectoryKey, .fileSizeKey, .contentModificationDateKey]
+            let skipDirNames: Set<String> = ["node_modules", ".git", "DerivedData", ".Trash", "System", ".Spotlight-V100", ".fseventsd"]
+            var scanned = 0
+            let maxFilesToVisit = 200_000
+            var hitCap = false
+            var lastPublish = CFAbsoluteTimeGetCurrent()
+
+            outer: for dir in targets {
+                guard let enumerator = fm.enumerator(
+                    at: dir,
+                    includingPropertiesForKeys: keys,
+                    options: [.skipsHiddenFiles, .skipsPackageDescendants]
+                ) else { continue }
+
+                for case let fileURL as URL in enumerator {
+                    if scanned % 250 == 0 {
+                        let cancelled = DispatchQueue.main.sync { [weak self] in
+                            self?.largeFileScanToken != token
+                        }
+                        if cancelled { break outer }
+                    }
+
+                    scanned += 1
+                    if scanned >= maxFilesToVisit {
+                        hitCap = true
+                        break outer
+                    }
+
+                    if skipDirNames.contains(fileURL.lastPathComponent) {
+                        if (try? fileURL.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true {
+                            enumerator.skipDescendants()
+                            continue
+                        }
+                    }
+
+                    if let values = try? fileURL.resourceValues(forKeys: Set(keys)),
+                       values.isRegularFile == true,
+                       let size = values.fileSize,
+                       Int64(size) >= thresholdBytes {
+                        let byteSize = Int64(size)
+                        if topItems.count < maxResults || byteSize > smallestKept {
+                            topItems.append(LargeFileItem(
+                                name: fileURL.lastPathComponent,
+                                url: fileURL,
+                                sizeBytes: byteSize,
+                                modificationDate: values.contentModificationDate ?? Date()
+                            ))
+                            if topItems.count > maxResults * 2 {
+                                topItems.sort { $0.sizeBytes > $1.sizeBytes }
+                                topItems = Array(topItems.prefix(maxResults))
+                                smallestKept = topItems.last?.sizeBytes ?? 0
+                            }
+                        }
+                    }
+
+                    let now = CFAbsoluteTimeGetCurrent()
+                    if now - lastPublish >= 0.25 {
+                        lastPublish = now
+                        let snapshotCount = scanned
+                        let snapshotItems = topItems.sorted { $0.sizeBytes > $1.sizeBytes }.prefix(maxResults)
+                        DispatchQueue.main.async { [weak self] in
+                            guard let self, self.largeFileScanToken == token else { return }
+                            self.largeFileScannedCount = snapshotCount
+                            self.largeFiles = Array(snapshotItems)
+                        }
+                    }
+                }
+            }
+
+            topItems.sort { $0.sizeBytes > $1.sizeBytes }
+            let finalItems = Array(topItems.prefix(maxResults))
+            let finalScanned = scanned
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                if self.largeFileScanToken == token {
+                    self.largeFileScanToken = nil
+                    self.largeFiles = finalItems
+                    self.largeFileScannedCount = finalScanned
+                    self.isScanningLargeFiles = false
+                    if hitCap {
+                        self.largeFileScanNote = tr(
+                            "Đã quét tối đa \(maxFilesToVisit) tệp để tránh treo máy; hiển thị Top \(finalItems.count) tệp lớn nhất.",
+                            "Stopped at \(maxFilesToVisit) files to keep UI responsive; showing top \(finalItems.count) largest files."
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    public func trashLargeFile(_ item: LargeFileItem) {
+        _ = try? FileManager.default.trashItem(at: item.url, resultingItemURL: nil)
+        largeFiles.removeAll { $0.id == item.id }
+    }
+
+    // MARK: - Directory Size Helper
+
+    public nonisolated static func measureDirectory(at url: URL) -> (bytes: Int64, files: Int) {
+        let fm = FileManager.default
+        var isDir: ObjCBool = false
+        guard fm.fileExists(atPath: url.path, isDirectory: &isDir) else {
+            return (0, 0)
+        }
+        let keys: [URLResourceKey] = [.isRegularFileKey, .totalFileAllocatedSizeKey, .fileSizeKey]
+        if !isDir.boolValue {
+            let vals = try? url.resourceValues(forKeys: Set(keys))
+            let sz = Int64(vals?.totalFileAllocatedSize ?? vals?.fileSize ?? 0)
+            return (sz, 1)
+        }
+
+        var totalBytes: Int64 = 0
+        var fileCount = 0
+        guard let enumerator = fm.enumerator(at: url, includingPropertiesForKeys: keys, options: []) else {
+            return (0, 0)
+        }
+        for case let fileURL as URL in enumerator {
+            guard let vals = try? fileURL.resourceValues(forKeys: Set(keys)),
+                  vals.isRegularFile == true else { continue }
+            totalBytes += Int64(vals.totalFileAllocatedSize ?? vals.fileSize ?? 0)
+            fileCount += 1
+        }
+        return (totalBytes, fileCount)
+    }
+}

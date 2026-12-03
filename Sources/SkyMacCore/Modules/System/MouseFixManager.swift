@@ -1,0 +1,135 @@
+import AppKit
+import CoreGraphics
+import Combine
+
+/// Pure scroll-inversion math helper (unit-testable without CGEvent tap).
+public enum MouseScrollTransform {
+    public static func shouldInvert(isContinuousTrackpad: Bool, reverseMouseEnabled: Bool) -> Bool {
+        reverseMouseEnabled && !isContinuousTrackpad
+    }
+
+    public static func apply(to event: CGEvent, reverseVertical: Bool, reverseHorizontal: Bool, multiplier: Double) {
+        let isContinuous = event.getIntegerValueField(.scrollWheelEventIsContinuous) != 0
+        guard !isContinuous else { return } // Never touch MacBook Trackpad!
+
+        if reverseVertical {
+            let d1 = event.getIntegerValueField(.scrollWheelEventDeltaAxis1)
+            let p1 = event.getIntegerValueField(.scrollWheelEventPointDeltaAxis1)
+            let f1 = event.getIntegerValueField(.scrollWheelEventFixedPtDeltaAxis1)
+            let scale = max(1.0, min(3.0, multiplier))
+            event.setIntegerValueField(.scrollWheelEventDeltaAxis1, value: Int64((Double(-d1) * scale).rounded()))
+            event.setIntegerValueField(.scrollWheelEventPointDeltaAxis1, value: Int64((Double(-p1) * scale).rounded()))
+            event.setIntegerValueField(.scrollWheelEventFixedPtDeltaAxis1, value: Int64((Double(-f1) * scale).rounded()))
+        }
+
+        if reverseHorizontal {
+            let d2 = event.getIntegerValueField(.scrollWheelEventDeltaAxis2)
+            let p2 = event.getIntegerValueField(.scrollWheelEventPointDeltaAxis2)
+            let f2 = event.getIntegerValueField(.scrollWheelEventFixedPtDeltaAxis2)
+            event.setIntegerValueField(.scrollWheelEventDeltaAxis2, value: -d2)
+            event.setIntegerValueField(.scrollWheelEventPointDeltaAxis2, value: -p2)
+            event.setIntegerValueField(.scrollWheelEventFixedPtDeltaAxis2, value: -f2)
+        }
+    }
+}
+
+/// Mac Mouse Fix replacement: reverses external discrete mouse wheel independently of Trackpad,
+/// optional scroll speed multiplier, and Mouse Button 4/5 Back/Forward navigation.
+@MainActor
+public final class MouseFixManager: ObservableObject, SkyModule {
+    public static let shared = MouseFixManager()
+    public let moduleID = "mouse_fix"
+
+    private enum Keys {
+        static let reverseScroll = "skymymac_mouse_reverse_scroll"
+        static let reverseHorizontal = "skymymac_mouse_reverse_horiz"
+        static let scrollMultiplier = "skymymac_mouse_scroll_multiplier"
+        static let sideButtons = "skymymac_mouse_side_buttons"
+    }
+
+    @Published public var isReverseScrollEnabled: Bool {
+        didSet {
+            UserDefaults.standard.set(isReverseScrollEnabled, forKey: Keys.reverseScroll)
+            KeyInterceptor.shared.updateMouseFixFlags(
+                reverseScroll: isReverseScrollEnabled,
+                sideButtons: isSideButtonsEnabled
+            )
+        }
+    }
+
+    @Published public var isReverseHorizontalEnabled: Bool {
+        didSet { UserDefaults.standard.set(isReverseHorizontalEnabled, forKey: Keys.reverseHorizontal) }
+    }
+
+    @Published public var scrollMultiplier: Double {
+        didSet {
+            let clamped = min(3.0, max(1.0, scrollMultiplier))
+            if scrollMultiplier != clamped { scrollMultiplier = clamped; return }
+            UserDefaults.standard.set(clamped, forKey: Keys.scrollMultiplier)
+        }
+    }
+
+    @Published public var isSideButtonsEnabled: Bool {
+        didSet {
+            UserDefaults.standard.set(isSideButtonsEnabled, forKey: Keys.sideButtons)
+            KeyInterceptor.shared.updateMouseFixFlags(
+                reverseScroll: isReverseScrollEnabled,
+                sideButtons: isSideButtonsEnabled
+            )
+        }
+    }
+
+    private init() {
+        self.isReverseScrollEnabled = UserDefaults.standard.bool(forKey: Keys.reverseScroll)
+        self.isReverseHorizontalEnabled = UserDefaults.standard.bool(forKey: Keys.reverseHorizontal)
+        let savedMult = UserDefaults.standard.double(forKey: Keys.scrollMultiplier)
+        self.scrollMultiplier = savedMult >= 1.0 ? min(3.0, savedMult) : 1.0
+        self.isSideButtonsEnabled = UserDefaults.standard.bool(forKey: Keys.sideButtons)
+    }
+
+    public func start() {
+        KeyInterceptor.shared.updateMouseFixFlags(
+            reverseScroll: isReverseScrollEnabled,
+            sideButtons: isSideButtonsEnabled
+        )
+    }
+
+    public func stop() {}
+
+    public func handleScrollEvent(_ event: CGEvent) {
+        guard isReverseScrollEnabled else { return }
+        MouseScrollTransform.apply(
+            to: event,
+            reverseVertical: true,
+            reverseHorizontal: isReverseHorizontalEnabled,
+            multiplier: scrollMultiplier
+        )
+    }
+
+    public func handleOtherMouseDown(_ event: CGEvent) -> Bool {
+        guard isSideButtonsEnabled else { return false }
+        let buttonNumber = event.getIntegerValueField(.mouseEventButtonNumber)
+        // Button 3 = Mouse Back, Button 4 = Mouse Forward -> Cmd+[ / Cmd+]
+        let keyCode: CGKeyCode
+        if buttonNumber == 3 {
+            keyCode = 33 // '['
+        } else if buttonNumber == 4 {
+            keyCode = 30 // ']'
+        } else {
+            return false
+        }
+        DispatchQueue.main.async {
+            let src = CGEventSource(stateID: .privateState)
+            if let dn = CGEvent(keyboardEventSource: src, virtualKey: keyCode, keyDown: true),
+               let up = CGEvent(keyboardEventSource: src, virtualKey: keyCode, keyDown: false) {
+                dn.flags = .maskCommand
+                up.flags = .maskCommand
+                dn.setIntegerValueField(.eventSourceUserData, value: VietnameseInputManager.syntheticEventMarker)
+                up.setIntegerValueField(.eventSourceUserData, value: VietnameseInputManager.syntheticEventMarker)
+                dn.post(tap: .cgSessionEventTap)
+                up.post(tap: .cgSessionEventTap)
+            }
+        }
+        return true
+    }
+}

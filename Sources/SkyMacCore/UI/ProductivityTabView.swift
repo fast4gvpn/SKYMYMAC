@@ -1,0 +1,559 @@
+import SwiftUI
+
+public struct ProductivityTabView: View {
+    @ObservedObject var clipboard: ClipboardManager
+    @ObservedObject var snap: WindowSnapManager
+    @ObservedObject var switcher: WindowSwitcherManager
+    @ObservedObject var finderCutPaste: FinderCutPasteManager
+    @ObservedObject var vietnameseInput: VietnameseInputManager
+    @ObservedObject var mouseFix: MouseFixManager
+    @ObservedObject var menuBarHider: MenuBarHiderManager
+    @ObservedObject var quickActions: QuickActionsManager
+    @ObservedObject var launchAtLogin: LaunchAtLoginManager
+    @ObservedObject var shortcuts: ShortcutManager
+    @ObservedObject var mouseBoost: MouseBoostManager = .shared
+    @ObservedObject var dropShelf: DropShelfManager = .shared
+    @ObservedObject var pinScreenshot: PinScreenshotManager = .shared
+    @ObservedObject var cleanMode: CleanModeManager = .shared
+
+    @State private var showShortcutEditor = false
+    @State private var showSnippets = false
+    @State private var snippetTrigger = ""
+    @State private var snippetExpansion = ""
+    @State private var editingAction: ShortcutAction?
+
+    public init(
+        clipboard: ClipboardManager,
+        snap: WindowSnapManager,
+        switcher: WindowSwitcherManager,
+        finderCutPaste: FinderCutPasteManager,
+        vietnameseInput: VietnameseInputManager,
+        mouseFix: MouseFixManager,
+        menuBarHider: MenuBarHiderManager,
+        quickActions: QuickActionsManager,
+        launchAtLogin: LaunchAtLoginManager,
+        shortcuts: ShortcutManager
+    ) {
+        self.clipboard = clipboard
+        self.snap = snap
+        self.switcher = switcher
+        self.finderCutPaste = finderCutPaste
+        self.vietnameseInput = vietnameseInput
+        self.mouseFix = mouseFix
+        self.menuBarHider = menuBarHider
+        self.quickActions = quickActions
+        self.launchAtLogin = launchAtLogin
+        self.shortcuts = shortcuts
+    }
+
+    public var body: some View {
+        ScrollView {
+            VStack(spacing: 10) {
+                // Gõ Nhanh Vietnamese Input + Snippets Card
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Image(systemName: "character.textbox")
+                            .foregroundColor(Tone.accent)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(tr("Bộ gõ Tiếng Việt (Gõ Nhanh)", "Vietnamese Input (Gõ Nhanh)"))
+                                .font(.system(size: FS.title, weight: .semibold))
+                            Text(tr("Telex / VNI siêu nhẹ • Phím tắt ⌃Space", "Lightweight Telex / VNI • Shortcut ⌃Space"))
+                                .font(.system(size: FS.caption))
+                                .foregroundColor(Tone.muted)
+                        }
+                        Spacer()
+                        Toggle("", isOn: $vietnameseInput.isEnabled)
+                            .labelsHidden()
+                            .toggleStyle(.switch)
+                            .controlSize(.small)
+                    }
+
+                    if let conflictApp = vietnameseInput.externalIMEConflictApp {
+                        HStack(spacing: 6) {
+                            Image(systemName: "exclamationmark.triangle.fill")
+                                .foregroundColor(Tone.warn)
+                                .font(.system(size: FS.caption))
+                            Text(tr(
+                                "\(conflictApp) đang chạy cùng lúc — hãy tắt 1 trong 2 để tránh nhảy chữ.",
+                                "\(conflictApp) is also running — disable one to prevent key conflicts."
+                            ))
+                            .font(.system(size: FS.caption))
+                            .foregroundColor(Tone.warn)
+                        }
+                    }
+
+                    HStack(spacing: 6) {
+                        Text(tr("Kiểu gõ:", "Method:"))
+                            .font(.system(size: FS.caption))
+                            .foregroundColor(Tone.muted)
+                        ForEach(InputMethodMode.allCases) { mode in
+                            SelectableChipButton(mode.title, isSelected: vietnameseInput.method == mode) {
+                                vietnameseInput.method = mode
+                            }
+                        }
+                        Spacer()
+                        Button(tr("Gõ tắt (\(vietnameseInput.snippets.count))", "Snippets (\(vietnameseInput.snippets.count))")) {
+                            showSnippets.toggle()
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.mini)
+                    }
+
+                    HStack(spacing: 6) {
+                        Toggle(
+                            tr("Tự chuyển EN khi vào app đồ hoạ / dựng phim / Code", "Smart Per-App VI/EN (Auto EN in Creative/Code apps)"),
+                            isOn: $vietnameseInput.isSmartPerAppEnabled
+                        )
+                        .font(.system(size: FS.caption))
+                        .toggleStyle(.switch)
+                        .controlSize(.mini)
+                        Spacer()
+                        if !vietnameseInput.perAppModes.isEmpty {
+                            Button(tr("Xoá nhớ (\(vietnameseInput.perAppModes.count))", "Reset (\(vietnameseInput.perAppModes.count))")) {
+                                vietnameseInput.clearPerAppRules()
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.mini)
+                            .help(tr("Đặt lại các lựa chọn VI/EN đã ghi nhớ riêng theo từng app", "Clear saved per-app VI/EN overrides"))
+                        }
+                    }
+
+                    if showSnippets {
+                        Divider()
+                        HStack(spacing: 4) {
+                            TextField(";tks", text: $snippetTrigger)
+                                .textFieldStyle(.roundedBorder)
+                                .frame(width: 70)
+                            TextField(tr("Nội dung mở rộng", "Expanded text"), text: $snippetExpansion)
+                                .textFieldStyle(.roundedBorder)
+                            Button("+") {
+                                vietnameseInput.addSnippet(trigger: snippetTrigger, expansion: snippetExpansion)
+                                snippetTrigger = ""
+                                snippetExpansion = ""
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .controlSize(.small)
+                        }
+                        ForEach(vietnameseInput.snippets.sorted(by: { $0.key < $1.key }), id: \.key) { key, val in
+                            HStack {
+                                Text(key)
+                                    .font(.system(size: FS.caption, weight: .semibold, design: .monospaced))
+                                    .foregroundColor(Tone.accent)
+                                Text("→ \(val)")
+                                    .font(.system(size: FS.caption))
+                                    .lineLimit(1)
+                                Spacer()
+                                Button(action: { vietnameseInput.removeSnippet(trigger: key) }) {
+                                    Image(systemName: "trash")
+                                        .font(.system(size: 10))
+                                        .foregroundColor(Tone.bad)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    }
+                }
+                .padding(10)
+                .cardBackground()
+
+                // MouseBoost Pro Finder Right-Click Card
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 6) {
+                        Image(systemName: "contextualmenu.and.cursorarrow")
+                            .foregroundColor(Tone.accent)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(tr("Menu Chuột Phải Finder (MouseBoost)", "Finder Right-Click Menu (MouseBoost)"))
+                                .font(.system(size: FS.title, weight: .semibold))
+                            Text(tr("Tạo tệp mới, thư mục dự án, Copy Path, Mở Terminal, Xóa thẳng...", "New File, Project Tree, Copy Path, Open Terminal, Force Delete..."))
+                                .font(.system(size: FS.caption))
+                                .foregroundColor(Tone.muted)
+                                .lineLimit(1)
+                        }
+                        Spacer()
+                        if mouseBoost.isEnabled {
+                            Button(tr("Mở thử", "Test")) {
+                                mouseBoost.presentContextMenuAtCursor()
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.mini)
+                            .help(tr("Mở thử menu MouseBoost ngay tại con trỏ (⌃⇧F)", "Open MouseBoost menu at cursor (⌃⇧F)"))
+                        }
+                        Toggle("", isOn: $mouseBoost.isEnabled)
+                            .labelsHidden()
+                            .toggleStyle(.switch)
+                            .controlSize(.small)
+                    }
+
+                    if mouseBoost.isEnabled {
+                        HStack(spacing: 6) {
+                            ForEach(MouseBoostTrigger.allCases) { trig in
+                                UniformChoiceTile(trig.title, isSelected: mouseBoost.trigger == trig) {
+                                    mouseBoost.trigger = trig
+                                }
+                            }
+                        }
+                        if let status = mouseBoost.lastActionStatus {
+                            Text(status)
+                                .font(.system(size: 10))
+                                .foregroundColor(Tone.good)
+                        }
+                    }
+                }
+                .padding(10)
+                .cardBackground()
+
+                // Floating Drop Shelf & Pin Screenshot Overlay Card
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Image(systemName: "tray.2.fill")
+                            .foregroundColor(Tone.accent)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(tr("Khay Kéo-Thả (Dropover) & Ghim Ảnh Nổi", "Drop Shelf & Pin Reference Overlay"))
+                                .font(.system(size: FS.title, weight: .semibold))
+                            Text(tr("Lắc chuột khi kéo file để mở khay • Ghim ảnh mẫu nổi trên mọi app", "Shake mouse while dragging files • Pin reference shots above apps"))
+                                .font(.system(size: FS.caption))
+                                .foregroundColor(Tone.muted)
+                                .lineLimit(1)
+                        }
+                        Spacer()
+                        Toggle("", isOn: $dropShelf.isEnabled)
+                            .labelsHidden()
+                            .toggleStyle(.switch)
+                            .controlSize(.small)
+                    }
+
+                    HStack(spacing: 6) {
+                        UniformActionButton(
+                            dropShelf.isVisible ? tr("Ẩn Khay", "Hide Shelf") : tr("Mở Khay (⌃⇧D)", "Drop Shelf"),
+                            icon: "tray.and.arrow.down.fill",
+                            isPrimary: true
+                        ) {
+                            dropShelf.toggleShelf()
+                        }
+
+                        UniformActionButton(
+                            tr("Chụp & Ghim", "Capture & Pin"),
+                            icon: "pin.fill"
+                        ) {
+                            pinScreenshot.captureAndPin()
+                        }
+
+                        UniformActionButton(
+                            tr("Ghim Clipboard", "Pin Clipboard"),
+                            icon: "doc.on.clipboard"
+                        ) {
+                            _ = pinScreenshot.pinFromClipboard()
+                        }
+                    }
+
+                    if !pinScreenshot.pinnedEntries.isEmpty {
+                        HStack {
+                            Text(tr("Đang ghim \(pinScreenshot.pinnedEntries.count) ảnh nổi trên màn hình", "\(pinScreenshot.pinnedEntries.count) pinned overlay(s) active"))
+                                .font(.system(size: FS.caption))
+                                .foregroundColor(Tone.warn)
+                            Spacer()
+                            Button(tr("Đóng tất cả", "Close All")) {
+                                pinScreenshot.closeAll()
+                            }
+                            .buttonStyle(.bordered)
+                            .tint(Tone.warn)
+                            .controlSize(.mini)
+                        }
+                    }
+
+                    Toggle(
+                        tr("Tự dọn tệp khỏi khay sau khi kéo thả ra ngoài", "Auto-remove items from shelf after dragging out"),
+                        isOn: $dropShelf.autoRemoveOnDragOut
+                    )
+                    .font(.system(size: FS.caption))
+                    .toggleStyle(.switch)
+                    .controlSize(.mini)
+                }
+                .padding(10)
+                .cardBackground()
+
+                // Mac Mouse Fix Card
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Image(systemName: "computermouse.fill")
+                            .foregroundColor(Tone.accent)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(tr("Mac Mouse Fix (Chống ngược chuột)", "Mac Mouse Fix (Mouse Wheel)"))
+                                .font(.system(size: FS.title, weight: .semibold))
+                            Text(tr("Đảo cuộn riêng chuột ngoài, giữ nguyên Trackpad", "Invert external mouse scroll, keep Trackpad natural"))
+                                .font(.system(size: FS.caption))
+                                .foregroundColor(Tone.muted)
+                        }
+                        Spacer()
+                        Toggle("", isOn: $mouseFix.isReverseScrollEnabled)
+                            .labelsHidden()
+                            .toggleStyle(.switch)
+                            .controlSize(.small)
+                    }
+
+                    if mouseFix.isReverseScrollEnabled {
+                        Toggle(tr("Đảo cả cuộn ngang chuột", "Invert horizontal mouse scroll"), isOn: $mouseFix.isReverseHorizontalEnabled)
+                            .font(.system(size: FS.label))
+                            .toggleStyle(.switch)
+                            .controlSize(.small)
+
+                        HStack {
+                            Text(tr("Tốc độ cuộn:", "Scroll speed:"))
+                                .font(.system(size: FS.caption))
+                                .foregroundColor(Tone.muted)
+                            Slider(value: $mouseFix.scrollMultiplier, in: 1.0...3.0, step: 0.25)
+                                .controlSize(.mini)
+                            Text(String(format: "%.2gx", mouseFix.scrollMultiplier))
+                                .font(.system(size: FS.caption, design: .monospaced))
+                                .frame(width: 36, alignment: .trailing)
+                        }
+                    }
+
+                    Toggle(tr("Nút hông chuột Back / Forward (⌘[ / ⌘])", "Side buttons Back / Forward (⌘[ / ⌘])"), isOn: $mouseFix.isSideButtonsEnabled)
+                        .font(.system(size: FS.label))
+                        .toggleStyle(.switch)
+                        .controlSize(.small)
+                }
+                .padding(10)
+                .cardBackground()
+
+                // Clipboard Card (Maccy + Resizable + Maccy Sync)
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Image(systemName: "doc.on.clipboard")
+                            .foregroundColor(Tone.accent)
+                        Text(tr("Lịch sử Clipboard (Maccy)", "Clipboard History (Maccy)"))
+                            .font(.system(size: FS.title, weight: .semibold))
+                        Spacer()
+                        Button(tr("Mở HUD", "Open HUD")) {
+                            clipboard.showHUD()
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.mini)
+                        Toggle("", isOn: $clipboard.isMonitoringEnabled)
+                            .labelsHidden()
+                            .toggleStyle(.switch)
+                            .controlSize(.small)
+                    }
+
+                    HStack {
+                        Button(tr("Đồng bộ từ Maccy", "Sync from Maccy")) {
+                            _ = clipboard.syncFromMaccy()
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.mini)
+                        if let msg = clipboard.maccySyncMessage {
+                            Text(msg)
+                                .font(.system(size: FS.caption))
+                                .foregroundColor(Tone.good)
+                                .lineLimit(1)
+                        }
+                        Spacer()
+                    }
+
+                    VStack(spacing: 4) {
+                        HStack {
+                            Text(tr("Rộng HUD:", "HUD Width:"))
+                                .font(.system(size: FS.caption))
+                                .foregroundColor(Tone.muted)
+                            Slider(value: $clipboard.hudWidth, in: 320...900, step: 10)
+                                .controlSize(.mini)
+                            Text("\(Int(clipboard.hudWidth))")
+                                .font(.system(size: FS.caption, design: .monospaced))
+                                .frame(width: 32, alignment: .trailing)
+                        }
+                        HStack {
+                            Text(tr("Cao HUD:", "HUD Height:"))
+                                .font(.system(size: FS.caption))
+                                .foregroundColor(Tone.muted)
+                            Slider(value: $clipboard.hudHeight, in: 280...900, step: 10)
+                                .controlSize(.mini)
+                            Text("\(Int(clipboard.hudHeight))")
+                                .font(.system(size: FS.caption, design: .monospaced))
+                                .frame(width: 32, alignment: .trailing)
+                        }
+                    }
+
+                    HStack(spacing: 5) {
+                        Text(tr("Giới hạn:", "Limit:"))
+                            .font(.system(size: FS.caption))
+                            .foregroundColor(Tone.muted)
+                        ForEach([50, 100, 200, 500, 0], id: \.self) { limit in
+                            SelectableChipButton(limit == 0 ? "∞" : "\(limit)", isSelected: clipboard.maxItemsCount == limit) {
+                                clipboard.maxItemsCount = limit
+                            }
+                        }
+                    }
+
+                    HStack(spacing: 5) {
+                        Text(tr("Tự động xoá:", "Auto-clean:"))
+                            .font(.system(size: FS.caption))
+                            .foregroundColor(Tone.muted)
+                        ForEach([0, 7, 30, 90], id: \.self) { days in
+                            SelectableChipButton(days == 0 ? tr("Tắt", "Off") : "\(days)d", isSelected: clipboard.autoCleanupDays == days) {
+                                clipboard.autoCleanupDays = days
+                            }
+                        }
+                        Spacer()
+                        Button(tr("Xoá hết", "Clear")) {
+                            _ = clipboard.clearAllUnpinned()
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.mini)
+                        .foregroundColor(Tone.bad)
+                    }
+                }
+                .padding(10)
+                .cardBackground()
+
+                // Menu Bar Hider Card (with clear instructions & shortcut)
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack {
+                        Image(systemName: "menubar.rectangle")
+                            .foregroundColor(Tone.accent)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(tr("Thu gọn Menu Bar (Hidden Bar)", "Menu Bar Hider (Hidden Bar)"))
+                                .font(.system(size: FS.title, weight: .semibold))
+                            Text(tr(
+                                "Giữ ⌘ và kéo các icon muốn ẩn sang bên trái dấu ‹ • Bấm ‹/› hoặc ⌥⌘B để ẩn/hiện",
+                                "Hold ⌘ and drag icons left of ‹ • Click ‹/› or press ⌥⌘B to toggle"
+                            ))
+                            .font(.system(size: FS.caption))
+                            .foregroundColor(Tone.muted)
+                        }
+                        Spacer()
+                        Toggle("", isOn: $menuBarHider.isEnabled)
+                            .labelsHidden()
+                            .toggleStyle(.switch)
+                            .controlSize(.small)
+                    }
+                    if menuBarHider.isEnabled {
+                        HStack {
+                            SelectableChipButton(
+                                menuBarHider.isCollapsed ? tr("Đang ẩn — Bấm để mở (⌥⌘B)", "Hidden — Click to Expand (⌥⌘B)") : tr("Đang hiện — Bấm để ẩn (⌥⌘B)", "Visible — Click to Hide (⌥⌘B)"),
+                                isSelected: menuBarHider.isCollapsed
+                            ) {
+                                menuBarHider.toggleCollapse()
+                            }
+                            Spacer()
+                        }
+                    }
+                }
+                .padding(10)
+                .cardBackground()
+
+                // Quick Mac Actions Card
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Image(systemName: "bolt.circle.fill")
+                            .foregroundColor(Tone.warn)
+                        Text(tr("Thao tác nhanh Mac", "Mac Quick Actions"))
+                            .font(.system(size: FS.title, weight: .semibold))
+                        Spacer()
+                    }
+                    LazyVGrid(columns: [GridItem(.flexible(), spacing: 6), GridItem(.flexible(), spacing: 6)], spacing: 6) {
+                        UniformChoiceTile(
+                            quickActions.showHiddenFiles ? tr("Đang hiện file ẩn", "Hidden Files: ON") : tr("Hiện tệp ẩn", "Show Hidden Files"),
+                            icon: quickActions.showHiddenFiles ? "eye.fill" : "eye",
+                            isSelected: quickActions.showHiddenFiles
+                        ) {
+                            quickActions.toggleHiddenFiles()
+                        }
+                        UniformActionButton(tr("Làm sạch DNS", "Flush DNS"), icon: "network", tint: .primary) {
+                            quickActions.flushDNSCache()
+                        }
+                        UniformActionButton(tr("Khởi động lại Finder", "Restart Finder"), icon: "arrow.clockwise", tint: .primary) {
+                            quickActions.restartFinder()
+                        }
+                        UniformActionButton(tr("Tắt màn hình", "Sleep Display"), icon: "moon.fill", tint: .primary) {
+                            quickActions.sleepDisplayNow()
+                        }
+                        UniformActionButton(tr("Khóa phím lau máy (30s)", "Clean Keys (30s)"), icon: "sparkles", tint: .cyan) {
+                            cleanMode.startCleaning(seconds: 30)
+                        }
+                        UniformActionButton(tr("Khóa phím lau máy (60s)", "Clean Keys (60s)"), icon: "sparkles", tint: .cyan) {
+                            cleanMode.startCleaning(seconds: 60)
+                        }
+                    }
+                    if let status = quickActions.statusMessage {
+                        Text(status)
+                            .font(.system(size: FS.caption))
+                            .foregroundColor(Tone.good)
+                    }
+                }
+                .padding(10)
+                .cardBackground()
+
+                // Window Management & Shortcuts Card
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Image(systemName: "macwindow.on.rectangle")
+                            .foregroundColor(Tone.accent)
+                        Text(tr("Cửa sổ & Phím tắt", "Windows & Shortcuts"))
+                            .font(.system(size: FS.title, weight: .semibold))
+                        Spacer()
+                        Button(tr("Chụp & Chú thích", "Annotate Shot")) {
+                            ScreenshotManager.shared.captureInteractiveToClipboard()
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.mini)
+                        Button(tr("Phím tắt", "Shortcuts")) {
+                            showShortcutEditor.toggle()
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.mini)
+                    }
+
+                    Toggle(tr("Chia cửa sổ nhanh (Rectangle)", "Window Snapping (Rectangle)"), isOn: $snap.isSnapEnabled)
+                        .font(.system(size: FS.label))
+                        .toggleStyle(.switch)
+                        .controlSize(.small)
+
+                    Toggle(tr("Chuyển cửa sổ trực quan (Alt+Tab)", "Window Switcher (Alt+Tab)"), isOn: $switcher.isEnabled)
+                        .font(.system(size: FS.label))
+                        .toggleStyle(.switch)
+                        .controlSize(.small)
+
+                    Toggle(tr("Cắt & Dán trong Finder (⌘X → ⌘V)", "Finder Cut & Paste (⌘X → ⌘V)"), isOn: $finderCutPaste.isEnabled)
+                        .font(.system(size: FS.label))
+                        .toggleStyle(.switch)
+                        .controlSize(.small)
+
+                    if showShortcutEditor {
+                        Divider()
+                        VStack(spacing: 4) {
+                            ForEach(ShortcutAction.allCases) { action in
+                                HStack {
+                                    Text(action.title)
+                                        .font(.system(size: FS.caption))
+                                    Spacer()
+                                    let titles = (shortcuts.configuration.bindings[action] ?? []).map(\.title).joined(separator: ", ")
+                                    Button(titles.isEmpty ? tr("Gán phím", "Assign") : titles) {
+                                        editingAction = action
+                                    }
+                                    .buttonStyle(.bordered)
+                                    .controlSize(.mini)
+                                    .font(.system(size: FS.caption, weight: .semibold, design: .monospaced))
+                                }
+                            }
+                            HStack {
+                                Spacer()
+                                Button(tr("Khôi phục mặc định", "Reset Defaults")) {
+                                    shortcuts.restoreAll()
+                                }
+                                .buttonStyle(.bordered)
+                                .controlSize(.mini)
+                            }
+                        }
+                    }
+                }
+                .padding(10)
+                .cardBackground()
+                .sheet(item: $editingAction) { action in
+                    ShortcutRecorderSheet(action: action, manager: shortcuts)
+                }
+            }
+            .padding(10)
+        }
+    }
+}

@@ -1,0 +1,260 @@
+import SwiftUI
+import AppKit
+
+/// Design tokens shared across the entire SkyMac UI.
+public enum FS {
+    public static let caption: CGFloat = 10
+    public static let label: CGFloat = 11
+    public static let body: CGFloat = 12
+    public static let title: CGFloat = 13
+    public static let subhead: CGFloat = 14
+    public static let value: CGFloat = 16
+    public static let display: CGFloat = 22
+}
+
+public enum Rad {
+    public static let sm: CGFloat = 6
+    public static let md: CGFloat = 10
+    public static let lg: CGFloat = 14
+}
+
+public enum Tone {
+    public static let accent = Color.accentColor
+    public static let good = Color(nsColor: NSColor(name: nil) { appearance in
+        appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            ? NSColor(srgbRed: 0.40, green: 0.72, blue: 0.52, alpha: 1)
+            : NSColor(srgbRed: 0.18, green: 0.50, blue: 0.34, alpha: 1)
+    })
+    public static let warn = Color.orange
+    public static let bad = Color.red
+    public static let muted = Color.secondary
+}
+
+public struct FlowLayout: Layout {
+    public var spacing: CGFloat = 6
+
+    public init(spacing: CGFloat = 6) {
+        self.spacing = spacing
+    }
+
+    public func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let maxW = proposal.width ?? .infinity
+        var x: CGFloat = 0, y: CGFloat = 0, rowH: CGFloat = 0, width: CGFloat = 0
+        for sub in subviews {
+            let sz = sub.sizeThatFits(.unspecified)
+            if x > 0 && x + sz.width > maxW {
+                x = 0
+                y += rowH + spacing
+                rowH = 0
+            }
+            x += sz.width + spacing
+            rowH = max(rowH, sz.height)
+            width = max(width, x - spacing)
+        }
+        return CGSize(width: proposal.width ?? width, height: y + rowH)
+    }
+
+    public func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var x: CGFloat = 0, y: CGFloat = 0, rowH: CGFloat = 0
+        for sub in subviews {
+            let sz = sub.sizeThatFits(.unspecified)
+            if x > 0 && x + sz.width > bounds.width {
+                x = 0
+                y += rowH + spacing
+                rowH = 0
+            }
+            sub.place(at: CGPoint(x: bounds.minX + x, y: bounds.minY + y), anchor: .topLeading, proposal: .unspecified)
+            x += sz.width + spacing
+            rowH = max(rowH, sz.height)
+        }
+    }
+}
+
+public extension View {
+    func cardBackground() -> some View {
+        background(
+            RoundedRectangle(cornerRadius: Rad.md, style: .continuous)
+                .fill(Color(nsColor: .controlBackgroundColor))
+                .overlay(
+                    RoundedRectangle(cornerRadius: Rad.md, style: .continuous)
+                        .stroke(Color.primary.opacity(0.06), lineWidth: 1)
+                )
+        )
+    }
+}
+
+public struct SelectableChipButton: View {
+    public let title: String
+    public let isSelected: Bool
+    public var activeColor: Color = Tone.accent
+    public let action: () -> Void
+
+    public init(_ title: String, isSelected: Bool, activeColor: Color = Tone.accent, action: @escaping () -> Void) {
+        self.title = title
+        self.isSelected = isSelected
+        self.activeColor = activeColor
+        self.action = action
+    }
+
+    public var body: some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: FS.label, weight: isSelected ? .semibold : .medium))
+                .lineLimit(1)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+                .background(
+                    RoundedRectangle(cornerRadius: Rad.sm, style: .continuous)
+                        .fill(isSelected ? activeColor : Color.primary.opacity(0.08))
+                )
+                .foregroundColor(isSelected ? .white : .primary)
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+/// Clean, equal-width segmented pill bar used for sub-sections (System, Cleaner).
+public struct UniformSegmentedBar<Value: Hashable>: View {
+    public let items: [(value: Value, title: String)]
+    @Binding public var selection: Value
+
+    public init(items: [(value: Value, title: String)], selection: Binding<Value>) {
+        self.items = items
+        self._selection = selection
+    }
+
+    public var body: some View {
+        HStack(spacing: 3) {
+            ForEach(Array(items.enumerated()), id: \.offset) { _, item in
+                let isSelected = selection == item.value
+                Button(action: { selection = item.value }) {
+                    Text(item.title)
+                        .font(.system(size: FS.label, weight: isSelected ? .semibold : .medium))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 25)
+                        .background(
+                            RoundedRectangle(cornerRadius: Rad.sm, style: .continuous)
+                                .fill(isSelected ? Tone.accent : Color.clear)
+                        )
+                        .foregroundColor(isSelected ? .white : Tone.muted)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(3)
+        .background(
+            RoundedRectangle(cornerRadius: Rad.sm + 2, style: .continuous)
+                .fill(Color.primary.opacity(0.06))
+        )
+    }
+}
+
+/// Equal-width single-line choice tile for 2/3/4/5-column option rows (never wraps awkwardly).
+public struct UniformChoiceTile: View {
+    public let title: String
+    public var icon: String? = nil
+    public let isSelected: Bool
+    public var activeColor: Color = Tone.accent
+    public let action: () -> Void
+
+    public init(
+        _ title: String,
+        icon: String? = nil,
+        isSelected: Bool,
+        activeColor: Color = Tone.accent,
+        action: @escaping () -> Void
+    ) {
+        self.title = title
+        self.icon = icon
+        self.isSelected = isSelected
+        self.activeColor = activeColor
+        self.action = action
+    }
+
+    public var body: some View {
+        Button(action: action) {
+            HStack(spacing: 4) {
+                if let icon {
+                    Image(systemName: icon)
+                        .font(.system(size: 10, weight: .semibold))
+                }
+                Text(title)
+                    .font(.system(size: FS.caption + 0.5, weight: isSelected ? .semibold : .medium))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.82)
+            }
+            .frame(maxWidth: .infinity)
+            .frame(height: 26)
+            .padding(.horizontal, 4)
+            .background(
+                RoundedRectangle(cornerRadius: Rad.sm, style: .continuous)
+                    .fill(isSelected ? activeColor : Color.primary.opacity(0.07))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: Rad.sm, style: .continuous)
+                    .stroke(isSelected ? activeColor : Color.primary.opacity(0.06), lineWidth: 1)
+            )
+            .foregroundColor(isSelected ? .white : .primary)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+/// Uniform-height action button matching ChoiceTile geometry so rows never look lopsided.
+public struct UniformActionButton: View {
+    public let title: String
+    public var icon: String? = nil
+    public var isPrimary: Bool = false
+    public var tint: Color = Tone.accent
+    public var expandWidth: Bool = true
+    public let action: () -> Void
+
+    public init(
+        _ title: String,
+        icon: String? = nil,
+        isPrimary: Bool = false,
+        tint: Color = Tone.accent,
+        expandWidth: Bool = true,
+        action: @escaping () -> Void
+    ) {
+        self.title = title
+        self.icon = icon
+        self.isPrimary = isPrimary
+        self.tint = tint
+        self.expandWidth = expandWidth
+        self.action = action
+    }
+
+    public var body: some View {
+        Button(action: action) {
+            HStack(spacing: 4) {
+                if let icon {
+                    Image(systemName: icon)
+                        .font(.system(size: 10.5, weight: .semibold))
+                }
+                Text(title)
+                    .font(.system(size: FS.caption + 0.5, weight: .semibold))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
+            }
+            .frame(maxWidth: expandWidth ? .infinity : nil)
+            .frame(height: 26)
+            .padding(.horizontal, expandWidth ? 6 : 10)
+            .background(
+                RoundedRectangle(cornerRadius: Rad.sm, style: .continuous)
+                    .fill(isPrimary ? tint : tint.opacity(0.12))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: Rad.sm, style: .continuous)
+                    .stroke(isPrimary ? tint : tint.opacity(0.22), lineWidth: 1)
+            )
+            .foregroundColor(isPrimary ? .white : (tint == .primary ? .primary : tint))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+}

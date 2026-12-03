@@ -1,0 +1,580 @@
+import Foundation
+import AppKit
+import CoreGraphics
+import Combine
+
+public enum MouseBoostTrigger: String, CaseIterable, Identifiable, Sendable {
+    case optionRightClick = "opt_right"
+    case controlRightClick = "ctrl_right"
+    case middleClick = "middle"
+
+    public var id: String { rawValue }
+
+    @MainActor
+    public var title: String {
+        switch self {
+        case .optionRightClick: return tr("⌥ + Chuột phải", "⌥ + Right Click")
+        case .controlRightClick: return tr("⌃ + Chuột phải", "⌃ + Right Click")
+        case .middleClick: return tr("Chuột giữa", "Middle Click")
+        }
+    }
+}
+
+public enum NewFileTemplate: String, CaseIterable, Identifiable, Sendable {
+    case txt, md, docx, csv, sh, py, json, html
+
+    public var id: String { rawValue }
+
+    @MainActor
+    public var title: String {
+        switch self {
+        case .txt: return tr("Tệp văn bản (.txt)", "Plain Text (.txt)")
+        case .md: return "Markdown (.md)"
+        case .docx: return "Microsoft Word (.docx)"
+        case .csv: return tr("Bảng tính Excel (.csv)", "Excel CSV (.csv)")
+        case .sh: return "Shell Script (.sh)"
+        case .py: return "Python Script (.py)"
+        case .json: return "JSON (.json)"
+        case .html: return "HTML5 (.html)"
+        }
+    }
+
+    public var baseFilename: String {
+        switch self {
+        case .txt: return "Untitled.txt"
+        case .md: return "Notes.md"
+        case .docx: return "Document.docx"
+        case .csv: return "Spreadsheet.csv"
+        case .sh: return "script.sh"
+        case .py: return "main.py"
+        case .json: return "config.json"
+        case .html: return "index.html"
+        }
+    }
+}
+
+/// MouseBoost Pro-style Finder Right-Click & Services Enhancer.
+@MainActor
+public final class MouseBoostManager: NSObject, ObservableObject, SkyModule {
+    public static let shared = MouseBoostManager()
+    public let moduleID = "mouse_boost"
+
+    @Published public var isEnabled: Bool {
+        didSet {
+            UserDefaults.standard.set(isEnabled, forKey: "skymymac_mouseboost_enabled")
+            KeyInterceptor.shared.isMouseBoostRightClickEnabled = isEnabled
+        }
+    }
+
+    @Published public var trigger: MouseBoostTrigger {
+        didSet {
+            UserDefaults.standard.set(trigger.rawValue, forKey: "skymymac_mouseboost_trigger")
+        }
+    }
+
+    @Published public private(set) var cutFileURLs: [URL] = []
+    @Published public private(set) var lastActionStatus: String?
+
+    private static let imageExtensions: Set<String> = ["png", "jpg", "jpeg", "webp", "heic", "tif", "tiff", "bmp", "gif"]
+
+    private override init() {
+        if UserDefaults.standard.object(forKey: "skymymac_mouseboost_enabled") != nil {
+            self.isEnabled = UserDefaults.standard.bool(forKey: "skymymac_mouseboost_enabled")
+        } else {
+            self.isEnabled = true
+        }
+        if let raw = UserDefaults.standard.string(forKey: "skymymac_mouseboost_trigger"),
+           let saved = MouseBoostTrigger(rawValue: raw) {
+            self.trigger = saved
+        } else {
+            self.trigger = .optionRightClick
+        }
+        super.init()
+    }
+
+    public func start() {
+        KeyInterceptor.shared.isMouseBoostRightClickEnabled = isEnabled
+        NSApp.servicesProvider = self
+        NSUpdateDynamicServices()
+    }
+
+    public func stop() {
+        KeyInterceptor.shared.isMouseBoostRightClickEnabled = false
+    }
+
+    // MARK: - Event Interception in Finder
+
+    public func handleRightMouseDown(_ event: CGEvent) -> Bool {
+        guard isEnabled, isFinderFrontmost() else { return false }
+        let mods = event.flags.intersection([.maskCommand, .maskAlternate, .maskControl, .maskShift])
+        switch trigger {
+        case .optionRightClick:
+            guard mods == .maskAlternate else { return false }
+        case .controlRightClick:
+            guard mods == .maskControl else { return false }
+        case .middleClick:
+            return false
+        }
+        DispatchQueue.main.async { [weak self] in
+            self?.presentContextMenuAtCursor()
+        }
+        return true
+    }
+
+    public func handleMiddleMouseDown(_ event: CGEvent) -> Bool {
+        guard isEnabled, trigger == .middleClick, isFinderFrontmost() else { return false }
+        let btn = event.getIntegerValueField(.mouseEventButtonNumber)
+        guard btn == 2 else { return false }
+        DispatchQueue.main.async { [weak self] in
+            self?.presentContextMenuAtCursor()
+        }
+        return true
+    }
+
+    private func isFinderFrontmost() -> Bool {
+        NSWorkspace.shared.frontmostApplication?.bundleIdentifier == "com.apple.finder"
+    }
+
+    // MARK: - macOS NSServices Entrypoints (Finder Native Right-Click -> Services / Quick Actions)
+
+    @objc public func openMouseBoostMenuService(
+        _ pboard: NSPasteboard,
+        userData: String?,
+        error: AutoreleasingUnsafeMutablePointer<NSString?>
+    ) {
+        let urls = Self.extractFileURLs(from: pboard)
+        let dir = Self.resolveTargetDirectory(selectedURLs: urls)
+        presentMenu(directory: dir, selectedURLs: urls)
+    }
+
+    @objc public func sendToDropShelfService(
+        _ pboard: NSPasteboard,
+        userData: String?,
+        error: AutoreleasingUnsafeMutablePointer<NSString?>
+    ) {
+        let urls = Self.extractFileURLs(from: pboard)
+        guard !urls.isEmpty else { return }
+        DropShelfManager.shared.addFiles(urls, showPanel: true)
+    }
+
+    @objc public func openTerminalHereService(
+        _ pboard: NSPasteboard,
+        userData: String?,
+        error: AutoreleasingUnsafeMutablePointer<NSString?>
+    ) {
+        let urls = Self.extractFileURLs(from: pboard)
+        let dir = Self.resolveTargetDirectory(selectedURLs: urls)
+        openInTerminal(directory: dir)
+    }
+
+    private static func extractFileURLs(from pboard: NSPasteboard) -> [URL] {
+        (pboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]) ?? []
+    }
+
+    private static func resolveTargetDirectory(selectedURLs: [URL]) -> URL {
+        if let first = selectedURLs.first {
+            var isDir: ObjCBool = false
+            if FileManager.default.fileExists(atPath: first.path, isDirectory: &isDir), isDir.boolValue {
+                return first
+            }
+            return first.deletingLastPathComponent()
+        }
+        return FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Desktop")
+    }
+
+    // MARK: - Context Query & Popup NSMenu
+
+    public func presentContextMenuAtCursor() {
+        let ctx = queryFinderContext()
+        presentMenu(directory: ctx.directory, selectedURLs: ctx.selected)
+    }
+
+    private func queryFinderContext() -> (directory: URL, selected: [URL]) {
+        let scriptSrc = """
+        tell application "Finder"
+            set targetDir to ""
+            try
+                set targetDir to POSIX path of (target of front Finder window as alias)
+            on error
+                set targetDir to POSIX path of (path to desktop folder)
+            end try
+            set selPaths to {}
+            try
+                set selList to selection as alias list
+                repeat with anItem in selList
+                    set end of selPaths to POSIX path of anItem
+                end repeat
+            end try
+            set AppleScript's text item delimiters to linefeed
+            return targetDir & linefeed & (selPaths as text)
+        end tell
+        """
+        var errorDict: NSDictionary?
+        if let script = NSAppleScript(source: scriptSrc),
+           let desc = script.executeAndReturnError(&errorDict).stringValue {
+            let lines = desc.components(separatedBy: .newlines).map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+            if let first = lines.first {
+                let dirURL = URL(fileURLWithPath: first)
+                let selURLs = lines.dropFirst().map { URL(fileURLWithPath: $0) }
+                return (dirURL, selURLs)
+            }
+        }
+        let desktop = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Desktop")
+        return (desktop, [])
+    }
+
+    private func presentMenu(directory: URL, selectedURLs: [URL]) {
+        let menu = NSMenu(title: "SkyMyMac MouseBoost")
+        menu.autoenablesItems = false
+
+        let headerTitle = tr("⚡ SkyMyMac • \(directory.lastPathComponent)", "⚡ SkyMyMac • \(directory.lastPathComponent)")
+        let header = NSMenuItem(title: headerTitle, action: nil, keyEquivalent: "")
+        header.isEnabled = false
+        menu.addItem(header)
+        menu.addItem(.separator())
+
+        // 1. New File Submenu
+        let newFileItem = NSMenuItem(title: tr("Tạo tệp mới tại đây", "New File Here"), action: nil, keyEquivalent: "")
+        newFileItem.image = NSImage(systemSymbolName: "doc.badge.plus", accessibilityDescription: nil)
+        let newFileSub = NSMenu()
+        for tpl in NewFileTemplate.allCases {
+            let sub = makeItem(tpl.title, symbol: "doc.text") { [weak self] in
+                _ = self?.createNewFile(template: tpl, in: directory)
+            }
+            newFileSub.addItem(sub)
+        }
+        newFileItem.submenu = newFileSub
+        menu.addItem(newFileItem)
+
+        // 2. Quick Video Project Folder Structure (Premiere / CapCut / DaVinci workflow)
+        menu.addItem(makeItem(tr("Tạo bộ thư mục dựng phim (Source/PR/Export)", "New Video Edit Folder Tree"), symbol: "film.stack") { [weak self] in
+            _ = self?.createVideoProjectStructure(in: directory)
+        })
+
+        menu.addItem(.separator())
+
+        // 3. Open Here In Terminal / Installed Editors
+        menu.addItem(makeItem(tr("Mở Terminal tại đây", "Open Terminal Here"), symbol: "terminal") { [weak self] in
+            self?.openInTerminal(directory: directory)
+        })
+
+        let editors = Self.installedDeveloperApps()
+        if !editors.isEmpty {
+            let openWithItem = NSMenuItem(title: tr("Mở thư mục bằng ứng dụng...", "Open Folder In..."), action: nil, keyEquivalent: "")
+            openWithItem.image = NSImage(systemSymbolName: "chevron.left.forwardslash.chevron.right", accessibilityDescription: nil)
+            let sub = NSMenu()
+            for appURL in editors {
+                let name = appURL.deletingPathExtension().lastPathComponent
+                let item = makeItem(name, symbol: "app") {
+                    let config = NSWorkspace.OpenConfiguration()
+                    NSWorkspace.shared.open([directory], withApplicationAt: appURL, configuration: config, completionHandler: nil)
+                }
+                let icon = NSWorkspace.shared.icon(forFile: appURL.path)
+                icon.size = NSSize(width: 16, height: 16)
+                item.image = icon
+                sub.addItem(item)
+            }
+            openWithItem.submenu = sub
+            menu.addItem(openWithItem)
+        }
+
+        // 4. Copy Path Options
+        let targetForPath = selectedURLs.first ?? directory
+        let copySubItem = NSMenuItem(title: tr("Sao chép đường dẫn", "Copy Path"), action: nil, keyEquivalent: "")
+        copySubItem.image = NSImage(systemSymbolName: "link", accessibilityDescription: nil)
+        let copySub = NSMenu()
+        copySub.addItem(makeItem(tr("Đường dẫn đầy đủ (\(targetForPath.path))", "POSIX Path (\(targetForPath.path))"), symbol: "doc.on.doc") { [weak self] in
+            let allPaths = (selectedURLs.isEmpty ? [directory] : selectedURLs).map(\.path).joined(separator: "\n")
+            self?.copyString(allPaths)
+        })
+        copySub.addItem(makeItem(tr("Đường dẫn cho Terminal (escaped)", "Terminal Escaped Path"), symbol: "terminal") { [weak self] in
+            let escaped = (selectedURLs.isEmpty ? [directory] : selectedURLs)
+                .map { Self.shellEscaped($0.path) }
+                .joined(separator: " ")
+            self?.copyString(escaped)
+        })
+        copySub.addItem(makeItem(tr("Chỉ sao chép tên tệp", "Copy Filename Only"), symbol: "textformat") { [weak self] in
+            let names = (selectedURLs.isEmpty ? [directory] : selectedURLs).map(\.lastPathComponent).joined(separator: "\n")
+            self?.copyString(names)
+        })
+        copySubItem.submenu = copySub
+        menu.addItem(copySubItem)
+
+        menu.addItem(.separator())
+
+        // 5. Selection-specific actions: Send to Drop Shelf, Cut/Move, Pin Image, Unquarantine, Force Delete
+        if !selectedURLs.isEmpty {
+            menu.addItem(makeItem(
+                tr("Đưa \(selectedURLs.count) mục vào Khay kéo-thả (Drop Shelf)", "Send \(selectedURLs.count) Item(s) to Drop Shelf"),
+                symbol: "tray.and.arrow.down.fill"
+            ) {
+                DropShelfManager.shared.addFiles(selectedURLs, showPanel: true)
+            })
+
+            menu.addItem(makeItem(
+                tr("Cắt \(selectedURLs.count) mục đã chọn (Cut)", "Cut \(selectedURLs.count) Selected Item(s)"),
+                symbol: "scissors"
+            ) { [weak self] in
+                self?.cutFileURLs = selectedURLs
+                self?.lastActionStatus = tr("Đã đánh dấu cắt \(selectedURLs.count) mục.", "Marked \(selectedURLs.count) item(s) to move.")
+            })
+
+            if let first = selectedURLs.first,
+               Self.imageExtensions.contains(first.pathExtension.lowercased()) {
+                menu.addItem(makeItem(tr("Ghim ảnh này nổi lên màn hình", "Pin Image Overlay"), symbol: "pin.fill") {
+                    if let img = NSImage(contentsOf: first) {
+                        PinScreenshotManager.shared.pinImage(img, title: first.lastPathComponent)
+                    }
+                })
+            }
+
+            if selectedURLs.contains(where: { ["app", "dmg", "pkg"].contains($0.pathExtension.lowercased()) }) {
+                menu.addItem(makeItem(tr("Gỡ chặn Gatekeeper (xattr -cr)", "Remove Gatekeeper Quarantine (xattr -cr)"), symbol: "lock.open.fill") { [weak self] in
+                    self?.removeQuarantine(urls: selectedURLs)
+                })
+            }
+        }
+
+        if !cutFileURLs.isEmpty {
+            menu.addItem(makeItem(
+                tr("Chuyển \(cutFileURLs.count) mục đã cắt tới đây", "Move \(cutFileURLs.count) Cut Item(s) Here"),
+                symbol: "arrow.down.doc.fill"
+            ) { [weak self] in
+                self?.moveCutFiles(to: directory)
+            })
+        }
+
+        menu.addItem(makeItem(
+            QuickActionsManager.shared.showHiddenFiles
+                ? tr("Ẩn tệp hệ thống (.dotfiles)", "Hide Hidden Files")
+                : tr("Hiện tệp ẩn (.dotfiles)", "Show Hidden Files"),
+            symbol: "eye"
+        ) {
+            QuickActionsManager.shared.toggleHiddenFiles()
+        })
+
+        if !selectedURLs.isEmpty {
+            menu.addItem(.separator())
+            let delItem = makeItem(
+                tr("Xóa vĩnh viễn ngay (Bỏ qua Thùng rác)...", "Delete Immediately (Skip Trash)..."),
+                symbol: "trash.slash.fill"
+            ) { [weak self] in
+                self?.confirmPermanentDelete(urls: selectedURLs)
+            }
+            delItem.attributedTitle = NSAttributedString(
+                string: delItem.title,
+                attributes: [.foregroundColor: NSColor.systemRed, .font: NSFont.menuFont(ofSize: 0)]
+            )
+            menu.addItem(delItem)
+        }
+
+        let mouseLoc = NSEvent.mouseLocation
+        menu.popUp(positioning: nil, at: mouseLoc, in: nil)
+    }
+
+    private func makeItem(_ title: String, symbol: String, action: @escaping () -> Void) -> NSMenuItem {
+        let handler = ClosureMenuTarget(action)
+        let item = NSMenuItem(title: title, action: #selector(ClosureMenuTarget.invoke), keyEquivalent: "")
+        item.target = handler
+        item.representedObject = handler // Retain target cleanly for menu lifetime
+        if let img = NSImage(systemSymbolName: symbol, accessibilityDescription: nil) {
+            img.isTemplate = true
+            item.image = img
+        }
+        return item
+    }
+
+    // MARK: - Concrete File Operations (Testable & Safe)
+
+    @discardableResult
+    public nonisolated static func uniqueDestinationURL(in directory: URL, preferredName: String) -> URL {
+        let fm = FileManager.default
+        let base = (preferredName as NSString).deletingPathExtension
+        let ext = (preferredName as NSString).pathExtension
+        var candidate = directory.appendingPathComponent(preferredName)
+        var counter = 2
+        while fm.fileExists(atPath: candidate.path) {
+            let nextName = ext.isEmpty ? "\(base) \(counter)" : "\(base) \(counter).\(ext)"
+            candidate = directory.appendingPathComponent(nextName)
+            counter += 1
+        }
+        return candidate
+    }
+
+    public nonisolated static func shellEscaped(_ path: String) -> String {
+        "'" + path.replacingOccurrences(of: "'", with: "'\\''") + "'"
+    }
+
+    @discardableResult
+    public func createNewFile(template: NewFileTemplate, in directory: URL, revealInFinder: Bool = true) -> URL? {
+        let dest = Self.uniqueDestinationURL(in: directory, preferredName: template.baseFilename)
+        do {
+            switch template {
+            case .txt:
+                try "".write(to: dest, atomically: true, encoding: .utf8)
+            case .md:
+                try "# \(dest.deletingPathExtension().lastPathComponent)\n\n".write(to: dest, atomically: true, encoding: .utf8)
+            case .docx:
+                let tmpTxt = FileManager.default.temporaryDirectory.appendingPathComponent("skymac_\(UUID().uuidString).txt")
+                defer { try? FileManager.default.removeItem(at: tmpTxt) }
+                try "".write(to: tmpTxt, atomically: true, encoding: .utf8)
+                let proc = Process()
+                proc.executableURL = URL(fileURLWithPath: "/usr/bin/textutil")
+                proc.arguments = ["-convert", "docx", tmpTxt.path, "-output", dest.path]
+                try proc.run()
+                proc.waitUntilExit()
+                if !FileManager.default.fileExists(atPath: dest.path) {
+                    try "".write(to: dest, atomically: true, encoding: .utf8)
+                }
+            case .csv:
+                // UTF-8 BOM ensures Excel on macOS displays Vietnamese characters cleanly
+                try "\u{FEFF}STT,Tên mục,Ghi chú\n".write(to: dest, atomically: true, encoding: .utf8)
+            case .sh:
+                try "#!/bin/zsh\nset -euo pipefail\n\n".write(to: dest, atomically: true, encoding: .utf8)
+                try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: dest.path)
+            case .py:
+                try "#!/usr/bin/env python3\n# -*- coding: utf-8 -*-\n\n".write(to: dest, atomically: true, encoding: .utf8)
+            case .json:
+                try "{\n  \n}\n".write(to: dest, atomically: true, encoding: .utf8)
+            case .html:
+                let html = """
+                <!DOCTYPE html>
+                <html lang="vi">
+                <head>
+                  <meta charset="UTF-8" />
+                  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+                  <title>Document</title>
+                </head>
+                <body>
+                </body>
+                </html>
+                """
+                try html.write(to: dest, atomically: true, encoding: .utf8)
+            }
+            if revealInFinder {
+                NSWorkspace.shared.activateFileViewerSelecting([dest])
+            }
+            lastActionStatus = tr("Đã tạo \(dest.lastPathComponent)", "Created \(dest.lastPathComponent)")
+            return dest
+        } catch {
+            lastActionStatus = tr("Lỗi tạo tệp: \(error.localizedDescription)", "Failed to create file: \(error.localizedDescription)")
+            return nil
+        }
+    }
+
+    @discardableResult
+    public func createVideoProjectStructure(in directory: URL, revealInFinder: Bool = true) -> URL? {
+        let df = DateFormatter()
+        df.dateFormat = "yyyy_MM_dd"
+        let rootName = "Project_\(df.string(from: Date()))"
+        let rootURL = Self.uniqueDestinationURL(in: directory, preferredName: rootName)
+        let subfolders = [
+            "01_SOURCE_CLIP",
+            "02_AUDIO_MUSIC",
+            "03_PROJECT_PR",
+            "04_GRAPHICS_SUB",
+            "05_EXPORT"
+        ]
+        do {
+            for sub in subfolders {
+                try FileManager.default.createDirectory(at: rootURL.appendingPathComponent(sub), withIntermediateDirectories: true)
+            }
+            if revealInFinder {
+                NSWorkspace.shared.activateFileViewerSelecting([rootURL])
+            }
+            lastActionStatus = tr("Đã tạo cây thư mục dựng phim \(rootURL.lastPathComponent)", "Created video project \(rootURL.lastPathComponent)")
+            return rootURL
+        } catch {
+            lastActionStatus = error.localizedDescription
+            return nil
+        }
+    }
+
+    private func openInTerminal(directory: URL) {
+        let termURL = URL(fileURLWithPath: "/System/Applications/Utilities/Terminal.app")
+        NSWorkspace.shared.open([directory], withApplicationAt: termURL, configuration: .init(), completionHandler: nil)
+    }
+
+    private func copyString(_ text: String) {
+        let pb = NSPasteboard.general
+        pb.clearContents()
+        pb.setString(text, forType: .string)
+        lastActionStatus = tr("Đã sao chép đường dẫn vào Clipboard.", "Copied path to Clipboard.")
+    }
+
+    private func moveCutFiles(to destinationDir: URL) {
+        let fm = FileManager.default
+        var moved = 0
+        for src in cutFileURLs {
+            guard src.deletingLastPathComponent().standardizedFileURL != destinationDir.standardizedFileURL else { continue }
+            let target = Self.uniqueDestinationURL(in: destinationDir, preferredName: src.lastPathComponent)
+            if (try? fm.moveItem(at: src, to: target)) != nil {
+                moved += 1
+            }
+        }
+        cutFileURLs.removeAll()
+        lastActionStatus = tr("Đã chuyển \(moved) mục tới \(destinationDir.lastPathComponent).", "Moved \(moved) item(s) to \(destinationDir.lastPathComponent).")
+    }
+
+    private func removeQuarantine(urls: [URL]) {
+        DispatchQueue.global(qos: .userInitiated).async {
+            for url in urls {
+                let proc = Process()
+                proc.executableURL = URL(fileURLWithPath: "/usr/bin/xattr")
+                proc.arguments = ["-cr", url.path]
+                try? proc.run()
+                proc.waitUntilExit()
+            }
+            Task { @MainActor [weak self] in
+                self?.lastActionStatus = tr("Đã gỡ chặn Gatekeeper cho \(urls.count) mục.", "Removed quarantine from \(urls.count) item(s).")
+            }
+        }
+    }
+
+    private func confirmPermanentDelete(urls: [URL]) {
+        NSApp.activate(ignoringOtherApps: true)
+        let alert = NSAlert()
+        alert.alertStyle = .critical
+        alert.messageText = tr("Xóa vĩnh viễn \(urls.count) mục đã chọn?", "Permanently delete \(urls.count) selected item(s)?")
+        let names = urls.prefix(4).map(\.lastPathComponent).joined(separator: "\n• ")
+        alert.informativeText = tr(
+            "Thao tác này bỏ qua Thùng rác và KHÔNG THỂ hoàn tác:\n• \(names)",
+            "This skips the Trash and CANNOT be undone:\n• \(names)"
+        )
+        alert.addButton(withTitle: tr("Xóa vĩnh viễn", "Delete Immediately"))
+        alert.addButton(withTitle: tr("Hủy", "Cancel"))
+        if alert.runModal() == .alertFirstButtonReturn {
+            var deleted = 0
+            for u in urls {
+                if (try? FileManager.default.removeItem(at: u)) != nil {
+                    deleted += 1
+                }
+            }
+            lastActionStatus = tr("Đã xóa vĩnh viễn \(deleted) mục.", "Permanently deleted \(deleted) item(s).")
+        }
+    }
+
+    private static func installedDeveloperApps() -> [URL] {
+        let candidates = [
+            "/Applications/Visual Studio Code.app",
+            "/Applications/Cursor.app",
+            "/Applications/Antigravity.app",
+            "/Applications/Sublime Text.app",
+            "/Applications/Zed.app",
+            "/Applications/iTerm.app",
+            "/Applications/Warp.app",
+            "/Applications/Adobe Bridge 2026/Adobe Bridge 2026.app",
+            "/Applications/Adobe Premiere Pro 2026/Adobe Premiere Pro 2026.app"
+        ]
+        return candidates.compactMap { path in
+            FileManager.default.fileExists(atPath: path) ? URL(fileURLWithPath: path) : nil
+        }
+    }
+}
+
+@MainActor
+private final class ClosureMenuTarget: NSObject {
+    private let block: () -> Void
+    init(_ block: @escaping () -> Void) { self.block = block }
+    @objc func invoke() { block() }
+}

@@ -1,0 +1,332 @@
+import SwiftUI
+import AppKit
+import CoreGraphics
+import SkyMacCore
+
+private func displayReconfigCallback(
+    display: CGDirectDisplayID,
+    flags: CGDisplayChangeSummaryFlags,
+    userInfo: UnsafeMutableRawPointer?
+) {
+    DispatchQueue.main.async {
+        MainActor.assumeIsolated {
+            DisplayManager.shared.refreshDisplays()
+        }
+    }
+}
+
+@main
+@MainActor
+final class SkyMacApp: NSObject, NSApplicationDelegate, NSPopoverDelegate {
+    private var statusItem: NSStatusItem!
+    private var popover: NSPopover!
+    private var expandedWindow: NSWindow?
+
+    private let modules: [any SkyModule] = [
+        PermissionsManager.shared,
+        AppUpdaterManager.shared,
+        DisplayManager.shared,
+        VirtualDisplayManager.shared,
+        ClipboardManager.shared,
+        WindowSnapManager.shared,
+        WindowSwitcherManager.shared,
+        SystemMonitorManager.shared,
+        DiskSpeedManager.shared,
+        NTFSManager.shared,
+        AudioDeviceManager.shared,
+        KeyboardBacklightManager.shared,
+        PowerTimerManager.shared,
+        NetworkMonitorManager.shared,
+        ProcessMonitorManager.shared,
+        BatteryManager.shared,
+        AirPodsManager.shared,
+        FanManager.shared,
+        CaffeinateManager.shared,
+        EyeCareManager.shared,
+        FinderCutPasteManager.shared,
+        MouseBoostManager.shared,
+        DropShelfManager.shared,
+        PinScreenshotManager.shared,
+        CleanModeManager.shared,
+        VietnameseInputManager.shared,
+        MouseFixManager.shared,
+        MenuBarHiderManager.shared,
+        QuickActionsManager.shared,
+        ScreenshotManager.shared,
+        SystemCleanerManager.shared,
+        KeyInterceptor.shared
+    ]
+
+    static func main() {
+        let app = NSApplication.shared
+        let delegate = SkyMacApp()
+        app.delegate = delegate
+        app.run()
+    }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        NSApp.setActivationPolicy(.accessory)
+
+        let pop = NSPopover()
+        pop.contentSize = NSSize(width: 380, height: 570)
+        pop.behavior = .semitransient
+        pop.delegate = self
+        pop.contentViewController = NSHostingController(rootView: MainView(isExpandedWindow: false, onExpandWindow: { [weak self] in
+            self?.openExpandedWindow()
+        }))
+        popover = pop
+
+        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        if let button = statusItem.button {
+            button.image = Self.makeMenuBarIcon()
+            button.image?.isTemplate = true
+            button.toolTip = "SkyMyMac"
+            button.font = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium)
+            button.action = #selector(togglePopover)
+            button.target = self
+        }
+
+        AccessibilityRecovery.handleLaunch()
+        wireKeyInterceptor()
+        SystemMonitorManager.shared.onStatsUpdate = { [weak self] in
+            self?.refreshMenuBarTitle()
+        }
+        NetworkMonitorManager.shared.onStatsUpdate = { [weak self] in
+            self?.refreshMenuBarTitle()
+        }
+
+        modules.forEach { $0.start() }
+        CGDisplayRegisterReconfigurationCallback(displayReconfigCallback, nil)
+        refreshMenuBarTitle()
+        SkyLogger.log("SkyMyMac v\(SkyLogger.appVersion) launched successfully.")
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        KeyInterceptor.shared.stop()
+        modules.reversed().forEach { $0.stop() }
+    }
+
+    @objc private func togglePopover() {
+        guard let button = statusItem.button else { return }
+        if popover.isShown {
+            popover.performClose(nil)
+        } else {
+            DisplayManager.shared.refreshDisplays()
+            popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+            popover.contentViewController?.view.window?.makeKey()
+        }
+    }
+
+    func popoverDidShow(_ notification: Notification) {
+        syncUIVisibility()
+    }
+
+    func popoverDidClose(_ notification: Notification) {
+        syncUIVisibility()
+    }
+
+    private func syncUIVisibility() {
+        let isAnySurfaceOpen = popover.isShown || (expandedWindow?.isVisible == true)
+        modules.forEach { $0.setPopoverVisible(isAnySurfaceOpen) }
+    }
+
+    private func openExpandedWindow() {
+        popover.performClose(nil)
+        if let win = expandedWindow {
+            win.makeKeyAndOrderFront(nil)
+            NSApp.activate(ignoringOtherApps: true)
+            syncUIVisibility()
+            return
+        }
+        let hosting = NSHostingController(rootView: MainView(isExpandedWindow: true, onExpandWindow: nil))
+        hosting.sizingOptions = []
+        let win = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 680, height: 700),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable],
+            backing: .buffered,
+            defer: false
+        )
+        win.title = "SkyMyMac"
+        win.contentViewController = hosting
+        win.setContentSize(NSSize(width: 680, height: 680))
+        win.contentMinSize = NSSize(width: 560, height: 560)
+        win.isReleasedWhenClosed = false
+        win.center()
+        NotificationCenter.default.addObserver(
+            forName: NSWindow.willCloseNotification,
+            object: win,
+            queue: .main
+        ) { [weak self] _ in
+            DispatchQueue.main.async {
+                self?.syncUIVisibility()
+            }
+        }
+        expandedWindow = win
+        win.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+        syncUIVisibility()
+    }
+
+    private func refreshMenuBarTitle() {
+        guard let button = statusItem?.button else { return }
+        let baseIcon = Self.makeMenuBarIcon()
+        if let badge = SystemMonitorManager.shared.renderCompactMenuBarImage() {
+            let spacing: CGFloat = 5
+            let combinedSize = NSSize(
+                width: baseIcon.size.width + spacing + badge.size.width,
+                height: 18
+            )
+            let combined = NSImage(size: combinedSize, flipped: false) { _ in
+                baseIcon.draw(in: NSRect(origin: .zero, size: baseIcon.size))
+                badge.draw(in: NSRect(
+                    x: baseIcon.size.width + spacing,
+                    y: 0,
+                    width: badge.size.width,
+                    height: badge.size.height
+                ))
+                return true
+            }
+            combined.isTemplate = true
+            button.image = combined
+        } else {
+            button.image = baseIcon
+        }
+
+        var parts: [String] = []
+        if let sys = SystemMonitorManager.shared.formattedMenuBarSummary() {
+            parts.append(sys)
+        }
+        if let net = NetworkMonitorManager.shared.formattedMenuBarSummary() {
+            parts.append(net)
+        }
+        if !parts.isEmpty {
+            button.title = " " + parts.joined(separator: " · ")
+            button.imagePosition = .imageLeading
+        } else {
+            button.title = ""
+            button.imagePosition = .imageOnly
+        }
+    }
+
+    private static func makeMenuBarIcon() -> NSImage {
+        let size = NSSize(width: 18, height: 18)
+        let image = NSImage(size: size, flipped: false) { rect in
+            let box = rect.insetBy(dx: 1.5, dy: 1.5)
+            let outline = NSBezierPath(roundedRect: box, xRadius: 4, yRadius: 4)
+            outline.lineWidth = 1.4
+            NSColor.labelColor.setStroke()
+            outline.stroke()
+
+            let cx = rect.midX
+            let cy = rect.midY
+            let bolt = NSBezierPath()
+            bolt.move(to: NSPoint(x: cx + 0.7, y: cy + 4.8))
+            bolt.line(to: NSPoint(x: cx - 3.0, y: cy - 0.3))
+            bolt.line(to: NSPoint(x: cx - 0.2, y: cy - 0.3))
+            bolt.line(to: NSPoint(x: cx - 0.8, y: cy - 4.8))
+            bolt.line(to: NSPoint(x: cx + 3.0, y: cy + 0.4))
+            bolt.line(to: NSPoint(x: cx + 0.1, y: cy + 0.4))
+            bolt.close()
+            NSColor.labelColor.setFill()
+            bolt.fill()
+            return true
+        }
+        image.isTemplate = true
+        return image
+    }
+
+    private func wireKeyInterceptor() {
+        let interceptor = KeyInterceptor.shared
+        interceptor.onBrightnessKey = { increase in
+            DisplayManager.shared.adjustCursorDisplayBrightness(increase: increase)
+        }
+        interceptor.onClipboardHUDKey = { keyCode, flags in
+            ClipboardManager.shared.handleHUDKey(keyCode, flags: flags)
+        }
+        interceptor.onWindowSwitcherKey = { keyCode, flags, isFlagsChanged in
+            WindowSwitcherManager.shared.handleKey(keyCode, flags: flags, isFlagsChanged: isFlagsChanged)
+        }
+        interceptor.onFinderCutCopyPaste = { keyCode in
+            FinderCutPasteManager.shared.handleKey(keyCode: keyCode)
+        }
+        interceptor.onVietnameseKey = { proxy, event, keyCode, flags in
+            VietnameseInputManager.shared.handleKeyEvent(proxy: proxy, event: event, keyCode: keyCode, flags: flags)
+        }
+        interceptor.onMouseDown = {
+            VietnameseInputManager.shared.resetBuffer()
+        }
+        interceptor.onRightMouseDown = { event in
+            MouseBoostManager.shared.handleRightMouseDown(event)
+        }
+        interceptor.onFlagsChanged = { flags in
+            PinScreenshotManager.shared.handleModifierFlagsChanged(flags)
+        }
+        interceptor.onCleanModeUnlock = {
+            CleanModeManager.shared.unlock()
+        }
+        interceptor.onScrollWheel = { event in
+            MouseFixManager.shared.handleScrollEvent(event)
+        }
+        interceptor.onOtherMouseDown = { event in
+            if MouseBoostManager.shared.handleMiddleMouseDown(event) {
+                return true
+            }
+            return MouseFixManager.shared.handleOtherMouseDown(event)
+        }
+        interceptor.onMissionControlChord = {
+            NSWorkspace.shared.open(URL(fileURLWithPath: "/System/Applications/Mission Control.app"))
+        }
+        interceptor.onShortcut = { match in
+            switch match.action {
+            case .clipboard:
+                guard ClipboardManager.shared.isMonitoringEnabled else { return false }
+                DispatchQueue.main.async { ClipboardManager.shared.toggleHUD() }
+                return true
+            case .switchWindows:
+                guard WindowSwitcherManager.shared.isEnabled else { return false }
+                DispatchQueue.main.async { WindowSwitcherManager.shared.handleShortcut(reversed: match.reversed) }
+                return true
+            case .screenshot:
+                DispatchQueue.main.async { ScreenshotManager.shared.captureInteractiveToClipboard() }
+                return true
+            case .pinScreenshot:
+                DispatchQueue.main.async { PinScreenshotManager.shared.captureAndPin() }
+                return true
+            case .dropShelf:
+                DispatchQueue.main.async { DropShelfManager.shared.toggleShelf() }
+                return true
+            case .micMute:
+                DispatchQueue.main.async { AudioDeviceManager.shared.toggleMicMute() }
+                return true
+            case .mouseBoostMenu:
+                DispatchQueue.main.async { MouseBoostManager.shared.presentContextMenuAtCursor() }
+                return true
+            case .cleanKeyboard:
+                DispatchQueue.main.async { CleanModeManager.shared.toggleLock() }
+                return true
+            case .toggleVietnamese:
+                DispatchQueue.main.async { VietnameseInputManager.shared.toggleEnabled() }
+                return true
+            case .menuBarHider:
+                DispatchQueue.main.async { MenuBarHiderManager.shared.toggleCollapse() }
+                return true
+            case .restorePrimaryDisplay:
+                DispatchQueue.main.async { DisplayManager.shared.restorePrimaryDisplay() }
+                return true
+            case .leftHalf: DispatchQueue.main.async { WindowSnapManager.shared.perform(.leftHalf) }; return true
+            case .rightHalf: DispatchQueue.main.async { WindowSnapManager.shared.perform(.rightHalf) }; return true
+            case .topHalf: DispatchQueue.main.async { WindowSnapManager.shared.perform(.topHalf) }; return true
+            case .bottomHalf: DispatchQueue.main.async { WindowSnapManager.shared.perform(.bottomHalf) }; return true
+            case .topLeft: DispatchQueue.main.async { WindowSnapManager.shared.perform(.topLeft) }; return true
+            case .topRight: DispatchQueue.main.async { WindowSnapManager.shared.perform(.topRight) }; return true
+            case .bottomLeft: DispatchQueue.main.async { WindowSnapManager.shared.perform(.bottomLeft) }; return true
+            case .bottomRight: DispatchQueue.main.async { WindowSnapManager.shared.perform(.bottomRight) }; return true
+            case .maximize: DispatchQueue.main.async { WindowSnapManager.shared.perform(.maximize) }; return true
+            case .center: DispatchQueue.main.async { WindowSnapManager.shared.perform(.center) }; return true
+            case .restoreWindow: DispatchQueue.main.async { WindowSnapManager.shared.perform(.restore) }; return true
+            case .nextDisplay: DispatchQueue.main.async { WindowSnapManager.shared.perform(.nextDisplay) }; return true
+            case .previousDisplay: DispatchQueue.main.async { WindowSnapManager.shared.perform(.previousDisplay) }; return true
+            }
+        }
+    }
+}

@@ -1,0 +1,110 @@
+# ⚡ SkyMyMac — All-in-One Lightweight macOS Menu Bar Toolkit
+
+**SkyMyMac** là bộ công cụ hệ thống tất-cả-trong-một siêu nhẹ viết bằng **Swift thuần (SwiftPM + AppKit + SwiftUI + IOKit + CoreAudio + CoreGraphics)** dành cho **macOS 14.0+ (Apple Silicon & Intel)** — gom hơn **20 phần mềm tiện ích thiết yếu trên Mac** vào một biểu tượng duy nhất trên Menu Bar với mức tiêu thụ tài nguyên cực thấp (`0%` polling nền khi đóng bảng điều khiển).
+
+<p align="center">
+  <a href="https://github.com/fast4gvpn/SKYMYMAC/releases/latest"><b>⬇️ Tải bản cài đặt mới nhất (SkyMyMac.zip)</b></a> •
+  <a href="https://zalo.me/0868326832"><b>💬 Hỗ trợ & Báo lỗi qua Zalo (0868326832)</b></a>
+</p>
+
+---
+
+## ✨ Tính năng nổi bật
+
+### 1. 🖥️ Quản lý Màn hình & Màn hình ảo (`BetterDisplay-style`)
+- **Điều chỉnh độ sáng phần cứng & màn hình rời:** Chỉnh sáng màn hình MacBook (`DisplayServices`) và màn hình ngoài qua `ColorSync Gamma` + phím `F1 / F2` thông minh theo màn hình đang đặt con trỏ chuột.
+- **Độ phân giải HiDPI (Retina), Tần số quét & Xoay màn hình:** Chuyển đổi mượt mà `60Hz / 120Hz ProMotion / 144Hz`, chế độ Retina HiDPI, xoay `0° / 90° / 180° / 270°` và tắt riêng từng màn hình kèm phím khẩn cấp khôi phục `⌃⌥⌘1`.
+- **Màn hình ảo (`Dummy Display / CGVirtualDisplay`):** Tạo màn hình ảo tăng tốc GPU cho điều khiển từ xa (Parsec, TeamViewer, RustDesk, Mac mini headless) với 8 preset (`1080p`, `2K QHD`, `4K UHD`, `MacBook 16:10`, `iPad Retina 4:3`, `1080p 120Hz`, `Ultrawide`) kèm chế độ làm tối màn hình thật.
+
+### 2. 🔋 Hệ thống, Khóa sạc Pin, Quạt & Đọc/Ghi Trực Tiếp Ổ NTFS
+- **Giám sát Thời gian thực (`iStat Menus-style`):** Hiển thị `% CPU`, `% RAM (+ Cache)`, `% GPU`, nhiệt độ SoC, biểu đồ công suất `60s`, tốc độ Mạng + **Speedtest trực tiếp**, và trình **Quản lý Tác vụ (Task Manager)** đo RAM, Cache đĩa, CPU, GPU, mức tiêu thụ điện (Watt) từng ứng dụng.
+- **Khóa sạc Pin thông minh (`AlDente-style`):** Giới hạn mức sạc (`60%–100%`) qua AppleSMC (`CHTE / bfF0 / CH0B / BCLM`), sơ đồ dòng điện trực quan (`Adapter W → System W + Battery W`), tự động xả pin về ngưỡng đặt sẵn sau khi mở máy.
+- **Điều khiển Quạt tản nhiệt (`Macs Fan Control-style`):** Chế độ Tự động, Trung bình, Cao hoặc chỉnh tay tốc độ quạt theo `% / RPM`.
+- **Quản lý Ổ đĩa & Đọc/Ghi Trực tiếp Ổ cứng NTFS (`Tuxera / Mounty-style`):**
+  - Tự động nhận diện và mở khóa **Đọc/Ghi đồng bộ (`sync`)** ngay khi cắm ổ cứng/USB định dạng **NTFS** thông qua `DiskArbitration` (hỗ trợ driver mã nguồn mở **FUSE-T + NTFS-3G** không cần vào Recovery tắt SIP, hoặc tận dụng driver Tuxera/Paragon sẵn có).
+  - Tích hợp công cụ gỡ khóa **Windows Fast Startup / Hibernate**, tự xả bộ nhớ đệm (`/bin/sync`) trước khi tháo, chống rút nhầm khi ổ đang chép dữ liệu và báo rõ ứng dụng nào đang giữ ổ (`lsof`).
+- **Tiện ích Thiết bị & Sức khỏe:**
+  - **AirPods thông minh:** Tự hiện mức pin `L / R / Case` khi kết nối, khóa cố định chế độ **Chống ồn (ANC)** chống tự nhảy sang Xuyên âm, và **Ngắt âm 1 bên tai (`Tắt âm Trái / Phải`)** mà vẫn giữ nguyên chống ồn cả 2 tai.
+  - **Chuyển nhanh Loa / Micro & Tắt Mic toàn cục (`⌃⇧M`)** bằng `CoreAudio`.
+  - **Đèn nền bàn phím (`CoreBrightness`)**, **Chống ngủ màn hình (`Caffeinate`)**, **Hẹn giờ Ngủ / Tắt máy (`1–720 phút`)**, và **Nhắc nghỉ mắt `20-20-20`**.
+
+### 3. ⌨️ Năng suất, Bộ gõ Tiếng Việt & Menu Chuột Phải Finder
+- **Bộ gõ Tiếng Việt `Gõ Nhanh` siêu nhẹ (`Telex / VNI`):**
+  - Hỗ trợ gõ tắt (`Snippets`), bỏ dấu tự do, chuyển mũ/móc linh hoạt, tương thích hoàn hảo trình duyệt, Spotlight, IDE và bộ Office.
+  - **Tự động chuyển `EN` theo từng ứng dụng:** Tự về `EN` khi vào các ứng dụng dựng phim, đồ họa, Terminal, IDE để không bao giờ kẹt phím tắt đơn, và tự nhớ chế độ `VI / EN` riêng cho từng phần mềm.
+- **Menu Chuột Phải Finder (`MouseBoost Pro-style`):**
+  - Kích hoạt bằng `⌥ + Chuột phải` (hoặc `⌃ + Chuột phải` / `Chuột giữa` / `⌃⇧F` / menu `Services` gốc của Finder).
+  - Tạo nhanh tệp mới (`.txt`, `.md`, `.docx`, `.csv` chuẩn tiếng Việt Excel, `.sh`, `.py`, `.json`, `.html`), tạo nhanh cây thư mục dự án, sao chép đường dẫn POSIX/Terminal, mở thư mục bằng Terminal/VS Code/Cursor, cắt-chuyển file bằng chuột, gỡ chặn Gatekeeper (`xattr -cr`) và xóa vĩnh viễn bỏ qua Thùng rác.
+- **Khay Kéo-Thả Tệp Tạm Thời (`Dropover / Yoink-style` — `⌃⇧D`):** Lắc nhẹ chuột khi đang kéo file để mở khay nổi, gom nhiều tệp từ nhiều thư mục rồi kéo thả một lượt sang ứng dụng đích.
+- **Chụp & Ghim Ảnh Nổi Trên Cùng (`⌘⇧2`) & Chụp Chú Thích (`⌘⇧1`):** Ghim ảnh tham chiếu nổi trên mọi cửa sổ với thanh chỉnh độ mờ và chế độ **Xuyên chuột** (giữ phím `⌥` để tương tác lại).
+- **Lịch sử Clipboard (`Maccy-style` — `⌘⇧C`):** Lưu văn bản, liên kết, mã màu, hình ảnh, tệp tin; tự lọc mật khẩu nhạy cảm; **giữ chuột `0.4s` trên dòng bất kỳ để hiện bảng xem trước nội dung lớn bên cạnh**.
+- **Mac Mouse Fix & Quản lý Cửa sổ:** Đảo chiều cuộn riêng chuột rời (giữ nguyên Trackpad), nút hông chuột Back/Forward, thu gọn icon Menu Bar (`Hidden Bar — ⌥⌘B`), chia cửa sổ nhanh (`Rectangle`), chuyển cửa sổ có ảnh xem trước (`Alt+Tab`), cắt dán `⌘X → ⌘V` trong Finder và **Khóa bàn phím vệ sinh máy (`⌃⌥⌘L`)**.
+
+### 4. 🧹 Quản lý Khởi động & Dọn dẹp Hệ thống
+- **Quản lý `LaunchAgents` & Khởi động cùng macOS (`SMAppService`).**
+- **Quét & Dọn rác an toàn:** Bộ nhớ đệm ứng dụng, Media/Render Cache, Logs, Xcode DerivedData, Thùng rác.
+- **Gỡ ứng dụng sạch (`AppCleaner-style`):** Tự quét kèm dữ liệu/cache tàn dư trong `~/Library` với nút kiểm tra trực tiếp trên Finder.
+- **Tìm tệp dung lượng lớn:** Chọn quét bất kỳ thư mục hoặc ổ cứng rời nào, lọc theo dung lượng (`≥ 50MB` đến `≥ 1GB`), quét đa luồng không gây đơ ứng dụng.
+
+---
+
+## 🚀 Hướng dẫn Cài đặt Nhanh (Dành cho người dùng)
+
+1. Vào mục [**Releases**](https://github.com/fast4gvpn/SKYMYMAC/releases/latest) tải tệp **`SkyMyMac.zip`**.
+2. Giải nén và kéo **`SkyMyMac.app`** vào thư mục **`/Applications`**.
+3. Nếu mở lần đầu macOS hiển thị cảnh báo ứng dụng từ nhà phát triển độc lập (Gatekeeper), mở **Terminal** và chạy lệnh:
+   ```bash
+   xattr -cr /Applications/SkyMyMac.app && open /Applications/SkyMyMac.app
+   ```
+4. Bấm vào biểu tượng ⚡ **SkyMyMac** trên thanh Menu Bar → mở mục **Quyền hệ thống** → bấm **`Cấp tất cả`**:
+   - **Trợ năng (Accessibility):** Dành cho bộ gõ Tiếng Việt, chia cửa sổ, phím tắt toàn cục và Clipboard.
+   - **Ghi màn hình (Screen Recording):** Dành cho chụp ghim màn hình và xem trước cửa sổ.
+   - **Helper Phần cứng (SMC):** Nhập mật khẩu máy 1 lần để kích hoạt khóa sạc pin, điều khiển quạt và mount ổ NTFS tự động.
+5. *(Tùy chọn — Ghi trực tiếp ổ cứng NTFS trên máy mới):*
+   - Vào tab **Hệ thống → Hiệu năng → Đọc/Ghi Ổ NTFS** và bấm **`Cài qua Brew`** (cài đặt bộ mã nguồn mở `FUSE-T + NTFS-3G`, **hoàn toàn không cần vào Recovery tắt bảo mật SIP**):
+     ```bash
+     brew tap gromgit/fuse && brew install --cask fuse-t && brew install ntfs-3g-mac
+     ```
+6. **Cập nhật phiên bản mới:** Bấm trực tiếp vào nút phiên bản **`v1.x.x ↻`** ở góc trên giao diện SkyMyMac → chọn **Kiểm tra & Tự động cập nhật từ GitHub**.
+
+---
+
+## ⌨️ Phím tắt mặc định (Có thể tùy biến trong tab *Tiện ích*)
+
+| Tổ hợp phím | Chức năng |
+| :--- | :--- |
+| `⌃Space` | Bật / Tắt nhanh bộ gõ Tiếng Việt |
+| `⌘⇧C` | Mở bảng Lịch sử Clipboard |
+| `⌘⇧1` | Chụp vùng màn hình & Chú thích |
+| `⌘⇧2` | Chụp vùng màn hình & Ghim nổi trên cùng |
+| `⌃⇧D` | Mở / Ẩn Khay kéo-thả tệp tạm (Drop Shelf) |
+| `⌃⇧M` | Tắt / Bật nhanh Micro toàn cục |
+| `⌃⇧F` hoặc `⌥ + Chuột phải` | Mở Menu Chuột phải nâng cao trong Finder |
+| `⌥⌘B` | Ẩn / Hiện các biểu tượng trên Menu Bar |
+| `⌃⌥⌘L` | Khóa bàn phím & Trackpad để vệ sinh máy (`⌘⌥U` để mở) |
+| `⌥Tab` | Chuyển đổi cửa sổ trực quan |
+| `⌃⌥ + ←/→/↑/↓/↩` | Chia cửa sổ Nửa trái / Phải / Trên / Dưới / Phóng to |
+
+---
+
+## 🛠️ Biên dịch từ mã nguồn (Dành cho lập trình viên)
+
+Yêu cầu: **macOS 14.0+** và **Xcode Command Line Tools (Swift 5.9+)**.
+
+```bash
+git clone https://github.com/fast4gvpn/SKYMYMAC.git
+cd SKYMYMAC
+
+# Chạy toàn bộ bộ kiểm thử tự động (Swift Testing)
+swift test
+
+# Đóng gói bản xuất bản sạch (tạo build/SkyMyMac.app & build/SkyMyMac.zip)
+SKYMAC_CLEAN_RELEASE=1 ./build.sh
+```
+
+---
+
+## 📬 Bản quyền & Liên hệ Hỗ trợ
+
+- Phát triển & Bản quyền: **© Doanh** — Giấy phép mã nguồn mở [MIT License](LICENSE).
+- Báo lỗi / Góp ý tính năng: Bấm trực tiếp vào mục **`© Doanh • Zalo / Báo lỗi`** ở góc dưới phần mềm hoặc liên hệ Zalo: [**0868326832**](https://zalo.me/0868326832).

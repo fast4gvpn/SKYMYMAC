@@ -1,0 +1,133 @@
+#!/bin/bash
+set -e
+
+echo "⚡ Building SkyMyMac (Release)..."
+swift build -c release --disable-sandbox
+
+BINARY=".build/release/SkyMyMac"
+if [ ! -f "$BINARY" ]; then
+    echo "❌ Build failed: binary not found."
+    exit 1
+fi
+
+APP_NAME="SkyMyMac"
+BUILD_DIR="build"
+APP_DIR="${BUILD_DIR}/${APP_NAME}.app"
+CONTENTS="${APP_DIR}/Contents"
+MACOS="${CONTENTS}/MacOS"
+RESOURCES="${CONTENTS}/Resources"
+
+rm -rf "${BUILD_DIR}"
+mkdir -p "${MACOS}" "${RESOURCES}"
+cp "$BINARY" "${MACOS}/"
+
+if [ -d "Resources" ]; then
+    cp -R Resources/* "${RESOURCES}/"
+    chmod +x "${RESOURCES}/smc" "${RESOURCES}/skymac-power" "${RESOURCES}/install-helper.sh" 2>/dev/null || true
+fi
+
+cat > "${CONTENTS}/Info.plist" << 'PLIST'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN"
+  "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleExecutable</key>
+    <string>SkyMyMac</string>
+    <key>CFBundleIdentifier</key>
+    <string>com.opensource.skymymac</string>
+    <key>CFBundleName</key>
+    <string>SkyMyMac</string>
+    <key>CFBundleDisplayName</key>
+    <string>SkyMyMac</string>
+    <key>CFBundleIconFile</key>
+    <string>AppIcon</string>
+    <key>CFBundleVersion</key>
+    <string>1.3.1</string>
+    <key>CFBundleShortVersionString</key>
+    <string>1.3.1</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>LSMinimumSystemVersion</key>
+    <string>14.0</string>
+    <key>LSUIElement</key>
+    <true/>
+    <key>NSHighResolutionCapable</key>
+    <true/>
+    <key>NSScreenCaptureUsageDescription</key>
+    <string>SkyMyMac cần quyền ghi màn hình để chụp ảnh màn hình và hiển thị xem trước cửa sổ.</string>
+    <key>NSAppleEventsUsageDescription</key>
+    <string>SkyMyMac sử dụng AppleEvents để điều khiển ứng dụng, lấy thư mục Finder cho MouseBoost và cài đặt trợ năng.</string>
+    <key>NSBluetoothAlwaysUsageDescription</key>
+    <string>SkyMyMac cần truy cập Bluetooth để hiển thị pin và khoá chế độ chống ồn cho AirPods khi kết nối.</string>
+    <key>NSServices</key>
+    <array>
+        <dict>
+            <key>NSMenuItem</key>
+            <dict>
+                <key>default</key>
+                <string>SkyMyMac: Menu Chuột Phải (MouseBoost)</string>
+            </dict>
+            <key>NSMessage</key>
+            <string>openMouseBoostMenuService</string>
+            <key>NSRequiredContext</key>
+            <dict>
+                <key>NSApplicationIdentifier</key>
+                <string>com.apple.finder</string>
+            </dict>
+            <key>NSSendFileTypes</key>
+            <array>
+                <string>public.item</string>
+            </array>
+        </dict>
+        <dict>
+            <key>NSMenuItem</key>
+            <dict>
+                <key>default</key>
+                <string>SkyMyMac: Đưa vào Khay Kéo-Thả (Drop Shelf)</string>
+            </dict>
+            <key>NSMessage</key>
+            <string>sendToDropShelfService</string>
+            <key>NSSendFileTypes</key>
+            <array>
+                <string>public.item</string>
+            </array>
+        </dict>
+        <dict>
+            <key>NSMenuItem</key>
+            <dict>
+                <key>default</key>
+                <string>SkyMyMac: Mở Terminal tại đây</string>
+            </dict>
+            <key>NSMessage</key>
+            <string>openTerminalHereService</string>
+            <key>NSSendFileTypes</key>
+            <array>
+                <string>public.folder</string>
+                <string>public.item</string>
+            </array>
+        </dict>
+    </array>
+</dict>
+</plist>
+PLIST
+
+# Strip debug/local build path symbols so release binary stays compact & free of host machine paths
+strip -S -x "${MACOS}/${APP_NAME}" 2>/dev/null || true
+find "${APP_DIR}" -name ".DS_Store" -delete 2>/dev/null || true
+xattr -cr "${APP_DIR}" 2>/dev/null || true
+
+SIGN_IDENTITY="${SKYMAC_SIGN_IDENTITY:-SkyMac Self-Signed}"
+if [ "${SKYMAC_CLEAN_RELEASE:-0}" = "1" ]; then
+    echo "🔏 Code signing clean distributable release (ad-hoc)..."
+    codesign --force --deep --sign - --identifier "com.opensource.skymymac" "${APP_DIR}"
+elif security find-identity -p codesigning 2>/dev/null | grep -qF "${SIGN_IDENTITY}"; then
+    echo "🔏 Code signing with fixed identity (${SIGN_IDENTITY})..."
+    codesign --force --deep --sign "${SIGN_IDENTITY}" --identifier "com.opensource.skymymac" "${APP_DIR}"
+else
+    echo "🔏 Code signing (ad-hoc)..."
+    codesign --force --deep --sign - --identifier "com.opensource.skymymac" "${APP_DIR}" 2>/dev/null || true
+fi
+
+COPYFILE_DISABLE=1 ditto -c -k --norsrc --keepParent "${APP_DIR}" "${BUILD_DIR}/SkyMyMac.zip"
+echo "✅ SkyMyMac.app & SkyMyMac.zip ready in ${BUILD_DIR}/"

@@ -1,0 +1,39 @@
+// swift-tools-version: 5.9
+// SPDX-License-Identifier: MIT
+import PackageDescription
+
+let package = Package(
+    name: "SkyMyMac",
+    platforms: [.macOS(.v14)],
+    products: [
+        .executable(name: "SkyMyMac", targets: ["SkyMyMac"])
+    ],
+    targets: [
+        .target(
+            name: "SkyMacCore",
+            path: "Sources/SkyMacCore",
+            linkerSettings: [
+                .linkedFramework("IOKit"),
+                .linkedFramework("DiskArbitration"),
+                .linkedFramework("CoreGraphics"),
+                .linkedFramework("CoreAudio"),
+                .linkedFramework("AppKit"),
+                .linkedFramework("ApplicationServices"),
+                .linkedFramework("Carbon"),
+                .linkedFramework("IOBluetooth"),
+                .linkedFramework("ServiceManagement"),
+                .linkedLibrary("sqlite3")
+            ]
+        ),
+        .executableTarget(
+            name: "SkyMyMac",
+            dependencies: ["SkyMacCore"],
+            path: "Sources/SkyMacApp"
+        ),
+        .testTarget(
+            name: "SkyMacTests",
+            dependencies: ["SkyMacCore"],
+            path: "Tests/SkyMacTests"
+        )
+    ]
+)
