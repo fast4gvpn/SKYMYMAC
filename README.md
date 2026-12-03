@@ -66,9 +66,11 @@
    - **Trợ năng (Accessibility):** Dành cho bộ gõ Tiếng Việt, chia cửa sổ, phím tắt toàn cục và Clipboard.
    - **Ghi màn hình (Screen Recording):** Dành cho chụp ghim màn hình và xem trước cửa sổ.
    - **Helper Phần cứng (SMC):** Nhập mật khẩu máy 1 lần để kích hoạt khóa sạc pin, điều khiển quạt và mount ổ NTFS tự động.
-5. *(Tùy chọn — Ghi trực tiếp ổ cứng NTFS trên máy mới):*
-   - Vào tab **Hệ thống → Hiệu năng → Đọc/Ghi Ổ NTFS** và bấm **`Cài 1 chạm`** — ứng dụng tự tải gói **FUSE-T** chính chủ (kext-less, **không cần Homebrew, không cần Terminal, không cần vào Recovery tắt bảo mật SIP**) và cài sẵn cặp nhị phân Universal **NTFS-3G** (`arm64 + x86_64`) đi kèm.
-   - Chỉ cần nhập mật khẩu máy Mac **1 lần duy nhất** khi hộp thoại hiện ra, mọi ổ cứng/USB NTFS đang cắm sẽ tự động chuyển sang **Đọc/Ghi** ngay lập tức.
+5. *(Tùy chọn — Ghi trực tiếp ổ cứng NTFS với 2 chế độ, không cần Brew/Terminal):*
+   - Vào tab **Hệ thống → Hiệu năng → Đọc/Ghi Ổ NTFS** và chọn 1 trong 2 tab:
+     - **`Ổ rời chuẩn (macFUSE)` *(Khuyên dùng)***: Hiện từng ổ rời ngay bên cạnh ổ đĩa hệ thống trong Finder (yêu cầu máy chip M1–M4 đã bật *Reduced Security* trong Recovery 1 lần).
+     - **`Cài nhanh (FUSE-T)`**: Không cần vào Recovery tắt bảo mật, dùng được ngay (Finder hiển thị qua mục mạng `fuse-t (NFS)`).
+   - Bấm cài 1 chạm và nhập mật khẩu Mac 1 lần duy nhất — mọi ổ NTFS đang cắm sẽ tự động mở **Đọc/Ghi** ngay.
 6. **Cập nhật phiên bản mới:** Bấm trực tiếp vào nút phiên bản **`v1.x.x ↻`** ở góc trên giao diện SkyMyMac → chọn **Kiểm tra & Tự động cập nhật từ GitHub**.
 
 ---

@@ -103,25 +103,27 @@ struct HardwareTests {
 
     @Test
     func ntfsDirectInstallCommandAndBundledBinaries() {
-        let cmdWithPkg = NTFSManager.buildDirectInstallCommand(
-            fuseTPkgPath: "/tmp/fuse-t.pkg",
-            ntfs3gPath: "/Applications/SkyMyMac.app/Contents/Resources/ntfs/ntfs-3g",
+        let cmdMacFuse = NTFSManager.buildDirectInstallCommand(
+            mode: .macFUSE,
+            packagePath: "/tmp/macfuse.dmg",
+            binaryPath: "/Applications/SkyMyMac.app/Contents/Resources/ntfs/ntfs-3g-macfuse",
             ntfsfixPath: "/Applications/SkyMyMac.app/Contents/Resources/ntfs/ntfsfix"
         )
-        #expect(cmdWithPkg.contains("/usr/sbin/installer -pkg '/tmp/fuse-t.pkg' -target /"))
-        #expect(cmdWithPkg.contains("cp -f '/Applications/SkyMyMac.app/Contents/Resources/ntfs/ntfs-3g' /usr/local/bin/ntfs-3g"))
-        #expect(cmdWithPkg.contains("cp -f '/Applications/SkyMyMac.app/Contents/Resources/ntfs/ntfsfix' /usr/local/bin/ntfsfix"))
-        #expect(!cmdWithPkg.contains("brew"))
+        #expect(cmdMacFuse.contains("/usr/bin/hdiutil attach '/tmp/macfuse.dmg'"))
+        #expect(cmdMacFuse.contains("ln -sf /usr/local/bin/ntfs-3g-macfuse /usr/local/bin/ntfs-3g"))
+        #expect(!cmdMacFuse.contains("brew"))
 
-        let cmdNoPkg = NTFSManager.buildDirectInstallCommand(
-            fuseTPkgPath: nil,
-            ntfs3gPath: "/tmp/ntfs-3g",
-            ntfsfixPath: "/tmp/ntfsfix"
+        let cmdFuseT = NTFSManager.buildDirectInstallCommand(
+            mode: .fuseT,
+            packagePath: "/tmp/fuse-t.pkg",
+            binaryPath: "/Applications/SkyMyMac.app/Contents/Resources/ntfs/ntfs-3g",
+            ntfsfixPath: "/Applications/SkyMyMac.app/Contents/Resources/ntfs/ntfsfix"
         )
-        #expect(!cmdNoPkg.contains("/usr/sbin/installer"))
-        #expect(cmdNoPkg.contains("chmod 755 /usr/local/bin/ntfs-3g /usr/local/bin/ntfsfix"))
+        #expect(cmdFuseT.contains("/usr/sbin/installer -pkg '/tmp/fuse-t.pkg' -target /"))
+        #expect(cmdFuseT.contains("ln -sf /usr/local/bin/ntfs-3g-fuset /usr/local/bin/ntfs-3g"))
+        #expect(!cmdFuseT.contains("brew"))
 
-        // Bundled universal binaries must exist in repo Resources/ntfs
+        // Bundled universal binaries (both FUSE-T & macFUSE variants + ntfsfix) must exist
         let bins = NTFSManager.bundledNTFSBinaries()
         #expect(bins != nil)
     }

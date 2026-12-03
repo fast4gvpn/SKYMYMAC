@@ -313,13 +313,23 @@ public final class NTFSManager: ObservableObject, SkyModule {
             "/opt/homebrew/sbin/ntfs-3g",
             "/usr/local/sbin/ntfs-3g"
         ]
-        let hasNTFS3G = ntfs3gPaths.contains { fm.isExecutableFile(atPath: $0) }
-        if hasNTFS3G {
-            if fm.fileExists(atPath: "/Library/Filesystems/fuse-t.fs") || fm.fileExists(atPath: "/Library/Application Support/fuse-t") {
-                return .fuseT
+        if let activePath = ntfs3gPaths.first(where: { fm.isExecutableFile(atPath: $0) }) {
+            let resolvedName = URL(fileURLWithPath: activePath).resolvingSymlinksInPath().lastPathComponent
+            if resolvedName == "ntfs-3g-macfuse" {
+                if fm.fileExists(atPath: "/Library/Filesystems/macfuse.fs") {
+                    return .macFUSE
+                }
+            }
+            if resolvedName == "ntfs-3g-fuset" {
+                if fm.fileExists(atPath: "/Library/Filesystems/fuse-t.fs") || fm.fileExists(atPath: "/Library/Application Support/fuse-t") {
+                    return .fuseT
+                }
             }
             if fm.fileExists(atPath: "/Library/Filesystems/macfuse.fs") {
                 return .macFUSE
+            }
+            if fm.fileExists(atPath: "/Library/Filesystems/fuse-t.fs") || fm.fileExists(atPath: "/Library/Application Support/fuse-t") {
+                return .fuseT
             }
             return .fuseT
         }
@@ -394,6 +404,12 @@ public final class NTFSManager: ObservableObject, SkyModule {
         }
     }
 
+    public func openSecurityPrivacySettings() {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?General") {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
     public nonisolated static func isNTFSFilesystem(fsTypeName: String, formatDescription: String?) -> Bool {
         let fs = fsTypeName.lowercased()
         if fs.contains("ntfs") || fs == "tuxera_ntfs" || fs == "ufsd_ntfs" {
@@ -438,10 +454,19 @@ public final class NTFSManager: ObservableObject, SkyModule {
             ])
 
             let formatDesc = vals?.volumeLocalizedFormatDescription
-            guard isNTFSFilesystem(fsTypeName: fsType, formatDescription: formatDesc) else { continue }
-            guard let partBSD = extractPartitionBSD(from: dev) else { continue }
+            let isFuseTNFS = (fsType == "nfs" && dev.hasPrefix("fuse-t:/"))
+            let isDiskNTFS = isNTFSFilesystem(fsTypeName: fsType, formatDescription: formatDesc)
+            guard isDiskNTFS || isFuseTNFS else { continue }
 
-            let isRO = ((flags & MNT_RDONLY) != 0) || (vals?.volumeIsReadOnly == true)
+            let itemID: String
+            if isFuseTNFS {
+                itemID = "fuset:\(mnt)"
+            } else {
+                guard let partBSD = extractPartitionBSD(from: dev) else { continue }
+                itemID = partBSD
+            }
+
+            let isRO = isFuseTNFS ? false : (((flags & MNT_RDONLY) != 0) || (vals?.volumeIsReadOnly == true))
             let blockSize = Double(stat.f_bsize)
             let fallbackFree = (Double(stat.f_bavail) * blockSize) / 1_000_000_000.0
             let fallbackTotal = (Double(stat.f_blocks) * blockSize) / 1_000_000_000.0
@@ -449,10 +474,10 @@ public final class NTFSManager: ObservableObject, SkyModule {
             let totalBytes = Int64(vals?.volumeTotalCapacity ?? 0)
 
             items.append(NTFSVolumeItem(
-                id: partBSD,
+                id: itemID,
                 name: url.lastPathComponent,
                 mountPath: mnt,
-                fsSubtype: formatDesc ?? fsType.uppercased(),
+                fsSubtype: isFuseTNFS ? "FUSE-T (NFS)" : (formatDesc ?? fsType.uppercased()),
                 isReadOnly: isRO,
                 freeGB: freeBytes > 0 ? Double(freeBytes) / 1_000_000_000.0 : fallbackFree,
                 totalGB: totalBytes > 0 ? Double(totalBytes) / 1_000_000_000.0 : fallbackTotal
@@ -573,11 +598,19 @@ public final class NTFSManager: ObservableObject, SkyModule {
         NSWorkspace.shared.open(URL(fileURLWithPath: volume.mountPath))
     }
 
+    public enum NTFSInstallMode: Int, Sendable {
+        case macFUSE = 0
+        case fuseT = 1
+    }
+
     public nonisolated static let fuseTPkgURL = URL(
         string: "https://github.com/macos-fuse-t/fuse-t/releases/download/1.2.9/fuse-t-macos-installer-1.2.9.pkg"
     )!
+    public nonisolated static let macFUSEDmgURL = URL(
+        string: "https://github.com/macfuse/macfuse/releases/download/macfuse-5.5.0/macfuse-5.5.0.dmg"
+    )!
 
-    public nonisolated static func bundledNTFSBinaries() -> (ntfs3g: URL, ntfsfix: URL)? {
+    public nonisolated static func bundledNTFSBinaries() -> (fuset: URL, macfuse: URL, ntfsfix: URL)? {
         let fm = FileManager.default
         var candidateRoots: [URL] = []
         if let res = Bundle.main.resourceURL {
@@ -587,10 +620,13 @@ public final class NTFSManager: ObservableObject, SkyModule {
         candidateRoots.append(cwdNTFS)
 
         for root in candidateRoots {
-            let bin3g = root.appendingPathComponent("ntfs-3g")
+            let binFuset = root.appendingPathComponent("ntfs-3g")
+            let binMacfuse = root.appendingPathComponent("ntfs-3g-macfuse")
             let binFix = root.appendingPathComponent("ntfsfix")
-            if fm.fileExists(atPath: bin3g.path), fm.fileExists(atPath: binFix.path) {
-                return (bin3g, binFix)
+            if fm.fileExists(atPath: binFuset.path),
+               fm.fileExists(atPath: binMacfuse.path),
+               fm.fileExists(atPath: binFix.path) {
+                return (binFuset, binMacfuse, binFix)
             }
         }
         return nil
@@ -602,29 +638,56 @@ public final class NTFSManager: ObservableObject, SkyModule {
             || fm.fileExists(atPath: "/usr/local/lib/libfuse-t.dylib")
     }
 
+    public nonisolated static func isMacFUSEInstalled() -> Bool {
+        FileManager.default.fileExists(atPath: "/Library/Filesystems/macfuse.fs")
+    }
+
     public nonisolated static func buildDirectInstallCommand(
-        fuseTPkgPath: String?,
-        ntfs3gPath: String,
+        mode: NTFSInstallMode,
+        packagePath: String?,
+        binaryPath: String,
         ntfsfixPath: String
     ) -> String {
         func shQuote(_ s: String) -> String {
             "'" + s.replacingOccurrences(of: "'", with: "'\\''") + "'"
         }
         var lines: [String] = ["set -e"]
-        if let pkg = fuseTPkgPath {
-            lines.append("/usr/sbin/installer -pkg \(shQuote(pkg)) -target /")
-            lines.append("rm -f \(shQuote(pkg))")
+
+        // Unmount any active fuse-t NFS mounts before swapping drivers
+        lines.append("mount | awk -F' on ' '/^fuse-t:\\// && /\\(nfs/ { sub(/ \\(nfs.*/, \"\", $2); print $2 }' | while IFS= read -r MNT; do [ -n \"$MNT\" ] && (/sbin/umount \"$MNT\" >/dev/null 2>&1 || /sbin/umount -f \"$MNT\" >/dev/null 2>&1 || true); done")
+
+        if let pkg = packagePath {
+            switch mode {
+            case .fuseT:
+                lines.append("/usr/sbin/installer -pkg \(shQuote(pkg)) -target /")
+                lines.append("rm -f \(shQuote(pkg))")
+            case .macFUSE:
+                lines.append("MNT_DIR=\"/tmp/skymymac-macfuse-mnt\"")
+                lines.append("rm -rf \"$MNT_DIR\" && mkdir -p \"$MNT_DIR\"")
+                lines.append("/usr/bin/hdiutil attach \(shQuote(pkg)) -mountpoint \"$MNT_DIR\" -nobrowse -readonly -quiet")
+                lines.append("PKG_PATH=\"$(find \"$MNT_DIR\" -maxdepth 3 -name '*.pkg' | head -n 1)\"")
+                lines.append("/usr/sbin/installer -pkg \"$PKG_PATH\" -target /")
+                lines.append("/usr/bin/hdiutil detach \"$MNT_DIR\" -quiet || true")
+                lines.append("rm -rf \"$MNT_DIR\" \(shQuote(pkg))")
+            }
         }
+
+        let targetName = (mode == .macFUSE) ? "ntfs-3g-macfuse" : "ntfs-3g-fuset"
+        let targetBin = "/usr/local/bin/\(targetName)"
         lines.append("mkdir -p /usr/local/bin")
-        lines.append("cp -f \(shQuote(ntfs3gPath)) /usr/local/bin/ntfs-3g")
+        lines.append("cp -f \(shQuote(binaryPath)) \(targetBin)")
         lines.append("cp -f \(shQuote(ntfsfixPath)) /usr/local/bin/ntfsfix")
-        lines.append("chmod 755 /usr/local/bin/ntfs-3g /usr/local/bin/ntfsfix")
-        lines.append("xattr -dr com.apple.quarantine /usr/local/bin/ntfs-3g /usr/local/bin/ntfsfix 2>/dev/null || true")
+        lines.append("ln -sf \(targetBin) /usr/local/bin/ntfs-3g")
+        lines.append("chmod 755 \(targetBin) /usr/local/bin/ntfsfix")
+        lines.append("xattr -dr com.apple.quarantine \(targetBin) /usr/local/bin/ntfsfix 2>/dev/null || true")
+
+        // Re-mount external NTFS partitions so DiskArbitration / NTFSManager unlocks them on the new driver
+        lines.append("for DSK in $(/usr/sbin/diskutil list external physical | awk '/Windows_NTFS|Microsoft Basic Data/ {print $NF}'); do case \"$DSK\" in disk[24-9]s[1-9]*|disk[1-9][0-9]*s[1-9]*) /usr/sbin/diskutil mount \"/dev/$DSK\" >/dev/null 2>&1 || true ;; esac; done")
         return lines.joined(separator: " && ")
     }
 
-    /// 1-click zero-Brew installer: downloads official kext-less FUSE-T .pkg (no Recovery/SIP needed) and installs bundled universal ntfs-3g + ntfsfix with a single macOS admin prompt.
-    public func installOpenSourceDriver() {
+    /// 1-click zero-Brew installer supporting both native local-disk macFUSE (recommended, Recovery enabled) and kext-less FUSE-T (quick mode).
+    public func installOpenSourceDriver(mode: NTFSInstallMode = .macFUSE) {
         guard !isInstallingDriver else { return }
         guard let bins = Self.bundledNTFSBinaries() else {
             statusIsError = true
@@ -637,18 +700,22 @@ public final class NTFSManager: ObservableObject, SkyModule {
 
         isInstallingDriver = true
         statusIsError = false
-        let needFuseT = !Self.isFuseTInstalled()
-        statusMessage = needFuseT
-            ? tr("Đang tải FUSE-T chính chủ (không cần Brew)...", "Downloading official FUSE-T (no Brew required)...")
-            : tr("Đang cài đặt NTFS-3G (nhập mật khẩu Mac nếu được hỏi)...", "Installing NTFS-3G (enter Mac password if prompted)...")
+        let needPackage = (mode == .macFUSE) ? !Self.isMacFUSEInstalled() : !Self.isFuseTInstalled()
+        let modeName = (mode == .macFUSE) ? "macFUSE" : "FUSE-T"
+
+        statusMessage = needPackage
+            ? tr("Đang tải \(modeName) chính chủ (không cần Brew)...", "Downloading official \(modeName) (no Brew required)...")
+            : tr("Đang chuyển sang \(modeName) + NTFS-3G...", "Switching to \(modeName) + NTFS-3G...")
 
         Task { @MainActor [weak self] in
             guard let self else { return }
             var downloadedPkgURL: URL?
 
             do {
-                if needFuseT {
-                    let (tempFile, response) = try await URLSession.shared.download(from: Self.fuseTPkgURL)
+                if needPackage {
+                    let downloadURL = (mode == .macFUSE) ? Self.macFUSEDmgURL : Self.fuseTPkgURL
+                    let ext = (mode == .macFUSE) ? "dmg" : "pkg"
+                    let (tempFile, response) = try await URLSession.shared.download(from: downloadURL)
                     if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
                         throw NSError(
                             domain: "SkyMyMac.NTFS",
@@ -656,20 +723,22 @@ public final class NTFSManager: ObservableObject, SkyModule {
                             userInfo: [NSLocalizedDescriptionKey: "HTTP \(http.statusCode)"]
                         )
                     }
-                    let dest = FileManager.default.temporaryDirectory.appendingPathComponent("skymymac-fuse-t-\(UUID().uuidString).pkg")
+                    let dest = FileManager.default.temporaryDirectory.appendingPathComponent("skymymac-\(modeName.lowercased())-\(UUID().uuidString).\(ext)")
                     try? FileManager.default.removeItem(at: dest)
                     try FileManager.default.moveItem(at: tempFile, to: dest)
                     downloadedPkgURL = dest
                 }
 
                 self.statusMessage = tr(
-                    "Đang cài đặt FUSE-T + NTFS-3G — nhập mật khẩu Mac 1 lần trong hộp thoại hiện ra...",
-                    "Installing FUSE-T + NTFS-3G — enter your Mac password once in the prompt..."
+                    "Đang cài đặt \(modeName) + NTFS-3G — nhập mật khẩu Mac 1 lần trong hộp thoại hiện ra...",
+                    "Installing \(modeName) + NTFS-3G — enter your Mac password once in the prompt..."
                 )
 
+                let binURL = (mode == .macFUSE) ? bins.macfuse : bins.fuset
                 let shellCmd = Self.buildDirectInstallCommand(
-                    fuseTPkgPath: downloadedPkgURL?.path,
-                    ntfs3gPath: bins.ntfs3g.path,
+                    mode: mode,
+                    packagePath: downloadedPkgURL?.path,
+                    binaryPath: binURL.path,
                     ntfsfixPath: bins.ntfsfix.path
                 )
 
@@ -706,24 +775,31 @@ public final class NTFSManager: ObservableObject, SkyModule {
 
                 if result.exitCode == 0, self.detectedDriver != .none {
                     self.statusIsError = false
-                    self.statusMessage = tr(
-                        "Đã cài xong FUSE-T + NTFS-3G! Đang tự mở Đọc/Ghi cho các ổ NTFS...",
-                        "Installed FUSE-T + NTFS-3G! Unlocking NTFS drives..."
-                    )
+                    if mode == .macFUSE && needPackage {
+                        self.statusMessage = tr(
+                            "Đã cài macFUSE + NTFS-3G! Nếu macOS hỏi cấp quyền 'Benjamin Fleischer' trong Bảo mật & Quyền riêng tư, hãy bấm Cho phép & khởi động lại Mac.",
+                            "Installed macFUSE + NTFS-3G! If macOS prompts to allow 'Benjamin Fleischer' in Privacy & Security, click Allow and restart."
+                        )
+                    } else {
+                        self.statusMessage = tr(
+                            "Đã chuyển sang \(modeName) + NTFS-3G! Đang tự mở Đọc/Ghi cho các ổ NTFS...",
+                            "Switched to \(modeName) + NTFS-3G! Unlocking NTFS drives..."
+                        )
+                    }
                     if self.isAutoRemountEnabled {
                         self.failureCounts.removeAll()
-                        self.enqueueAllReadOnlyVolumes()
+                        self.scheduleAutoRemountPasses()
                     }
                 } else if result.output.lowercased().contains("user canceled") || result.output.contains("-128") {
                     self.statusIsError = false
                     self.statusMessage = tr(
-                        "Đã huỷ cài đặt. Bấm 'Cài 1 chạm' khi bạn muốn cài.",
-                        "Installation canceled. Click '1-Click Install' whenever you're ready."
+                        "Đã huỷ cài đặt. Bấm nút cài bất kỳ lúc nào khi bạn sẵn sàng.",
+                        "Installation canceled. Click install whenever you're ready."
                     )
                 } else {
                     self.statusIsError = true
                     self.statusMessage = result.output.isEmpty
-                        ? tr("Cài đặt FUSE-T + NTFS-3G thất bại.", "FUSE-T + NTFS-3G installation failed.")
+                        ? tr("Cài đặt \(modeName) + NTFS-3G thất bại.", "\(modeName) + NTFS-3G installation failed.")
                         : result.output
                 }
             } catch {
@@ -733,14 +809,14 @@ public final class NTFSManager: ObservableObject, SkyModule {
                 self.isInstallingDriver = false
                 self.statusIsError = true
                 self.statusMessage = tr(
-                    "Không tải được FUSE-T: \(error.localizedDescription)",
-                    "Failed to download FUSE-T: \(error.localizedDescription)"
+                    "Không tải được \(modeName): \(error.localizedDescription)",
+                    "Failed to download \(modeName): \(error.localizedDescription)"
                 )
             }
         }
     }
 
     public func installOpenSourceDriverInTerminal() {
-        installOpenSourceDriver()
+        installOpenSourceDriver(mode: .macFUSE)
     }
 }

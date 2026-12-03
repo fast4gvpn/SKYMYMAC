@@ -1102,6 +1102,7 @@ private struct MetricTile: View {
 
 private struct NTFSRWCardView: View {
     @ObservedObject var ntfs: NTFSManager
+    @State private var selectedMode: NTFSManager.NTFSInstallMode = .macFUSE
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -1129,33 +1130,107 @@ private struct NTFSRWCardView: View {
                     .help(tr("Tự động chuyển ổ NTFS sang Đọc/Ghi ngay khi cắm", "Auto-remount NTFS drives as Read/Write on plug-in"))
             }
 
-            if ntfs.detectedDriver == .none {
-                VStack(alignment: .leading, spacing: 5) {
-                    HStack(spacing: 6) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(tr("Cài miễn phí FUSE-T + NTFS-3G (không cần Brew / Terminal / Recovery):", "Install free kextless FUSE-T + NTFS-3G (no Brew / Terminal / Recovery):"))
+            if ntfs.detectedDriver != .tuxera && ntfs.detectedDriver != .paragon {
+                VStack(alignment: .leading, spacing: 6) {
+                    Picker("", selection: $selectedMode) {
+                        Text(tr("Ổ rời chuẩn (macFUSE)", "Native Disks (macFUSE)"))
+                            .tag(NTFSManager.NTFSInstallMode.macFUSE)
+                        Text(tr("Cài nhanh (FUSE-T)", "Quick Mode (FUSE-T)"))
+                            .tag(NTFSManager.NTFSInstallMode.fuseT)
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+
+                    if selectedMode == .macFUSE {
+                        HStack(alignment: .center, spacing: 6) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(tr(
+                                    "Khuyên dùng: Hiện từng ổ rời bên cạnh SSD 1TB trong Finder, tốc độ gốc ổn định.",
+                                    "Recommended: Shows each drive in Finder sidebar like SSD 1TB at native speed."
+                                ))
                                 .font(.system(size: 10))
                                 .foregroundColor(Tone.muted)
-                            Text(tr("1. Bấm 'Cài 1 chạm'  →  2. Nhập mật khẩu Mac 1 lần  →  3. Tự mở Đọc/Ghi NTFS ngay.", "1. Click '1-Click Install'  →  2. Enter Mac password once  →  3. Drives unlock automatically."))
+                                Text(tr(
+                                    "Máy chip M1–M4 cần bật Reduced Security trong Recovery (1 lần). Nếu hỏi quyền → bấm Mở Bảo mật → Cho phép.",
+                                    "Apple Silicon requires Reduced Security in Recovery (once). If blocked → Open Security → Allow."
+                                ))
                                 .font(.system(size: 9))
                                 .foregroundColor(Tone.muted.opacity(0.85))
-                        }
-                        Spacer()
-                        Button(action: { ntfs.installOpenSourceDriver() }) {
-                            HStack(spacing: 4) {
-                                if ntfs.isInstallingDriver {
-                                    ProgressView()
-                                        .controlSize(.mini)
-                                        .scaleEffect(0.75)
+                            }
+                            Spacer()
+                            VStack(alignment: .trailing, spacing: 4) {
+                                Button(action: { ntfs.installOpenSourceDriver(mode: .macFUSE) }) {
+                                    HStack(spacing: 4) {
+                                        if ntfs.isInstallingDriver {
+                                            ProgressView()
+                                                .controlSize(.mini)
+                                                .scaleEffect(0.75)
+                                        }
+                                        Text(
+                                            ntfs.isInstallingDriver
+                                                ? tr("Đang cài...", "Installing...")
+                                                : (ntfs.detectedDriver == .macFUSE
+                                                    ? tr("Đã kích hoạt ✓", "Active ✓")
+                                                    : (ntfs.detectedDriver == .fuseT
+                                                        ? tr("Chuyển sang macFUSE", "Switch to macFUSE")
+                                                        : tr("Cài macFUSE (1 chạm)", "Install macFUSE")))
+                                        )
+                                    }
                                 }
-                                Text(ntfs.isInstallingDriver ? tr("Đang cài...", "Installing...") : tr("Cài 1 chạm", "1-Click Install"))
+                                .buttonStyle(.borderedProminent)
+                                .controlSize(.mini)
+                                .disabled(ntfs.isInstallingDriver || ntfs.detectedDriver == .macFUSE)
+
+                                Button(tr("Mở Bảo mật", "Open Security")) {
+                                    ntfs.openSecurityPrivacySettings()
+                                }
+                                .buttonStyle(.bordered)
+                                .controlSize(.mini)
                             }
                         }
-                        .buttonStyle(.borderedProminent)
-                        .controlSize(.mini)
-                        .disabled(ntfs.isInstallingDriver)
+                    } else {
+                        HStack(alignment: .center, spacing: 6) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(tr(
+                                    "Dùng nhanh không cần vào Recovery tắt bảo mật SIP — bấm là chạy ngay.",
+                                    "Quick install without Recovery/SIP changes — works immediately."
+                                ))
+                                .font(.system(size: 10))
+                                .foregroundColor(Tone.muted)
+                                Text(tr(
+                                    "Lưu ý: Finder sẽ gom ổ trong mục mạng 'fuse-t (NFS)' (có thể bấm Mở Finder ở danh sách dưới).",
+                                    "Note: Finder groups drives under 'fuse-t (NFS)' network share (click Open below anytime)."
+                                ))
+                                .font(.system(size: 9))
+                                .foregroundColor(Tone.muted.opacity(0.85))
+                            }
+                            Spacer()
+                            Button(action: { ntfs.installOpenSourceDriver(mode: .fuseT) }) {
+                                HStack(spacing: 4) {
+                                    if ntfs.isInstallingDriver {
+                                        ProgressView()
+                                            .controlSize(.mini)
+                                            .scaleEffect(0.75)
+                                    }
+                                    Text(
+                                        ntfs.isInstallingDriver
+                                            ? tr("Đang cài...", "Installing...")
+                                            : (ntfs.detectedDriver == .fuseT
+                                                ? tr("Đã kích hoạt ✓", "Active ✓")
+                                                : (ntfs.detectedDriver == .macFUSE
+                                                    ? tr("Chuyển sang FUSE-T", "Switch to FUSE-T")
+                                                    : tr("Cài FUSE-T (1 chạm)", "Install FUSE-T")))
+                                    )
+                                }
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .controlSize(.mini)
+                            .disabled(ntfs.isInstallingDriver || ntfs.detectedDriver == .fuseT)
+                        }
                     }
                 }
+                .padding(7)
+                .background(RoundedRectangle(cornerRadius: 6).fill(Color.primary.opacity(0.035)))
             }
 
             Text(tr(
@@ -1164,32 +1239,6 @@ private struct NTFSRWCardView: View {
             ))
             .font(.system(size: 9))
             .foregroundColor(Tone.muted.opacity(0.9))
-
-            if ntfs.hasFuseTNFSMounts && NTFSManager.isFSKitModulePresent() {
-                VStack(alignment: .leading, spacing: 5) {
-                    Text(tr(
-                        "Ổ NTFS đang gộp trong mục mạng 'fuse-t (NFS)'. Để hiện từng ổ rời ngoài Finder giống SSD 1TB: bật 'fuse-t' trong Phần mở rộng hệ thống tệp rồi bấm Gắn lại.",
-                        "NTFS drives are currently grouped under 'fuse-t (NFS)'. To mount them as individual local disks like SSD 1TB: enable 'fuse-t' in File System Extensions, then Remount."
-                    ))
-                    .font(.system(size: 9))
-                    .foregroundColor(Tone.warn)
-                    HStack(spacing: 6) {
-                        Button(tr("1. Mở cài đặt FSKit", "1. Open FSKit Settings")) {
-                            ntfs.openFSKitExtensionSettings()
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .controlSize(.mini)
-
-                        Button(tr("2. Gắn lại dạng ổ rời", "2. Remount as Disks")) {
-                            ntfs.remountNFSVolumesAsFSKit()
-                        }
-                        .buttonStyle(.bordered)
-                        .controlSize(.mini)
-                    }
-                }
-                .padding(7)
-                .background(RoundedRectangle(cornerRadius: 6).fill(Tone.warn.opacity(0.10)))
-            }
 
             if ntfs.volumes.isEmpty {
                 Text(tr("Chưa có ổ định dạng NTFS nào đang cắm (ổ ExFAT / APFS đã đọc/ghi sẵn).", "No NTFS volume currently mounted (ExFAT / APFS drives are natively R/W)."))
@@ -1212,7 +1261,7 @@ private struct NTFSRWCardView: View {
                                         .background(Capsule().fill((vol.isWritable ? Tone.good : Tone.warn).opacity(0.18)))
                                         .foregroundColor(vol.isWritable ? Tone.good : Tone.warn)
                                 }
-                                Text(String(format: "%.0fG / %.0fG • %@", vol.freeGB, vol.totalGB, vol.id))
+                                Text(String(format: "%.0fG / %.0fG • %@", vol.freeGB, vol.totalGB, vol.id.hasPrefix("fuset:") ? vol.fsSubtype : vol.id))
                                     .font(.system(size: 9, design: .monospaced))
                                     .foregroundColor(Tone.muted)
                             }
