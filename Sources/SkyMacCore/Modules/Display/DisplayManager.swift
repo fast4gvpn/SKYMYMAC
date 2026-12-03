@@ -51,6 +51,7 @@ public final class DisplayManager: ObservableObject, SkyModule {
 
     @Published public var monitors: [DisplayInfo] = []
     @Published public var selectedMainTab: Int = 0
+    @Published public var selectedSystemSection: Int = 0
     @Published public var statusAlert: String?
     @Published public var isCursorBasedBrightness: Bool {
         didSet {

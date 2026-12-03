@@ -221,6 +221,19 @@ struct NewFeaturesTests {
     }
 
     @Test
+    func airPodsListeningModeLocalizedParsing() {
+        #expect(AirPodsListeningMode.parse(label: "Tắt") == .off)
+        #expect(AirPodsListeningMode.parse(label: "Off") == .off)
+        #expect(AirPodsListeningMode.parse(label: "Khử tiếng ồn") == .anc)
+        #expect(AirPodsListeningMode.parse(label: "Noise Cancellation") == .anc)
+        #expect(AirPodsListeningMode.parse(label: "Xuyên âm") == .transparency)
+        #expect(AirPodsListeningMode.parse(label: "Transparency") == .transparency)
+        #expect(AirPodsListeningMode.parse(label: "Thích ứng") == .adaptive)
+        #expect(AirPodsListeningMode.parse(label: "Adaptive") == .adaptive)
+        #expect(AirPodsListeningMode.parse(label: "Không khả dụng") == nil)
+    }
+
+    @Test
     @MainActor
     func virtualDisplayPresetsAndPowerTimerFormatting() {
         #expect(VirtualDisplayPreset.allPresets.count == 8)

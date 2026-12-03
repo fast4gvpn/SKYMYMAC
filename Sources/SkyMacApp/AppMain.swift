@@ -88,6 +88,18 @@ final class SkyMacApp: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             self.isModalPanelOpen = isModal
             self.popover?.behavior = isModal ? .applicationDefined : .transient
         }
+        AirPodsManager.shared.onTemporaryExternalFocusChange = { [weak self] isBusy in
+            guard let self else { return }
+            let wasPopoverShown = self.popover?.isShown == true
+            self.isModalPanelOpen = isBusy
+            self.popover?.behavior = isBusy ? .applicationDefined : .transient
+            if !isBusy && wasPopoverShown {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
+                    NSApp.activate(ignoringOtherApps: true)
+                    self?.popover?.contentViewController?.view.window?.makeKeyAndOrderFront(nil)
+                }
+            }
+        }
 
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         if let button = statusItem.button {

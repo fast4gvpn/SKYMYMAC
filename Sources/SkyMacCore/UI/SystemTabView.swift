@@ -14,8 +14,7 @@ public struct SystemTabView: View {
     @ObservedObject var audio: AudioDeviceManager = .shared
     @ObservedObject var backlight: KeyboardBacklightManager = .shared
     @ObservedObject var powerTimer: PowerTimerManager = .shared
-
-    @State private var selectedSection: Int = 0
+    @ObservedObject var displayManager: DisplayManager = .shared
 
     public init(
         monitor: SystemMonitorManager,
@@ -48,13 +47,13 @@ public struct SystemTabView: View {
                     (2, tr("Thiết bị", "Devices")),
                     (3, tr("Tác vụ (\(processMonitor.processes.count))", "Apps (\(processMonitor.processes.count))"))
                 ],
-                selection: $selectedSection
+                selection: $displayManager.selectedSystemSection
             )
             .padding(.horizontal, 10)
             .padding(.top, 8)
             .padding(.bottom, 4)
 
-            switch selectedSection {
+            switch displayManager.selectedSystemSection {
             case 0:
                 performanceBody
             case 1:
@@ -66,9 +65,9 @@ public struct SystemTabView: View {
             }
         }
         .onAppear {
-            processMonitor.setTaskViewActive(selectedSection == 3)
+            processMonitor.setTaskViewActive(displayManager.selectedSystemSection == 3)
         }
-        .onChange(of: selectedSection) { _, newValue in
+        .onChange(of: displayManager.selectedSystemSection) { _, newValue in
             processMonitor.setTaskViewActive(newValue == 3)
         }
         .onDisappear {
@@ -567,7 +566,7 @@ public struct SystemTabView: View {
     private var devicesTimerBody: some View {
         ScrollView {
             VStack(spacing: 10) {
-                // AirPods Mode, Anti-Jump & Single-Ear Audio Mute Card
+                // AirPods Mode, Anti-Jump & Single-Ear Audio Mute Card (shown ONLY when AirPods / BT headset is connected)
                 if airpods.hasConnectedAirPods {
                     VStack(alignment: .leading, spacing: 8) {
                         HStack {
@@ -576,38 +575,52 @@ public struct SystemTabView: View {
                             VStack(alignment: .leading, spacing: 1) {
                                 Text(airpods.deviceName)
                                     .font(.system(size: FS.title, weight: .semibold))
-                                HStack(spacing: 6) {
-                                    if let l = airpods.leftBattery { Text("L \(l)%") }
-                                    if let r = airpods.rightBattery { Text("R \(r)%") }
-                                    if let c = airpods.caseBattery { Text("Case \(c)%") }
+                                if airpods.leftBattery != nil || airpods.rightBattery != nil || airpods.caseBattery != nil {
+                                    HStack(spacing: 6) {
+                                        if let l = airpods.leftBattery { Text("L \(l)%") }
+                                        if let r = airpods.rightBattery { Text("R \(r)%") }
+                                        if let c = airpods.caseBattery { Text("Case \(c)%") }
+                                    }
+                                    .font(.system(size: 10, design: .monospaced))
+                                    .foregroundColor(Tone.muted)
                                 }
-                                .font(.system(size: 10, design: .monospaced))
-                                .foregroundColor(Tone.muted)
                             }
                             Spacer()
-                            Text(airpods.currentMode.title)
-                                .font(.system(size: 10, weight: .semibold))
-                                .padding(.horizontal, 6)
-                                .padding(.vertical, 2)
-                                .background(Capsule().fill(Tone.accent.opacity(0.18)))
-                                .foregroundColor(Tone.accent)
+                            Button(action: { airpods.syncListeningModeFromSystem() }) {
+                                Image(systemName: airpods.isSwitchingMode ? "hourglass" : "arrow.clockwise")
+                                    .font(.system(size: 10))
+                                    .foregroundColor(Tone.muted)
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(airpods.isSwitchingMode)
+                            .help(tr("Đồng bộ chế độ nghe thực tế từ macOS", "Sync live listening mode from macOS"))
+
+                            if let activeMode = airpods.currentMode {
+                                Text(activeMode.title)
+                                    .font(.system(size: 10, weight: .semibold))
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 2)
+                                    .background(Capsule().fill(Tone.accent.opacity(0.18)))
+                                    .foregroundColor(Tone.accent)
+                            }
                         }
 
                         HStack(spacing: 5) {
-                            ForEach(AirPodsListeningMode.allCases) { mode in
+                            ForEach(airpods.supportedModes) { mode in
                                 SelectableChipButton(
                                     mode.title,
-                                    isSelected: airpods.preferredMode == mode
+                                    isSelected: (airpods.currentMode ?? airpods.preferredMode) == mode
                                 ) {
                                     airpods.selectMode(mode)
                                 }
+                                .disabled(airpods.isSwitchingMode)
                             }
                         }
 
                         Divider()
 
                         VStack(alignment: .leading, spacing: 4) {
-                            Text(tr("Ngắt âm 1 bên tai (vẫn giữ chống ồn khi đeo):", "Single-Ear Audio Mute (keeps ANC active):"))
+                            Text(tr("Ngắt âm 1 bên tai (vẫn giữ chống ồn / xuyên âm cả 2 tai):", "Single-Ear Audio Mute (keeps ANC active):"))
                                 .font(.system(size: 10, weight: .semibold))
                                 .foregroundColor(Tone.muted)
                             HStack(spacing: 5) {

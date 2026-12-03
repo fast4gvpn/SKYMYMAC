@@ -5,6 +5,7 @@ public struct HeaderBar: View {
     @ObservedObject var language: LanguageManager
     @ObservedObject var vietnameseInput: VietnameseInputManager = .shared
     @ObservedObject var audio: AudioDeviceManager = .shared
+    @ObservedObject var airpods: AirPodsManager = .shared
     @ObservedObject var dropShelf: DropShelfManager = .shared
     @ObservedObject var updater: AppUpdaterManager = .shared
     @State private var hoveredHint: String? = nil
@@ -146,6 +147,74 @@ public struct HeaderBar: View {
                 .buttonStyle(.plain)
                 .help(tr("Mở Khay kéo-thả tệp tạm (⌃⇧D)", "Toggle Drop Shelf (⌃⇧D)"))
                 .onHover { hoveredHint = $0 ? tr("Khay kéo-thả tệp tạm (⌃⇧D)", "Floating Drop Shelf (⌃⇧D)") : nil }
+
+                // Live AirPods Quick Pill (appears automatically whenever AirPods / Bluetooth Headset connects)
+                if airpods.hasConnectedAirPods {
+                    Menu {
+                        Text("🎧 \(airpods.deviceName)")
+                        if let l = airpods.leftBattery, let r = airpods.rightBattery {
+                            Text("Pin: L \(l)% • R \(r)%" + (airpods.caseBattery.map { " • Hộp \($0)%" } ?? ""))
+                        }
+
+                        Divider()
+
+                        ForEach(AirPodsAudioChannelMode.allCases) { chMode in
+                            Toggle(isOn: Binding(
+                                get: { airpods.audioChannelMode == chMode },
+                                set: { if $0 { airpods.setAudioChannelMode(chMode) } }
+                            )) {
+                                Text(chMode.title)
+                            }
+                        }
+
+                        Divider()
+
+                        ForEach(airpods.supportedModes) { mode in
+                            Toggle(isOn: Binding(
+                                get: { (airpods.currentMode ?? airpods.preferredMode) == mode },
+                                set: { if $0 { airpods.selectMode(mode) } }
+                            )) {
+                                Text(tr("Chế độ: \(mode.title)", "Mode: \(mode.title)"))
+                            }
+                        }
+
+                        Divider()
+
+                        Button {
+                            DisplayManager.shared.selectedMainTab = 1
+                            DisplayManager.shared.selectedSystemSection = 2
+                        } label: {
+                            Label(tr("Mở bảng điều khiển AirPods chi tiết...", "Open Full AirPods Controls..."), systemImage: "slider.horizontal.3")
+                        }
+                    } label: {
+                        HStack(spacing: 3) {
+                            Image(systemName: "airpodspro")
+                                .font(.system(size: 11, weight: .semibold))
+                            if airpods.audioChannelMode == .muteLeft {
+                                Text("R")
+                                    .font(.system(size: 8.5, weight: .bold, design: .monospaced))
+                            } else if airpods.audioChannelMode == .muteRight {
+                                Text("L")
+                                    .font(.system(size: 8.5, weight: .bold, design: .monospaced))
+                            }
+                        }
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 4)
+                        .background(
+                            Capsule().fill(airpods.audioChannelMode == .both ? Tone.accent.opacity(0.20) : Tone.warn.opacity(0.24))
+                        )
+                        .foregroundColor(airpods.audioChannelMode == .both ? Tone.accent : Tone.warn)
+                    }
+                    .menuStyle(.borderlessButton)
+                    .menuIndicator(.hidden)
+                    .fixedSize()
+                    .help(tr("\(airpods.deviceName) đang kết nối — Bấm để ngắt âm 1 tai / chỉnh Chống ồn", "\(airpods.deviceName) connected — Click for AirPods quick controls"))
+                    .onHover {
+                        hoveredHint = $0
+                            ? tr("🎧 \(airpods.deviceName): Bấm để ngắt âm 1 bên tai hoặc đổi Chống ồn", "🎧 \(airpods.deviceName): Single-ear mute & ANC controls")
+                            : nil
+                    }
+                }
 
                 // Global Mic Mute Quick Pill
                 Button(action: { audio.toggleMicMute() }) {

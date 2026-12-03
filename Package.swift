@@ -17,6 +17,8 @@ let package = Package(
                 .linkedFramework("DiskArbitration"),
                 .linkedFramework("CoreGraphics"),
                 .linkedFramework("CoreAudio"),
+                .linkedFramework("AudioToolbox"),
+                .linkedFramework("CoreBluetooth"),
                 .linkedFramework("AppKit"),
                 .linkedFramework("ApplicationServices"),
                 .linkedFramework("Carbon"),
