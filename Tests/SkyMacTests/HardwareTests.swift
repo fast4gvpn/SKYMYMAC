@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 @testable import SkyMacCore
 
@@ -98,5 +99,28 @@ struct HardwareTests {
         #expect(DiskSpeedManager.extractWholeDiskBSD(from: "/dev/disk12s2") == "disk12")
         #expect(DiskSpeedManager.extractWholeDiskBSD(from: "devfs") == nil)
         #expect(DiskSpeedManager.extractWholeDiskBSD(from: "map auto_home") == nil)
+    }
+
+    @Test
+    func ntfsInstallerScriptSyntaxAndFlow() throws {
+        let script = NTFSManager.openSourceInstallerScriptContents()
+        #expect(script.contains("/opt/homebrew/bin/brew"))
+        #expect(script.contains("Homebrew/install/HEAD/install.sh"))
+        #expect(script.contains("brew install --cask fuse-t"))
+        #expect(script.contains("https://github.com/macos-fuse-t/ntfs-3g"))
+        #expect(script.contains("--disable-mount-helper"))
+        #expect(!script.contains("gromgit/fuse"))
+        #expect(!script.contains("ntfs-3g-mac"))
+
+        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("test_skymymac_ntfs_\(UUID().uuidString).sh")
+        defer { try? FileManager.default.removeItem(at: tmp) }
+        try script.write(to: tmp, atomically: true, encoding: .utf8)
+
+        let proc = Process()
+        proc.executableURL = URL(fileURLWithPath: "/bin/bash")
+        proc.arguments = ["-n", tmp.path]
+        try proc.run()
+        proc.waitUntilExit()
+        #expect(proc.terminationStatus == 0)
     }
 }

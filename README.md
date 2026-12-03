@@ -67,10 +67,8 @@
    - **Ghi màn hình (Screen Recording):** Dành cho chụp ghim màn hình và xem trước cửa sổ.
    - **Helper Phần cứng (SMC):** Nhập mật khẩu máy 1 lần để kích hoạt khóa sạc pin, điều khiển quạt và mount ổ NTFS tự động.
 5. *(Tùy chọn — Ghi trực tiếp ổ cứng NTFS trên máy mới):*
-   - Vào tab **Hệ thống → Hiệu năng → Đọc/Ghi Ổ NTFS** và bấm **`Cài qua Brew`** (cài đặt bộ mã nguồn mở `FUSE-T + NTFS-3G`, **hoàn toàn không cần vào Recovery tắt bảo mật SIP**):
-     ```bash
-     brew tap gromgit/fuse && brew install --cask fuse-t && brew install ntfs-3g-mac
-     ```
+   - Vào tab **Hệ thống → Hiệu năng → Đọc/Ghi Ổ NTFS** và bấm **`Cài tự động`** — app sẽ mở Terminal tự kiểm tra/cài sẵn **Homebrew** (nếu máy mới chưa có), **FUSE-T** (kext-less, **hoàn toàn không cần vào Recovery tắt bảo mật SIP**) và **NTFS-3G** tương thích `libfuse-t`.
+   - Sau khi Terminal báo hoàn tất, quay lại SkyMyMac bấm `↻` để kích hoạt Engine **`FUSE-T + NTFS-3G`**.
 6. **Cập nhật phiên bản mới:** Bấm trực tiếp vào nút phiên bản **`v1.x.x ↻`** ở góc trên giao diện SkyMyMac → chọn **Kiểm tra & Tự động cập nhật từ GitHub**.
 
 ---

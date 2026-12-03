@@ -1132,11 +1132,16 @@ private struct NTFSRWCardView: View {
             if ntfs.detectedDriver == .none {
                 VStack(alignment: .leading, spacing: 5) {
                     HStack(spacing: 6) {
-                        Text(tr("Cài miễn phí FUSE-T + NTFS-3G (không cần vào Recovery tắt bảo mật):", "Install free kextless FUSE-T + NTFS-3G (no Recovery needed):"))
-                            .font(.system(size: 10))
-                            .foregroundColor(Tone.muted)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(tr("Cài miễn phí FUSE-T + NTFS-3G (không cần vào Recovery tắt bảo mật):", "Install free kextless FUSE-T + NTFS-3G (no Recovery needed):"))
+                                .font(.system(size: 10))
+                                .foregroundColor(Tone.muted)
+                            Text(tr("Tự cài cả Homebrew nếu máy mới chưa có. Nếu Terminal hỏi Password, hãy nhập mật khẩu máy.", "Auto-installs Homebrew if missing on a new Mac. Enter Mac password if prompted."))
+                                .font(.system(size: 9))
+                                .foregroundColor(Tone.muted.opacity(0.85))
+                        }
                         Spacer()
-                        Button(tr("Cài qua Brew", "Install via Brew")) {
+                        Button(tr("Cài tự động", "Auto Install")) {
                             ntfs.installOpenSourceDriverInTerminal()
                         }
                         .buttonStyle(.borderedProminent)
