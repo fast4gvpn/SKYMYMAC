@@ -6,7 +6,27 @@
 export PATH=/usr/bin:/bin:/usr/sbin:/sbin
 SMC="/Library/PrivilegedHelperTools/com.opensource.skymac.smc"
 
-if [ ! -x "$SMC" ] || [ -L "$SMC" ] || [ "$(stat -f %u "$SMC")" != "0" ]; then
+# BEGIN trusted_executable
+# Return a canonical path and execute that path, never a user-replaceable symlink.
+# Every ancestor must also be root-owned and not writable by group/other.
+trusted_executable() {
+    [ -x "$1" ] && [ -f "$1" ] || return 1
+    /usr/bin/perl -MCwd=abs_path -MFile::Basename=dirname -e '
+        my $path = abs_path($ARGV[0]);
+        defined($path) or exit 1;
+        my $current = $path;
+        while (1) {
+            my @s = stat($current);
+            @s && $s[4] == 0 && !($s[2] & 0022) or exit 1;
+            last if $current eq "/";
+            $current = dirname($current);
+        }
+        print $path;
+    ' -- "$1"
+}
+# END trusted_executable
+
+if ! SMC=$(trusted_executable "$SMC"); then
     echo "ERROR: smc binary not found"
     exit 1
 fi
@@ -190,7 +210,7 @@ case "$1" in
         echo "MODE:" $("$SMC" -k "F${ID}Md" -r 2>/dev/null || true)
         ;;
     version)
-        echo "HELPER_VERSION:9"
+        echo "HELPER_VERSION:10"
         ;;
     ntfs-rw)
         PART="${2:-}"
@@ -244,20 +264,22 @@ case "$1" in
 
         try_mount_drivers() {
             # Priority 1: ntfs-3g (macFUSE native disks or FUSE-T) with sync + windows_names for crash/unplug safety
-            for BIN in /usr/local/bin/ntfs-3g /opt/homebrew/bin/ntfs-3g /opt/homebrew/sbin/ntfs-3g /usr/local/sbin/ntfs-3g; do
-                if [ -x "$BIN" ]; then
+            for CANDIDATE in /usr/local/bin/ntfs-3g /usr/local/sbin/ntfs-3g; do
+                if BIN=$(trusted_executable "$CANDIDATE"); then
                     LAST_NTFS_ERR=$("$BIN" "/dev/$PART" "$MNT_POINT" -o "local,allow_other,auto_xattr,recover,sync,windows_names,uid=${UID_NUM},gid=${GID_NUM},volname=${SAFE_NAME}" 2>&1)
                     if [ $? -eq 0 ]; then
                         MOUNTED_OK=1
                         DRIVER_USED="ntfs-3g-sync"
                         return 0
                     fi
+                elif [ -e "$CANDIDATE" ]; then
+                    LAST_NTFS_ERR="Driver NTFS hoặc thư mục chứa driver không an toàn (phải do root sở hữu, không cho người dùng sửa). Hãy cài lại driver từ SkyMyMac."
                 fi
             done
 
             # Priority 2: Tuxera NTFS driver (try with sync first, fallback to standard rw)
             TUXERA_BIN="/Library/Filesystems/tuxera_ntfs.fs/Contents/Resources/mount_tuxera_ntfs"
-            if [ -x "$TUXERA_BIN" ]; then
+            if TUXERA_BIN=$(trusted_executable "$TUXERA_BIN"); then
                 if "$TUXERA_BIN" -o rw,sync,auto,nodev,nosuid,noowners "/dev/$PART" "$MNT_POINT" >/dev/null 2>&1 ||
                    "$TUXERA_BIN" -o rw,auto,nodev,nosuid,noowners "/dev/$PART" "$MNT_POINT" >/dev/null 2>&1; then
                     MOUNTED_OK=1
@@ -268,7 +290,7 @@ case "$1" in
 
             # Priority 3: Paragon NTFS driver if installed
             PARAGON_BIN="/Library/Filesystems/ufsd_NTFS.fs/Contents/Resources/mount_ufsd_NTFS"
-            if [ -x "$PARAGON_BIN" ]; then
+            if PARAGON_BIN=$(trusted_executable "$PARAGON_BIN"); then
                 if "$PARAGON_BIN" -o rw,sync,auto,nodev,nosuid,noowners "/dev/$PART" "$MNT_POINT" >/dev/null 2>&1 ||
                    "$PARAGON_BIN" -o rw,auto,nodev,nosuid,noowners "/dev/$PART" "$MNT_POINT" >/dev/null 2>&1; then
                     MOUNTED_OK=1
@@ -281,14 +303,14 @@ case "$1" in
 
         if ! try_mount_drivers; then
             # Attempt dirty-bit / Windows Fast-Startup repair once, then retry
-            for FIXBIN in /usr/local/bin/ntfsfix /opt/homebrew/bin/ntfsfix; do
-                if [ -x "$FIXBIN" ]; then
+            for CANDIDATE in /usr/local/bin/ntfsfix; do
+                if FIXBIN=$(trusted_executable "$CANDIDATE"); then
                     "$FIXBIN" -d "/dev/$PART" >/dev/null 2>&1 || true
                     break
                 fi
             done
-            if [ -x "/Library/Filesystems/tuxera_ntfs.fs/Contents/Resources/Support/tuxera_ntfs_autorepair" ]; then
-                /Library/Filesystems/tuxera_ntfs.fs/Contents/Resources/Support/tuxera_ntfs_autorepair "/dev/$PART" >/dev/null 2>&1 || true
+            if REPAIR_BIN=$(trusted_executable "/Library/Filesystems/tuxera_ntfs.fs/Contents/Resources/Support/tuxera_ntfs_autorepair"); then
+                "$REPAIR_BIN" "/dev/$PART" >/dev/null 2>&1 || true
             fi
             try_mount_drivers || true
         fi
@@ -320,14 +342,14 @@ case "$1" in
         case "$PART" in *[!A-Za-z0-9]*) echo "ERROR: Invalid characters"; exit 2 ;; esac
         /usr/sbin/diskutil unmount "/dev/$PART" >/dev/null 2>&1 || true
         FIXED=0
-        for FIXBIN in /usr/local/bin/ntfsfix /opt/homebrew/bin/ntfsfix; do
-            if [ -x "$FIXBIN" ]; then
+        for CANDIDATE in /usr/local/bin/ntfsfix; do
+            if FIXBIN=$(trusted_executable "$CANDIDATE"); then
                 "$FIXBIN" -d "/dev/$PART" && FIXED=1
                 break
             fi
         done
-        if [ "$FIXED" -eq 0 ] && [ -x "/Library/Filesystems/tuxera_ntfs.fs/Contents/Resources/Support/tuxera_ntfs_autorepair" ]; then
-            /Library/Filesystems/tuxera_ntfs.fs/Contents/Resources/Support/tuxera_ntfs_autorepair "/dev/$PART" && FIXED=1
+        if [ "$FIXED" -eq 0 ] && REPAIR_BIN=$(trusted_executable "/Library/Filesystems/tuxera_ntfs.fs/Contents/Resources/Support/tuxera_ntfs_autorepair"); then
+            "$REPAIR_BIN" "/dev/$PART" && FIXED=1
         fi
         /usr/sbin/diskutil mount "/dev/$PART" >/dev/null 2>&1 || true
         if [ "$FIXED" -eq 1 ]; then

@@ -207,10 +207,13 @@ public final class AppUpdaterManager: ObservableObject, SkyModule {
                 ditto.arguments = ["-x", "-k", zipPath.path, extractDir.path]
                 try ditto.run()
                 ditto.waitUntilExit()
+                guard ditto.terminationStatus == 0 else {
+                    throw NSError(domain: "SkyMyMacUpdater", code: 3, userInfo: [NSLocalizedDescriptionKey: "Could not extract update"])
+                }
 
                 let extractedApp = extractDir.appendingPathComponent("SkyMyMac.app")
                 let execBinary = extractedApp.appendingPathComponent("Contents/MacOS/SkyMyMac")
-                guard fm.fileExists(atPath: execBinary.path) else {
+                guard fm.isExecutableFile(atPath: execBinary.path) else {
                     throw NSError(domain: "SkyMyMacUpdater", code: 2, userInfo: [NSLocalizedDescriptionKey: "Gói cập nhật không chứa SkyMyMac.app hợp lệ."])
                 }
 
@@ -252,32 +255,51 @@ public final class AppUpdaterManager: ObservableObject, SkyModule {
                 // Launch detached updater script that replaces .app after current process exits and relaunches
                 let scriptURL = stageDir.appendingPathComponent("apply_update.sh")
                 let pid = ProcessInfo.processInfo.processIdentifier
+                let replacementURL = stageDir.appendingPathComponent("replace_app.sh")
+                try Self.replacementScript.write(to: replacementURL, atomically: true, encoding: .utf8)
+                let identifier = UUID().uuidString
+                let backupPath = targetAppPath + ".backup-" + identifier
+                let incomingPath = targetAppPath + ".incoming-" + identifier
+                let installCommand = (["/bin/bash", replacementURL.path, extractedApp.path, targetAppPath, backupPath, incomingPath])
+                    .map(Self.shellQuote).joined(separator: " ")
+                let elevatedScript = "do shell script " + Self.appleScriptQuote(installCommand) + " with administrator privileges"
                 let scriptBody = """
                 #!/bin/bash
+                export PATH=/usr/bin:/bin:/usr/sbin:/sbin
                 for _ in 1 2 3 4 5 6 7 8 9 10; do
                     kill -0 \(pid) 2>/dev/null || break
                     sleep 0.25
                 done
-                if rm -rf "\(targetAppPath)" 2>/dev/null && mv "\(extractedApp.path)" "\(targetAppPath)" 2>/dev/null; then
-                    open -n "\(targetAppPath)"
+                # Never replace a bundle while its process is still running.
+                kill -0 \(pid) 2>/dev/null && exit 1
+                if \(installCommand); then
+                    :
+                elif /usr/bin/osascript -e \(Self.shellQuote(elevatedScript)); then
+                    :
                 else
-                    osascript -e 'do shell script "rm -rf \\"\(targetAppPath)\\" && mv \\"\(extractedApp.path)\\" \\"\(targetAppPath)\\"" with administrator privileges' >/dev/null 2>&1
-                    open -n "\(targetAppPath)"
+                    /usr/bin/open -n \(Self.shellQuote(targetAppPath))
+                    exit 1
                 fi
-                rm -rf "\(stageDir.path)" 2>/dev/null || true
+                if /usr/bin/open -n \(Self.shellQuote(targetAppPath)); then
+                    /bin/rm -rf \(Self.shellQuote(backupPath)) \(Self.shellQuote(stageDir.path))
+                fi
                 """
                 try scriptBody.write(to: scriptURL, atomically: true, encoding: .utf8)
                 try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: scriptURL.path)
 
                 await MainActor.run {
-                    KeyInterceptor.shared.stop()
                     let launcher = Process()
                     launcher.executableURL = URL(fileURLWithPath: "/bin/bash")
                     launcher.arguments = [scriptURL.path]
                     launcher.standardOutput = FileHandle.nullDevice
                     launcher.standardError = FileHandle.nullDevice
-                    try? launcher.run()
-                    NSApp.terminate(nil)
+                    do {
+                        try launcher.run()
+                        KeyInterceptor.shared.stop()
+                        NSApp.terminate(nil)
+                    } catch {
+                        AppUpdaterManager.shared.state = .failed(error.localizedDescription)
+                    }
                 }
             } catch {
                 try? fm.removeItem(at: stageDir)
@@ -287,4 +309,47 @@ public final class AppUpdaterManager: ObservableObject, SkyModule {
             }
         }
     }
+
+    nonisolated static func shellQuote(_ value: String) -> String {
+        "'" + value.replacingOccurrences(of: "'", with: "'\\''") + "'"
+    }
+
+    private nonisolated static func appleScriptQuote(_ value: String) -> String {
+        "\"" + value.replacingOccurrences(of: "\\", with: "\\\\")
+            .replacingOccurrences(of: "\"", with: "\\\"") + "\""
+    }
+
+    /// Copy to the destination filesystem before touching the installed app, then
+    /// rename with a rollback on failure. The source and backup survive failures.
+    nonisolated static let replacementScript = #"""
+    #!/bin/bash
+    set -eu
+    export PATH=/usr/bin:/bin:/usr/sbin:/sbin
+    source_app=$1
+    target=$2
+    backup=$3
+    incoming=$4
+    old_moved=0
+    cleanup() {
+        result=$?
+        trap - EXIT
+        if [ "$result" -ne 0 ] && [ "$old_moved" -eq 1 ] && [ ! -e "$target" ]; then
+            /bin/mv "$backup" "$target" || /bin/echo "Restore failed; previous app retained at $backup" >&2
+        fi
+        # Only remove an incoming copy created by this invocation.
+        if [ "${copy_started:-0}" -eq 1 ]; then /bin/rm -rf "$incoming"; fi
+        exit "$result"
+    }
+    trap cleanup EXIT
+    if [ -e "$incoming" ] || [ -L "$incoming" ]; then exit 1; fi
+    if [ -e "$backup" ] || [ -L "$backup" ]; then exit 1; fi
+    copy_started=1
+    /usr/bin/ditto "$source_app" "$incoming"
+    [ -x "$incoming/Contents/MacOS/SkyMyMac" ]
+    if [ -e "$target" ]; then
+        /bin/mv "$target" "$backup"
+        old_moved=1
+    fi
+    /bin/mv "$incoming" "$target"
+    """#
 }

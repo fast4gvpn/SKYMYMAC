@@ -688,8 +688,8 @@ public final class NTFSManager: ObservableObject, SkyModule {
         let targetName = (mode == .macFUSE) ? "ntfs-3g-macfuse" : "ntfs-3g-fuset"
         let targetBin = "/usr/local/bin/\(targetName)"
         lines.append("mkdir -p /usr/local/bin")
-        lines.append("cp -f \(shQuote(binaryPath)) \(targetBin)")
-        lines.append("cp -f \(shQuote(ntfsfixPath)) /usr/local/bin/ntfsfix")
+        lines.append("/usr/bin/install -o root -g wheel -m 755 \(shQuote(binaryPath)) \(targetBin)")
+        lines.append("/usr/bin/install -o root -g wheel -m 755 \(shQuote(ntfsfixPath)) /usr/local/bin/ntfsfix")
         lines.append("ln -sf \(targetBin) /usr/local/bin/ntfs-3g")
         lines.append("chmod 755 \(targetBin) /usr/local/bin/ntfsfix")
         lines.append("xattr -dr com.apple.quarantine \(targetBin) /usr/local/bin/ntfsfix 2>/dev/null || true")

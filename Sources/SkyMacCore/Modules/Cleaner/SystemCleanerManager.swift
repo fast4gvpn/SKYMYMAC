@@ -139,10 +139,17 @@ public final class SystemCleanerManager: ObservableObject, SkyModule {
     public var onModalPanelStateChange: ((Bool) -> Void)?
 
     private let homeDirectory: URL
+    private let trashItemOperation: @Sendable (URL) throws -> Void
     private var largeFileScanToken: UUID?
 
-    public init(homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser) {
+    public init(
+        homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser,
+        trashItemOperation: @escaping @Sendable (URL) throws -> Void = {
+            try FileManager.default.trashItem(at: $0, resultingItemURL: nil)
+        }
+    ) {
         self.homeDirectory = homeDirectory
+        self.trashItemOperation = trashItemOperation
     }
 
     public func start() {}
@@ -359,15 +366,29 @@ public final class SystemCleanerManager: ObservableObject, SkyModule {
     }
 
     public func uninstallApp(_ app: InstalledAppItem) {
-        let urlsToTrash = [app.appURL] + app.leftovers.filter(\.isSelected).map(\.url)
+        let trash = trashItemOperation
         DispatchQueue.global(qos: .userInitiated).async {
-            let fm = FileManager.default
-            for url in urlsToTrash {
-                _ = try? fm.trashItem(at: url, resultingItemURL: nil)
+            // Do not remove user data if the application itself could not be removed.
+            do {
+                try trash(app.appURL)
+            } catch {
+                let detail = error.localizedDescription
+                Task { @MainActor [weak self] in
+                    self?.lastCleanMessage = tr("Không thể gỡ \(app.name): ", "Could not uninstall \(app.name): ") + detail
+                }
+                return
             }
+            var failedLeftovers = 0
+            for item in app.leftovers where item.isSelected {
+                do { try trash(item.url) }
+                catch { failedLeftovers += 1 }
+            }
+            let failureCount = failedLeftovers
             Task { @MainActor [weak self] in
                 self?.installedApps.removeAll { $0.id == app.id }
-                self?.lastCleanMessage = tr("Đã chuyển \(app.name) vào Thùng rác.", "Moved \(app.name) to Trash.")
+                self?.lastCleanMessage = failureCount == 0
+                    ? tr("Đã chuyển \(app.name) vào Thùng rác.", "Moved \(app.name) to Trash.")
+                    : tr("Đã gỡ \(app.name), nhưng không xoá được \(failureCount) mục dữ liệu dư.", "Uninstalled \(app.name), but could not remove \(failureCount) leftover item(s).")
             }
         }
     }
@@ -399,7 +420,15 @@ public final class SystemCleanerManager: ObservableObject, SkyModule {
             }
             for itemURL in contents {
                 let itemName = itemURL.lastPathComponent.lowercased()
-                let matchesBundle = !lowerBundle.isEmpty && itemName.contains(lowerBundle)
+                // Only known exact names belong to this app. Prefix/substring matches can
+                // include a different app (e.g. com.example.demo2 or com.example.demo.pro).
+                let bundleFileName: String
+                switch root.label {
+                case "Preferences": bundleFileName = lowerBundle + ".plist"
+                case "Saved State": bundleFileName = lowerBundle + ".savedstate"
+                default: bundleFileName = lowerBundle
+                }
+                let matchesBundle = !lowerBundle.isEmpty && itemName == bundleFileName
                 let matchesName = lowerName.count >= 3 && itemName == lowerName
                 if matchesBundle || matchesName {
                     let size = measureDirectory(at: itemURL).bytes
@@ -407,7 +436,7 @@ public final class SystemCleanerManager: ObservableObject, SkyModule {
                         categoryName: root.label,
                         url: itemURL,
                         sizeBytes: size,
-                        isSelected: true
+                        isSelected: root.label != "Group Containers"
                     ))
                 }
             }
@@ -562,8 +591,13 @@ public final class SystemCleanerManager: ObservableObject, SkyModule {
     }
 
     public func trashLargeFile(_ item: LargeFileItem) {
-        _ = try? FileManager.default.trashItem(at: item.url, resultingItemURL: nil)
-        largeFiles.removeAll { $0.id == item.id }
+        do {
+            try trashItemOperation(item.url)
+            largeFiles.removeAll { $0.id == item.id }
+            lastCleanMessage = tr("Đã chuyển \(item.name) vào Thùng rác.", "Moved \(item.name) to Trash.")
+        } catch {
+            lastCleanMessage = tr("Không thể xoá \(item.name): ", "Could not delete \(item.name): ") + error.localizedDescription
+        }
     }
 
     // MARK: - Directory Size Helper
