@@ -20,6 +20,7 @@ public struct ProductivityTabView: View {
     @ObservedObject var imageTools: ImageToolsManager = .shared
     @ObservedObject var screenRecorder: ScreenRecorderManager = .shared
     @ObservedObject var hudToast: HUDToastManager = .shared
+    @ObservedObject var adBlock: AdBlockManager = .shared
 
     @State private var showShortcutEditor = false
     @State private var showSnippets = false
@@ -287,6 +288,8 @@ public struct ProductivityTabView: View {
                 }
                 .padding(10)
                 .cardBackground()
+
+                AdBlockCardView(adBlock: adBlock)
 
                 // MouseBoost Pro Finder Right-Click Card
                 VStack(alignment: .leading, spacing: 8) {
@@ -695,5 +698,166 @@ public struct ProductivityTabView: View {
             }
             .padding(10)
         }
+    }
+}
+
+private struct AdBlockCardView: View {
+    @ObservedObject var adBlock: AdBlockManager
+    @State private var showWhitelist: Bool = false
+    @State private var newDomain: String = ""
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
+                Image(systemName: adBlock.isEnabled ? "shield.checkered" : "shield.slash")
+                    .foregroundColor(adBlock.isEnabled ? Tone.good : Tone.muted)
+                VStack(alignment: .leading, spacing: 1) {
+                    HStack(spacing: 5) {
+                        Text(tr("Chặn Quảng Cáo Toàn Máy (AdBlock)", "System-Wide AdBlocker"))
+                            .font(.system(size: FS.title, weight: .semibold))
+                        if adBlock.isEnabled && adBlock.blockedCount > 0 {
+                            Text("\(AdBlockManager.formattedCount(adBlock.blockedCount))")
+                                .font(.system(size: 9, weight: .bold))
+                                .padding(.horizontal, 5)
+                                .padding(.vertical, 1)
+                                .background(Capsule().fill(Tone.good.opacity(0.18)))
+                                .foregroundColor(Tone.good)
+                        }
+                    }
+                    Text(adBlock.level.subtitle)
+                        .font(.system(size: FS.caption))
+                        .foregroundColor(Tone.muted)
+                        .lineLimit(1)
+                }
+                Spacer()
+                if adBlock.isBusy {
+                    ProgressView()
+                        .controlSize(.small)
+                        .scaleEffect(0.75)
+                }
+                Toggle("", isOn: Binding(
+                    get: { adBlock.isEnabled },
+                    set: { adBlock.setEnabled($0) }
+                ))
+                .labelsHidden()
+                .toggleStyle(.switch)
+                .controlSize(.small)
+                .disabled(adBlock.isBusy)
+            }
+
+            HStack(spacing: 6) {
+                Text(tr("Mức lọc:", "Level:"))
+                    .font(.system(size: FS.caption))
+                    .foregroundColor(Tone.muted)
+                Picker("", selection: Binding(
+                    get: { adBlock.level },
+                    set: { adBlock.setLevel($0) }
+                )) {
+                    ForEach(AdBlockLevel.allCases, id: \.self) { lvl in
+                        Text(lvl.title).tag(lvl)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .disabled(adBlock.isBusy)
+            }
+
+            HStack(spacing: 6) {
+                Text("DNS:")
+                    .font(.system(size: FS.caption))
+                    .foregroundColor(Tone.muted)
+                Picker("", selection: Binding(
+                    get: { adBlock.dnsMode },
+                    set: { adBlock.setDNSMode($0) }
+                )) {
+                    ForEach(AdBlockDNSMode.allCases, id: \.self) { mode in
+                        Text(mode.title).tag(mode)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .disabled(adBlock.isBusy)
+            }
+
+            HStack(spacing: 6) {
+                Button(action: { adBlock.refreshFilters() }) {
+                    Label(tr("Cập nhật bộ lọc", "Update Filters"), systemImage: "arrow.triangle.2.circlepath")
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.mini)
+                .disabled(adBlock.isBusy)
+
+                Button(action: { adBlock.flushDNSCache() }) {
+                    Label(tr("Xả cache DNS", "Flush DNS"), systemImage: "bolt.horizontal")
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.mini)
+
+                Spacer()
+
+                Button(action: { showWhitelist.toggle() }) {
+                    Text(tr("Ngoại lệ (\(adBlock.whitelist.count))", "Whitelist (\(adBlock.whitelist.count))"))
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.mini)
+            }
+
+            if showWhitelist {
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: 6) {
+                        TextField(tr("Nhập tên miền bỏ qua (vd: tiki.vn)", "Domain to allow (e.g. tiki.vn)"), text: $newDomain)
+                            .textFieldStyle(.roundedBorder)
+                            .font(.system(size: 10))
+                            .onSubmit {
+                                adBlock.addWhitelistDomain(newDomain)
+                                newDomain = ""
+                            }
+                        Button(tr("Thêm", "Add")) {
+                            adBlock.addWhitelistDomain(newDomain)
+                            newDomain = ""
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.mini)
+                        .disabled(newDomain.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    }
+
+                    if adBlock.whitelist.isEmpty {
+                        Text(tr("Chưa có tên miền ngoại lệ nào.", "No whitelisted domains yet."))
+                            .font(.system(size: 9.5))
+                            .foregroundColor(Tone.muted)
+                    } else {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 5) {
+                                ForEach(adBlock.whitelist, id: \.self) { domain in
+                                    HStack(spacing: 3) {
+                                        Text(domain)
+                                            .font(.system(size: 9.5, design: .monospaced))
+                                        Button(action: { adBlock.removeWhitelistDomain(domain) }) {
+                                            Image(systemName: "xmark.circle.fill")
+                                                .font(.system(size: 9))
+                                                .foregroundColor(Tone.muted)
+                                        }
+                                        .buttonStyle(.plain)
+                                    }
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 2)
+                                    .background(Capsule().fill(Color.primary.opacity(0.08)))
+                                }
+                            }
+                        }
+                    }
+                }
+                .padding(7)
+                .background(RoundedRectangle(cornerRadius: 6).fill(Color.primary.opacity(0.035)))
+            }
+
+            if let msg = adBlock.statusMessage {
+                Text(msg)
+                    .font(.system(size: 10))
+                    .foregroundColor(adBlock.statusIsError ? Tone.bad : Tone.good)
+            }
+        }
+        .padding(10)
+        .cardBackground()
     }
 }

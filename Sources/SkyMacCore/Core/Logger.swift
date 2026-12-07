@@ -3,7 +3,7 @@ import AppKit
 import os
 
 public enum SkyLogger {
-    public static let appVersion = "1.4.7"
+    public static let appVersion = "1.5.0"
     private static let logger = os.Logger(subsystem: "com.opensource.skymac", category: "app")
     private static let queue = DispatchQueue(label: "com.opensource.skymac.log", qos: .utility)
     private static let logURL = FileManager.default.temporaryDirectory.appendingPathComponent("skymac.log")

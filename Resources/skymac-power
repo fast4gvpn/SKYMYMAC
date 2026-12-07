@@ -210,7 +210,7 @@ case "$1" in
         echo "MODE:" $("$SMC" -k "F${ID}Md" -r 2>/dev/null || true)
         ;;
     version)
-        echo "HELPER_VERSION:10"
+        echo "HELPER_VERSION:11"
         ;;
     ntfs-rw)
         PART="${2:-}"
@@ -372,6 +372,76 @@ case "$1" in
             esac
         done
         echo "NTFS_REMOUNT_FSKIT_OK"
+        exit 0
+        ;;
+    adblock-apply)
+        STAGE_FILE="${2:-}"
+        case "$STAGE_FILE" in
+            /tmp/skymymac_adblock_hosts_[A-Za-z0-9_-]*.txt) ;;
+            *) echo "ERROR: Invalid adblock staging path"; exit 2 ;;
+        esac
+        if [ -L "$STAGE_FILE" ] || [ ! -f "$STAGE_FILE" ]; then
+            echo "ERROR: Staging file not found"; exit 2
+        fi
+        # Validate every line in staging file is either comment, blank, or '0.0.0.0 <valid-domain>'
+        if /usr/bin/grep -qvE '^(#.*|0\.0\.0\.0 [A-Za-z0-9._-]+|)$' "$STAGE_FILE"; then
+            echo "ERROR: Invalid host entry in staging file"; exit 2
+        fi
+        HOSTS_TMP="/etc/hosts.skymymac.tmp.$$"
+        /usr/bin/awk '
+            /^# >>> SKYMYMAC ADBLOCK START/ { skip=1; next }
+            /^# <<< SKYMYMAC ADBLOCK END/ { skip=0; next }
+            !skip { print }
+        ' /etc/hosts > "$HOSTS_TMP"
+        {
+            echo "# >>> SKYMYMAC ADBLOCK START"
+            /bin/cat "$STAGE_FILE"
+            echo "# <<< SKYMYMAC ADBLOCK END"
+        } >> "$HOSTS_TMP"
+        /bin/chmod 644 "$HOSTS_TMP"
+        /bin/mv -f "$HOSTS_TMP" /etc/hosts
+        /bin/rm -f "$STAGE_FILE"
+        /usr/bin/dscacheutil -flushcache >/dev/null 2>&1 || true
+        /usr/bin/killall -HUP mDNSResponder >/dev/null 2>&1 || true
+        echo "ADBLOCK_APPLY_OK"
+        exit 0
+        ;;
+    adblock-clear)
+        HOSTS_TMP="/etc/hosts.skymymac.tmp.$$"
+        /usr/bin/awk '
+            /^# >>> SKYMYMAC ADBLOCK START/ { skip=1; next }
+            /^# <<< SKYMYMAC ADBLOCK END/ { skip=0; next }
+            !skip { print }
+        ' /etc/hosts > "$HOSTS_TMP"
+        /bin/chmod 644 "$HOSTS_TMP"
+        /bin/mv -f "$HOSTS_TMP" /etc/hosts
+        /usr/bin/dscacheutil -flushcache >/dev/null 2>&1 || true
+        /usr/bin/killall -HUP mDNSResponder >/dev/null 2>&1 || true
+        echo "ADBLOCK_CLEAR_OK"
+        exit 0
+        ;;
+    dns-set)
+        SERVICE="${2:-}"
+        shift 2 || true
+        if [ -z "$SERVICE" ]; then
+            echo "ERROR: Missing network service name"; exit 2
+        fi
+        if ! /usr/sbin/networksetup -listallnetworkservices | /usr/bin/grep -Fxq "$SERVICE"; then
+            echo "ERROR: Unknown network service"; exit 2
+        fi
+        if [ "$#" -eq 0 ] || [ "${1:-}" = "empty" ]; then
+            /usr/sbin/networksetup -setdnsservers "$SERVICE" "Empty"
+        else
+            for IP in "$@"; do
+                case "$IP" in
+                    *[!0-9a-fA-F.:]*) echo "ERROR: Invalid DNS IP"; exit 2 ;;
+                esac
+            done
+            /usr/sbin/networksetup -setdnsservers "$SERVICE" "$@"
+        fi
+        /usr/bin/dscacheutil -flushcache >/dev/null 2>&1 || true
+        /usr/bin/killall -HUP mDNSResponder >/dev/null 2>&1 || true
+        echo "DNS_SET_OK"
         exit 0
         ;;
     discharge-on)

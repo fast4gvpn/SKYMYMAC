@@ -249,5 +249,33 @@ struct NewFeaturesTests {
         #expect(timer.isActive == false)
         #expect(timer.remainingFormatted == "00:00")
         #expect(PrivilegedHelper.ntfsMinVersion == 10)
+        #expect(PrivilegedHelper.adBlockMinVersion == 11)
+    }
+
+    @Test
+    func adBlockDomainNormalizationAndFilterParsing() {
+        #expect(AdBlockManager.normalizeDomain("https://Ads.Google.com/path?x=1") == "ads.google.com")
+        #expect(AdBlockManager.normalizeDomain("localhost") == nil)
+        #expect(AdBlockManager.normalizeDomain("bad domain!") == nil)
+
+        let raw = """
+        # Comment line
+        127.0.0.1 localhost
+        0.0.0.0 doubleclick.net # inline comment
+        0.0.0.0 sub.doubleclick.net
+        0.0.0.0 tracker.example.com
+        127.0.0.1 banner.example.org
+        """
+        let filtered = AdBlockManager.parseHostsAndFilter(
+            rawContent: raw,
+            whitelist: ["doubleclick.net"]
+        )
+        // Whitelisted domain AND its subdomain should be excluded
+        #expect(!filtered.contains("doubleclick.net"))
+        #expect(!filtered.contains("sub.doubleclick.net"))
+        #expect(filtered.contains("tracker.example.com"))
+        #expect(filtered.contains("banner.example.org"))
+        // Built-in domains are merged
+        #expect(filtered.contains("adi.admicro.vn"))
     }
 }

@@ -55,6 +55,7 @@ final class SkyMacApp: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         ColorPickerManager.shared,
         ImageToolsManager.shared,
         ScreenRecorderManager.shared,
+        AdBlockManager.shared,
         VietnameseInputManager.shared,
         MouseFixManager.shared,
         MenuBarHiderManager.shared,
