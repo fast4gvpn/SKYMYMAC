@@ -256,6 +256,23 @@ public final class DynamicIslandManager: ObservableObject, SkyModule {
         }
     }
 
+    @Published public var glassOpacity: Double {
+        didSet {
+            let clamped = max(0.10, min(0.92, glassOpacity))
+            if abs(clamped - glassOpacity) > 0.001 { glassOpacity = clamped; return }
+            UserDefaults.standard.set(clamped, forKey: "skymymac_island_glass_opacity")
+        }
+    }
+
+    @Published public var islandScale: Double {
+        didSet {
+            let clamped = max(0.80, min(1.30, islandScale))
+            if abs(clamped - islandScale) > 0.001 { islandScale = clamped; return }
+            UserDefaults.standard.set(clamped, forKey: "skymymac_island_scale")
+            updateWindowGeometry(animated: true)
+        }
+    }
+
     @Published public var isExpanded: Bool = false {
         didSet {
             updateWindowGeometry(animated: true)
@@ -313,6 +330,16 @@ public final class DynamicIslandManager: ObservableObject, SkyModule {
             self.hideInFullscreen = UserDefaults.standard.bool(forKey: "skymymac_island_hide_fs")
         } else {
             self.hideInFullscreen = true
+        }
+        if UserDefaults.standard.object(forKey: "skymymac_island_glass_opacity") != nil {
+            self.glassOpacity = max(0.10, min(0.92, UserDefaults.standard.double(forKey: "skymymac_island_glass_opacity")))
+        } else {
+            self.glassOpacity = 0.42
+        }
+        if UserDefaults.standard.object(forKey: "skymymac_island_scale") != nil {
+            self.islandScale = max(0.80, min(1.30, UserDefaults.standard.double(forKey: "skymymac_island_scale")))
+        } else {
+            self.islandScale = 1.0
         }
         currentTimeLabel = Self.timeFormatter.string(from: Date())
     }
@@ -476,34 +503,42 @@ public final class DynamicIslandManager: ObservableObject, SkyModule {
         return (true, 184, screen.frame.midX, topInset)
     }
 
+    private static let shadowPadX: CGFloat = 12
+    private static let shadowPadBottom: CGFloat = 14
+
     private func computeTargetRect() -> NSRect {
         let screen = NSScreen.screens.first(where: { $0.safeAreaInsets.top > 0 }) ?? NSScreen.main ?? NSScreen.screens.first
-        guard let screen else { return NSRect(x: 400, y: 800, width: 320, height: 38) }
+        guard let screen else { return NSRect(x: 400, y: 800, width: 320, height: 48) }
 
         let frame = screen.frame
         let geom = measureNotch(for: screen)
         let hasNotch = geom.hasNotch
-        let gapW: CGFloat = hasNotch ? (geom.notchWidth + 10) : 0
-        let topClearance: CGFloat = hasNotch ? max(28, geom.topInset - 4) : 0
+        let s = CGFloat(islandScale)
+        let gapW: CGFloat = hasNotch ? (geom.notchWidth + 8) : 0
+        // Keep expanded top bar flanking the physical notch instead of adding empty vertical space
+        let topClearance: CGFloat = hasNotch ? max(6, (geom.topInset - 22) * 0.35) : 0
 
         if hasPhysicalNotch != hasNotch { hasPhysicalNotch = hasNotch }
         if abs(notchGapWidth - gapW) > 0.5 { notchGapWidth = gapW }
         if abs(notchTopClearance - topClearance) > 0.5 { notchTopClearance = topClearance }
 
-        let leftWingW: CGFloat = 104
-        let rightWingW: CGFloat = 68
-        let collapsedW: CGFloat = hasNotch ? (leftWingW + gapW + rightWingW) : 230
-        let collapsedH: CGFloat = hasNotch ? max(30, min(38, geom.topInset - 1)) : 32
-        let expandedW: CGFloat = max(392, gapW + 210)
-        let expandedH: CGFloat = (showLyrics && currentLyricText != nil ? 214 : 184) + topClearance
+        let leftWingW: CGFloat = 96 * s
+        let rightWingW: CGFloat = 60 * s
+        let collapsedW: CGFloat = hasNotch ? (leftWingW + gapW + rightWingW) : (220 * s)
+        let collapsedH: CGFloat = hasNotch ? max(28, min(38, (geom.topInset - 2) * s)) : (30 * s)
+        let expandedW: CGFloat = max(388 * s, gapW + 210 * s)
+        let expandedH: CGFloat = ((showLyrics && currentLyricText != nil ? 190 : 158) * s) + topClearance
 
         let shouldHide = (displayMode == .mediaOrHoverOnly && !nowPlaying.hasSession && !isExpanded)
-        let w = shouldHide ? max(120, gapW) : (isExpanded ? expandedW : collapsedW)
-        let h = shouldHide ? 6 : (isExpanded ? expandedH : collapsedH)
+        let contentW = shouldHide ? max(120, gapW) : (isExpanded ? expandedW : collapsedW)
+        let contentH = shouldHide ? 6 : (isExpanded ? expandedH : collapsedH)
 
-        let x = geom.notchCenterX - w / 2.0
-        let y = frame.maxY - h - (hasNotch ? 0 : 4)
-        return NSRect(x: x, y: y, width: w, height: h)
+        let totalW = contentW + Self.shadowPadX * 2
+        let totalH = contentH + Self.shadowPadBottom
+
+        let x = geom.notchCenterX - totalW / 2.0
+        let y = frame.maxY - totalH - (hasNotch ? 0 : 4)
+        return NSRect(x: x, y: y, width: totalW, height: totalH)
     }
 
     private func updateWindowGeometry(animated: Bool) {
@@ -522,8 +557,8 @@ public final class DynamicIslandManager: ObservableObject, SkyModule {
         let rect = computeTargetRect()
         if animated {
             NSAnimationContext.runAnimationGroup { ctx in
-                ctx.duration = 0.26
-                ctx.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                ctx.duration = 0.34
+                ctx.timingFunction = CAMediaTimingFunction(controlPoints: 0.22, 1.0, 0.36, 1.0)
                 panel.animator().setFrame(rect, display: true)
             }
         } else {
@@ -870,34 +905,195 @@ public final class DynamicIslandManager: ObservableObject, SkyModule {
 
 // MARK: - SwiftUI Liquid Glass Notch View
 
+private struct VisualEffectGlassView: NSViewRepresentable {
+    let cornerRadius: CGFloat
+
+    func makeNSView(context: Context) -> NSVisualEffectView {
+        let view = NSVisualEffectView()
+        view.material = .hudWindow
+        view.blendingMode = .behindWindow
+        view.state = .active
+        view.wantsLayer = true
+        view.layer?.cornerRadius = cornerRadius
+        view.layer?.cornerCurve = .continuous
+        view.layer?.masksToBounds = true
+        return view
+    }
+
+    func updateNSView(_ nsView: NSVisualEffectView, context: Context) {
+        nsView.wantsLayer = true
+        nsView.layer?.cornerRadius = cornerRadius
+        nsView.layer?.cornerCurve = .continuous
+        nsView.layer?.masksToBounds = true
+    }
+}
+
+private struct MarqueeText: View {
+    let text: String
+    let font: Font
+    let color: Color
+    var speed: Double = 28.0
+    var gap: CGFloat = 26.0
+
+    @State private var textWidth: CGFloat = 0
+    @State private var containerWidth: CGFloat = 0
+    @State private var offset: CGFloat = 0
+
+    var body: some View {
+        GeometryReader { geo in
+            let avail = geo.size.width
+            let needsScroll = textWidth > avail + 2
+
+            ZStack(alignment: .leading) {
+                Text(text)
+                    .font(font)
+                    .foregroundColor(.clear)
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+                    .background(
+                        GeometryReader { tg in
+                            Color.clear
+                                .onAppear {
+                                    textWidth = tg.size.width
+                                    containerWidth = avail
+                                    restartScrollIfNeeded()
+                                }
+                                .onChange(of: text) { _, _ in
+                                    textWidth = tg.size.width
+                                    containerWidth = avail
+                                    offset = 0
+                                    restartScrollIfNeeded()
+                                }
+                        }
+                    )
+
+                if needsScroll {
+                    HStack(spacing: gap) {
+                        Text(text)
+                            .font(font)
+                            .foregroundColor(color)
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
+                        Text(text)
+                            .font(font)
+                            .foregroundColor(color)
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
+                    }
+                    .offset(x: offset)
+                } else {
+                    Text(text)
+                        .font(font)
+                        .foregroundColor(color)
+                        .lineLimit(1)
+                        .frame(width: avail, alignment: .leading)
+                }
+            }
+            .frame(width: avail, alignment: .leading)
+            .clipped()
+            .mask(
+                Group {
+                    if needsScroll {
+                        LinearGradient(
+                            stops: [
+                                .init(color: .clear, location: 0),
+                                .init(color: .black, location: 0.06),
+                                .init(color: .black, location: 0.92),
+                                .init(color: .clear, location: 1)
+                            ],
+                            startPoint: .leading,
+                            endPoint: .trailing
+                        )
+                    } else {
+                        Color.black
+                    }
+                }
+            )
+            .onChange(of: geo.size.width) { _, newW in
+                containerWidth = newW
+                restartScrollIfNeeded()
+            }
+        }
+        .frame(height: 16)
+    }
+
+    private func restartScrollIfNeeded() {
+        let cycle = textWidth + gap
+        guard textWidth > containerWidth + 2, cycle > 0 else {
+            offset = 0
+            return
+        }
+        offset = 0
+        let duration = Double(cycle) / speed
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+            withAnimation(.linear(duration: duration).repeatForever(autoreverses: false)) {
+                offset = -cycle
+            }
+        }
+    }
+}
+
 private struct DynamicIslandRootView: View {
     @ObservedObject var manager: DynamicIslandManager
     @ObservedObject var battery: BatteryManager = .shared
     @ObservedObject var audio: AudioDeviceManager = .shared
 
     var body: some View {
+        let radius: CGFloat = manager.isExpanded ? 26 : 18
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+
         ZStack {
-            RoundedRectangle(cornerRadius: manager.isExpanded ? 24 : 18, style: .continuous)
-                .fill(.ultraThinMaterial)
+            VisualEffectGlassView(cornerRadius: radius)
                 .overlay(
-                    RoundedRectangle(cornerRadius: manager.isExpanded ? 24 : 18, style: .continuous)
-                        .fill(Color.black.opacity(0.68))
+                    shape.fill(Color.black.opacity(manager.glassOpacity))
                 )
                 .overlay(
-                    RoundedRectangle(cornerRadius: manager.isExpanded ? 24 : 18, style: .continuous)
-                        .stroke(Color.white.opacity(manager.isExpanded ? 0.16 : 0.10), lineWidth: 1)
+                    // iOS 27 Liquid Glass top specular sheen
+                    shape.fill(
+                        LinearGradient(
+                            colors: [
+                                Color.white.opacity(0.18),
+                                Color.white.opacity(0.03),
+                                Color.clear
+                            ],
+                            startPoint: .top,
+                            endPoint: .center
+                        )
+                    )
+                )
+                .clipShape(shape)
+                .overlay(
+                    // Liquid Glass refractive rim highlight
+                    shape.strokeBorder(
+                        LinearGradient(
+                            colors: [
+                                Color.white.opacity(manager.isExpanded ? 0.44 : 0.34),
+                                Color.white.opacity(0.10),
+                                Color.cyan.opacity(manager.isExpanded ? 0.24 : 0.14)
+                            ],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        ),
+                        lineWidth: 1.0
+                    )
                 )
 
             if manager.isExpanded {
                 expandedContent
                     .padding(.horizontal, 14)
-                    .padding(.vertical, 10)
+                    .padding(.top, max(8, manager.notchTopClearance))
+                    .padding(.bottom, 10)
+                    .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .top)))
             } else {
                 collapsedContent
                     .padding(.horizontal, 12)
+                    .transition(.opacity)
             }
         }
-        .shadow(color: Color.black.opacity(0.42), radius: manager.isExpanded ? 16 : 6, y: 4)
+        .shadow(color: Color.black.opacity(manager.isExpanded ? 0.42 : 0.26), radius: manager.isExpanded ? 10 : 5, y: 3)
+        .padding(.horizontal, 12)
+        .padding(.bottom, 14)
+        .animation(.spring(response: 0.36, dampingFraction: 0.78), value: manager.isExpanded)
         .onHover { manager.setHovered($0) }
         .onTapGesture { manager.toggleExpanded() }
     }
@@ -915,7 +1111,7 @@ private struct DynamicIslandRootView: View {
             }
 
             collapsedRightWing
-                .frame(width: manager.hasPhysicalNotch ? 54 : nil, alignment: .trailing)
+                .frame(width: manager.hasPhysicalNotch ? CGFloat(54 * manager.islandScale) : nil, alignment: .trailing)
         }
     }
 
@@ -927,24 +1123,25 @@ private struct DynamicIslandRootView: View {
                     Image(nsImage: art)
                         .resizable()
                         .aspectRatio(contentMode: .fill)
-                        .frame(width: 18, height: 18)
+                        .frame(width: 17, height: 17)
                         .clipShape(RoundedRectangle(cornerRadius: 4))
                 } else {
                     Image(systemName: "music.note")
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundColor(.cyan)
                 }
-                Text(manager.nowPlaying.title)
-                    .font(.system(size: 10.5, weight: .semibold))
-                    .foregroundColor(.white)
-                    .lineLimit(1)
+                MarqueeText(
+                    text: manager.nowPlaying.title,
+                    font: .system(size: 10.5, weight: .semibold),
+                    color: .white
+                )
             } else {
                 Image(systemName: "bolt.fill")
                     .font(.system(size: 10))
                     .foregroundColor(.cyan)
                 Text("SkyMac")
                     .font(.system(size: 10.5, weight: .semibold))
-                    .foregroundColor(.white.opacity(0.9))
+                    .foregroundColor(.white.opacity(0.92))
                     .lineLimit(1)
             }
         }
@@ -964,17 +1161,14 @@ private struct DynamicIslandRootView: View {
         } else {
             Text(manager.currentTimeLabel)
                 .font(.system(size: 11, weight: .medium, design: .monospaced))
-                .foregroundColor(.white.opacity(0.85))
+                .foregroundColor(.white.opacity(0.88))
                 .lineLimit(1)
         }
     }
 
     private var expandedContent: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            if manager.hasPhysicalNotch {
-                Spacer().frame(height: max(0, manager.notchTopClearance - 8))
-            }
-            // Top bar: System pills + Time
+        VStack(alignment: .leading, spacing: 9) {
+            // Top bar: System pills + Time (flanks the physical notch cleanly)
             HStack(spacing: 8) {
                 HStack(spacing: 4) {
                     Image(systemName: "bolt.fill").font(.system(size: 9.5)).foregroundColor(.cyan)
@@ -1012,20 +1206,22 @@ private struct DynamicIslandRootView: View {
                         }
                     }
                 }
-                .frame(width: 46, height: 46)
+                .frame(width: 44, height: 44)
                 .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
 
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(manager.nowPlaying.hasSession ? manager.nowPlaying.title : tr("Chưa phát nhạc", "Nothing Playing"))
-                        .font(.system(size: 13, weight: .bold))
-                        .foregroundColor(.white)
-                        .lineLimit(1)
-                    Text(manager.nowPlaying.hasSession
-                         ? (manager.nowPlaying.artist.isEmpty ? manager.nowPlaying.appName : "\(manager.nowPlaying.artist) • \(manager.nowPlaying.appName)")
-                         : tr("Mở Spotify / Apple Music để đồng bộ lời", "Open Spotify / Apple Music for Live Lyrics"))
-                        .font(.system(size: 11))
-                        .foregroundColor(.white.opacity(0.68))
-                        .lineLimit(1)
+                    MarqueeText(
+                        text: manager.nowPlaying.hasSession ? manager.nowPlaying.title : tr("Chưa phát nhạc", "Nothing Playing"),
+                        font: .system(size: 13, weight: .bold),
+                        color: .white
+                    )
+                    MarqueeText(
+                        text: manager.nowPlaying.hasSession
+                             ? (manager.nowPlaying.artist.isEmpty ? manager.nowPlaying.appName : "\(manager.nowPlaying.artist) • \(manager.nowPlaying.appName)")
+                             : tr("Mở Spotify / YouTube / Apple Music", "Open Spotify / YouTube / Apple Music"),
+                        font: .system(size: 11),
+                        color: .white.opacity(0.70)
+                    )
                 }
 
                 Spacer()

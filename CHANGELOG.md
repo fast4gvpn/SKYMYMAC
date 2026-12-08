@@ -4,6 +4,14 @@ Tài liệu này ghi nhận toàn bộ tính năng mới, bản sửa lỗi và 
 
 ---
 
+## v1.6.4 (2026-12-08) — Liquid Glass iOS 27 mượt mà, Chỉnh độ mờ/Kích thước & Chạy chữ vô tận
+- **✨ Hiệu ứng Liquid Glass chuẩn iOS 27 (hết viền mờ chữ nhật):** Dùng `NSVisualEffectView` (`.hudWindow`, `.behindWindow`) bo góc `continuous` kết hợp viền phản quang đa sắc + ánh sáng đỉnh kính mờ (`Specular Sheen`) và chừa biên trong suốt cho bóng đổ, loại bỏ hoàn toàn lớp mờ hình chữ nhật bao quanh.
+- **🎛 Tuỳ chỉnh Độ mờ Glass & Kích thước đảo (`12%–88%` & `80%–130%`):** Thêm 2 thanh trượt trong **Tiện ích → Dynamic Island Tai Thỏ** để tự chỉnh độ trong suốt kính mờ và độ to/nhỏ phù hợp từng dòng MacBook.
+- **📐 Gọn phần đầu & mượt hơn:** Đẩy hàng tiêu đề `SkyIsland / CPU / Pin / Giờ` sang hai bên tai thỏ khi bung rộng để không thừa khoảng đen phía trên; chuyển động bung/thu dùng hiệu ứng Spring mượt mà (`response: 0.36, dampingFraction: 0.78`).
+- **📜 Chạy chữ bài hát vô tận (`MarqueeText`):** Tên bài hát & nghệ sĩ dài sẽ tự động cuộn ngang vô tận mượt mà thay vì bị cắt cụt.
+
+---
+
 ## v1.6.3 (2026-12-08) — Tự căn theo Tai Thỏ mọi dòng Mac & Đồng bộ nhạc Trình duyệt
 - **📐 Tự đo kích thước Tai Thỏ phần cứng theo từng dòng Mac:** Dùng `NSScreen.auxiliaryTopLeftArea` và `auxiliaryTopRightArea` kết hợp `safeAreaInsets.top` để đo chính xác độ rộng & tâm tai thỏ trên từng đời máy (M1/M2/M3/M4 Pro/Max 14"/16", Air 13"/15") và mọi mức Scale màn hình. Chia 2 cánh trái/phải nằm hoàn toàn ngoài vùng tai thỏ ở trạng thái thu gọn và tự đẩy nội dung xuống dưới tai thỏ khi bung rộng, không còn bị lẹm chữ/giờ.
 - **🎵 Đồng bộ nhạc cả trên Trình duyệt Web (`BrowserMediaParser`):** Hỗ trợ nhận diện **Spotify Web** (`open.spotify.com`), **YouTube**, **YouTube Music**, **SoundCloud**, **Zing MP3** trên **Microsoft Edge, Google Chrome, Arc, Brave, Safari, Cốc Cốc** (bên cạnh app Spotify / Apple Music và `media-control`), tự động tải lời bài hát `lrclib.net`.

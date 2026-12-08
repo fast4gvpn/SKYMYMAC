@@ -928,6 +928,32 @@ private struct DynamicIslandCardView: View {
                         .controlSize(.mini)
                 }
 
+                HStack(spacing: 8) {
+                    Text(tr("Độ mờ Glass:", "Glass Opacity:"))
+                        .font(.system(size: FS.caption))
+                        .foregroundColor(Tone.muted)
+                        .frame(width: 82, alignment: .leading)
+                    Slider(value: $island.glassOpacity, in: 0.12...0.88)
+                        .controlSize(.mini)
+                    Text("\(Int((island.glassOpacity * 100).rounded()))%")
+                        .font(.system(size: FS.caption, design: .monospaced))
+                        .foregroundColor(Tone.muted)
+                        .frame(width: 34, alignment: .trailing)
+                }
+
+                HStack(spacing: 8) {
+                    Text(tr("Kích thước:", "Scale:"))
+                        .font(.system(size: FS.caption))
+                        .foregroundColor(Tone.muted)
+                        .frame(width: 82, alignment: .leading)
+                    Slider(value: $island.islandScale, in: 0.80...1.30, step: 0.05)
+                        .controlSize(.mini)
+                    Text("\(Int((island.islandScale * 100).rounded()))%")
+                        .font(.system(size: FS.caption, design: .monospaced))
+                        .foregroundColor(Tone.muted)
+                        .frame(width: 34, alignment: .trailing)
+                }
+
                 HStack(spacing: 12) {
                     Toggle(tr("Tự ẩn khi Fullscreen", "Hide in Fullscreen"), isOn: $island.hideInFullscreen)
                         .font(.system(size: FS.caption))
