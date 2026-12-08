@@ -1,8 +1,13 @@
 using System.Diagnostics;
+using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using QRCoder;
 using SkyMyWin.Services;
 
 namespace SkyMyWin;
@@ -15,461 +20,753 @@ public partial class MainWindow : Window
     [DllImport("user32.dll")]
     private static extern bool UnregisterHotKey(IntPtr hWnd, int id);
 
-    private const uint MOD_CONTROL = 0x0002;
-    private const uint MOD_SHIFT = 0x0004;
-    private const int HK_CLIPBOARD = 9101; // Ctrl+Shift+V
-    private const int HK_OCR = 9102;       // Ctrl+Shift+O
-    private const int HK_COLOR = 9103;     // Ctrl+Shift+P
+    private const int HOTKEY_CLIPBOARD_ID = 9001;
+    private const int WM_HOTKEY = 0x0312;
 
-    private readonly SkyLinkService _skyLink = new();
-    private readonly ClipboardHistoryService _clipService = new();
-    private readonly WindowsAdBlockService _adBlock = new();
     private readonly SystemMonitorService _sysMon = new();
-    private readonly System.Windows.Threading.DispatcherTimer _uiTimer;
+    private readonly DisplayAndWindowService _displaySvc = new();
+    private readonly ClipboardHistoryService _clipboardSvc = new();
+    private readonly SkyLinkService _skyLinkSvc;
+    private readonly System.Windows.Threading.DispatcherTimer _tickTimer;
     private System.Windows.Forms.NotifyIcon? _trayIcon;
-    private bool _allowRealExit;
+    private HwndSource? _hwndSource;
+
+    private bool _isExpandedWindow;
+    private bool _suppressBrightnessEvent;
+    private int _batteryAlertThreshold = 80;
+    private bool _batteryAlertSentForCycle;
+    private bool _allowRealClose;
 
     public MainWindow()
     {
         InitializeComponent();
-        SetupTrayIcon();
+        _skyLinkSvc = new SkyLinkService(_clipboardSvc);
+        _skyLinkSvc.StatusChanged += msg => Dispatcher.Invoke(() => TxtSkyLinkStatus.Text = msg);
+        _skyLinkSvc.PeersChanged += () => Dispatcher.Invoke(RefreshPeersList);
 
-        TxtSkyLinkPin.Text = _skyLink.PairingPin;
-        _skyLink.StatusChanged += msg => Dispatcher.Invoke(() => TxtSkyLinkStatus.Text = msg);
-        _skyLink.PeersChanged += () => Dispatcher.Invoke(RefreshPeersUi);
-        _skyLink.NotificationRequested += (title, body) =>
-            _trayIcon?.ShowBalloonTip(2500, title, body, System.Windows.Forms.ToolTipIcon.Info);
+        _clipboardSvc.Items.CollectionChanged += (_, _) => Dispatcher.Invoke(RefreshClipboardList);
 
-        _skyLink.Start();
-        RefreshMobileQrUi();
-        RefreshClipboardUi();
-        RefreshAdBlockUi();
-        ChkStartup.IsChecked = SystemMonitorService.IsLaunchAtStartupEnabled();
-
-        _clipService.Items.CollectionChanged += (_, _) => Dispatcher.Invoke(RefreshClipboardUi);
-
-        _uiTimer = new System.Windows.Threading.DispatcherTimer
+        Loaded += MainWindow_Loaded;
+        Closing += MainWindow_Closing;
+        Deactivated += (_, _) =>
         {
-            Interval = TimeSpan.FromSeconds(2)
+            if (!_isExpandedWindow && IsVisible)
+            {
+                // Keep window usable; user can minimize to tray via close or tray click
+            }
         };
-        _uiTimer.Tick += (_, _) => RefreshSystemMetricsUi();
-        _uiTimer.Start();
-        RefreshSystemMetricsUi();
+
+        _tickTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(1.5) };
+        _tickTimer.Tick += (_, _) => SampleTelemetry();
+    }
+
+    private void MainWindow_Loaded(object sender, RoutedEventArgs e)
+    {
+        SetupTrayIcon();
+        PositionNearTray();
+        RegisterClipboardHotkey();
+
+        BtnClipHotkey.Content = $"⌨ {_clipboardSvc.HotkeyLabel}";
+        TxtSkyLinkPin.Text = _skyLinkSvc.PairingPin;
+        BtnToggleSkyLink.Content = _skyLinkSvc.IsEnabled ? "Đang Bật" : "Đang Tắt";
+
+        LoadDisplayControls();
+        RefreshClipboardList();
+        RefreshAdBlockUI(0);
+        RefreshStartupList();
+        SampleTelemetry();
+        _tickTimer.Start();
+
+        _skyLinkSvc.Start();
+        SelectMainTab(1); // Default like Mac or Displays/System
+        SelectMainTab(0);
     }
 
     protected override void OnSourceInitialized(EventArgs e)
     {
         base.OnSourceInitialized(e);
-        var handle = new WindowInteropHelper(this).Handle;
-        var source = HwndSource.FromHwnd(handle);
-        source?.AddHook(WndProc);
-
-        RegisterHotKey(handle, HK_CLIPBOARD, MOD_CONTROL | MOD_SHIFT, 0x56); // V
-        RegisterHotKey(handle, HK_OCR, MOD_CONTROL | MOD_SHIFT, 0x4F);       // O
-        RegisterHotKey(handle, HK_COLOR, MOD_CONTROL | MOD_SHIFT, 0x50);     // P
+        var helper = new WindowInteropHelper(this);
+        _hwndSource = HwndSource.FromHwnd(helper.Handle);
+        _hwndSource?.AddHook(WndProc);
     }
 
     private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
-        const int WM_HOTKEY = 0x0312;
-        if (msg == WM_HOTKEY)
+        if (msg == WM_HOTKEY && wParam.ToInt32() == HOTKEY_CLIPBOARD_ID)
         {
-            int id = wParam.ToInt32();
-            if (id == HK_CLIPBOARD)
-            {
-                ShowFromTray();
-                SwitchTab(1);
-                TxtClipSearch.Focus();
-                handled = true;
-            }
-            else if (id == HK_OCR)
-            {
-                BtnOcr_Click(this, new RoutedEventArgs());
-                handled = true;
-            }
-            else if (id == HK_COLOR)
-            {
-                BtnColorPick_Click(this, new RoutedEventArgs());
-                handled = true;
-            }
+            ShowWindowAndOpenClipboard();
+            handled = true;
         }
         return IntPtr.Zero;
     }
 
-    protected override void OnClosing(System.ComponentModel.CancelEventArgs e)
+    private void RegisterClipboardHotkey()
     {
-        if (!_allowRealExit)
+        try
+        {
+            var hwnd = new WindowInteropHelper(this).Handle;
+            if (hwnd == IntPtr.Zero) return;
+            UnregisterHotKey(hwnd, HOTKEY_CLIPBOARD_ID);
+            RegisterHotKey(hwnd, HOTKEY_CLIPBOARD_ID, _clipboardSvc.HotkeyModifiers, _clipboardSvc.HotkeyVk);
+        }
+        catch { }
+    }
+
+    private void PositionNearTray()
+    {
+        var work = System.Windows.Forms.Screen.PrimaryScreen?.WorkingArea
+            ?? new System.Drawing.Rectangle(0, 0, 1920, 1040);
+        Left = Math.Max(12, work.Right - Width - 14);
+        Top = Math.Max(12, work.Bottom - Height - 14);
+    }
+
+    private void SetupTrayIcon()
+    {
+        if (_trayIcon != null) return;
+        System.Drawing.Icon? icon = null;
+        try
+        {
+            var uri = new Uri("pack://application:,,,/Assets/app.ico");
+            var streamInfo = System.Windows.Application.GetResourceStream(uri);
+            if (streamInfo != null)
+                icon = new System.Drawing.Icon(streamInfo.Stream);
+        }
+        catch { }
+
+        _trayIcon = new System.Windows.Forms.NotifyIcon
+        {
+            Icon = icon ?? System.Drawing.SystemIcons.Application,
+            Text = "SkyMyMac for Windows v1.6.5",
+            Visible = true
+        };
+
+        var menu = new System.Windows.Forms.ContextMenuStrip();
+        menu.Items.Add("Mở SkyMyMac", null, (_, _) => Dispatcher.Invoke(ToggleWindowFromTray));
+        menu.Items.Add("Lịch sử Copy", null, (_, _) => Dispatcher.Invoke(ShowWindowAndOpenClipboard));
+        menu.Items.Add(new System.Windows.Forms.ToolStripSeparator());
+        menu.Items.Add("Thoát hoàn toàn", null, (_, _) => Dispatcher.Invoke(QuitCompletely));
+        _trayIcon.ContextMenuStrip = menu;
+        _trayIcon.MouseClick += (_, args) =>
+        {
+            if (args.Button == System.Windows.Forms.MouseButtons.Left)
+                Dispatcher.Invoke(ToggleWindowFromTray);
+        };
+    }
+
+    private void ToggleWindowFromTray()
+    {
+        if (IsVisible && WindowState != WindowState.Minimized)
+        {
+            Hide();
+        }
+        else
+        {
+            Show();
+            WindowState = WindowState.Normal;
+            if (!_isExpandedWindow) PositionNearTray();
+            Activate();
+        }
+    }
+
+    private void ShowWindowAndOpenClipboard()
+    {
+        Show();
+        WindowState = WindowState.Normal;
+        if (!_isExpandedWindow) PositionNearTray();
+        Activate();
+        SelectMainTab(2);
+        TxtClipSearch.Focus();
+    }
+
+    private void MainWindow_Closing(object? sender, System.ComponentModel.CancelEventArgs e)
+    {
+        if (!_allowRealClose)
         {
             e.Cancel = true;
             Hide();
-            _trayIcon?.ShowBalloonTip(1800, "SkyMyMac vẫn đang chạy nền",
-                "Đồng bộ Clipboard SkyLink & phím tắt vẫn hoạt động dưới khay hệ thống.",
-                System.Windows.Forms.ToolTipIcon.Info);
             return;
         }
-
-        var handle = new WindowInteropHelper(this).Handle;
-        UnregisterHotKey(handle, HK_CLIPBOARD);
-        UnregisterHotKey(handle, HK_OCR);
-        UnregisterHotKey(handle, HK_COLOR);
-        _uiTimer.Stop();
-        _sysMon.SetCaffeinate(false);
-        _skyLink.Dispose();
+        _tickTimer.Stop();
+        _displaySvc.SetNightLight(false);
+        _skyLinkSvc.Stop();
+        var hwnd = new WindowInteropHelper(this).Handle;
+        if (hwnd != IntPtr.Zero) UnregisterHotKey(hwnd, HOTKEY_CLIPBOARD_ID);
         if (_trayIcon != null)
         {
             _trayIcon.Visible = false;
             _trayIcon.Dispose();
         }
-        base.OnClosing(e);
     }
 
-    private void SetupTrayIcon()
+    private void QuitCompletely()
     {
-        var menu = new System.Windows.Forms.ContextMenuStrip();
-        menu.Items.Add("⚡ Mở SkyMyMac", null, (_, _) => Dispatcher.Invoke(ShowFromTray));
-        menu.Items.Add("📋 Lịch sử Clipboard (Ctrl+Shift+V)", null, (_, _) => Dispatcher.Invoke(() => { ShowFromTray(); SwitchTab(1); }));
-        menu.Items.Add("🔍 Bóc chữ OCR (Ctrl+Shift+O)", null, (_, _) => Dispatcher.Invoke(() => BtnOcr_Click(this, new RoutedEventArgs())));
-        menu.Items.Add("🎨 Chấm màu #HEX (Ctrl+Shift+P)", null, (_, _) => Dispatcher.Invoke(() => BtnColorPick_Click(this, new RoutedEventArgs())));
-        menu.Items.Add(new System.Windows.Forms.ToolStripSeparator());
-        menu.Items.Add("⏻ Thoát hẳn SkyMyMac", null, (_, _) => Dispatcher.Invoke(ExitApplication));
-
-        _trayIcon = new System.Windows.Forms.NotifyIcon
-        {
-            Icon = System.Drawing.SystemIcons.Shield,
-            Visible = true,
-            Text = "SkyMyMac for Windows v1.6.0",
-            ContextMenuStrip = menu
-        };
-        _trayIcon.DoubleClick += (_, _) => Dispatcher.Invoke(ShowFromTray);
-    }
-
-    private void ShowFromTray()
-    {
-        Show();
-        if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
-        Activate();
-    }
-
-    private void ExitApplication()
-    {
-        _allowRealExit = true;
+        _allowRealClose = true;
         Close();
         System.Windows.Application.Current.Shutdown();
     }
 
+    // MARK: - Navigation
+
     private void TabBtn_Click(object sender, RoutedEventArgs e)
     {
         if (sender is System.Windows.Controls.Button btn && int.TryParse(btn.Tag?.ToString(), out int idx))
-            SwitchTab(idx);
+            SelectMainTab(idx);
     }
 
-    private void SwitchTab(int index)
+    private void SelectMainTab(int idx)
     {
-        PanelSkyLink.Visibility = index == 0 ? Visibility.Visible : Visibility.Collapsed;
-        PanelClip.Visibility = index == 1 ? Visibility.Visible : Visibility.Collapsed;
-        PanelAdBlock.Visibility = index == 2 ? Visibility.Visible : Visibility.Collapsed;
-        PanelStudio.Visibility = index == 3 ? Visibility.Visible : Visibility.Collapsed;
-        PanelSystem.Visibility = index == 4 ? Visibility.Visible : Visibility.Collapsed;
+        PanelDisplays.Visibility = idx == 0 ? Visibility.Visible : Visibility.Collapsed;
+        PanelSystem.Visibility = idx == 1 ? Visibility.Visible : Visibility.Collapsed;
+        PanelProductivity.Visibility = idx == 2 ? Visibility.Visible : Visibility.Collapsed;
+        PanelStartup.Visibility = idx == 3 ? Visibility.Visible : Visibility.Collapsed;
+        PanelCleaner.Visibility = idx == 4 ? Visibility.Visible : Visibility.Collapsed;
 
-        var primary = (Style)FindResource("PrimaryBtn");
-        var secondary = (Style)FindResource("SecondaryBtn");
-        TabBtnSkyLink.Style = index == 0 ? primary : secondary;
-        TabBtnClip.Style = index == 1 ? primary : secondary;
-        TabBtnAdBlock.Style = index == 2 ? primary : secondary;
-        TabBtnStudio.Style = index == 3 ? primary : secondary;
-        TabBtnSystem.Style = index == 4 ? primary : secondary;
-    }
+        var activeBg = new SolidColorBrush(System.Windows.Media.Color.FromArgb(40, 10, 132, 255));
+        var activeFg = new SolidColorBrush(System.Windows.Media.Color.FromRgb(10, 132, 255));
+        var mutedFg = new SolidColorBrush(System.Windows.Media.Color.FromRgb(152, 162, 179));
 
-    // MARK: - SkyLink Handlers
-
-    private void RefreshPeersUi()
-    {
-        ListPeers.Items.Clear();
-        var peers = _skyLink.GetPeers();
-        if (peers.Count == 0)
+        System.Windows.Controls.Button[] tabs = { TabBtnDisplays, TabBtnSystem, TabBtnProductivity, TabBtnStartup, TabBtnCleaner };
+        for (int i = 0; i < tabs.Length; i++)
         {
-            ListPeers.Items.Add("Đang dò máy Mac cùng mạng Wi-Fi (hãy bật SkyLink trên máy Mac)...");
+            tabs[i].Background = i == idx ? activeBg : System.Windows.Media.Brushes.Transparent;
+            tabs[i].Foreground = i == idx ? activeFg : mutedFg;
         }
-        else
-        {
-            foreach (var p in peers)
-                ListPeers.Items.Add($"💻 {p.Name} — {p.Host}:{p.Port}");
-        }
+
+        if (idx == 1) RefreshTasksList();
+        if (idx == 3) RefreshStartupList();
     }
 
-    private void RefreshMobileQrUi()
+    private void SysSubTab_Click(object sender, RoutedEventArgs e)
     {
-        TxtMobileUrl.Text = _skyLink.GetMobilePortalUrl();
-        try { ImgMobileQr.Source = _skyLink.GenerateMobilePortalQrImage(); } catch { }
-        RefreshPeersUi();
-    }
+        if (sender is System.Windows.Controls.Button btn && int.TryParse(btn.Tag?.ToString(), out int sub))
+        {
+            SysSubPerf.Visibility = sub == 0 ? Visibility.Visible : Visibility.Collapsed;
+            SysSubPower.Visibility = sub == 1 ? Visibility.Visible : Visibility.Collapsed;
+            SysSubTasks.Visibility = sub == 2 ? Visibility.Visible : Visibility.Collapsed;
 
-    private void BtnToggleSkyLink_Click(object sender, RoutedEventArgs e)
-    {
-        if (_skyLink.IsRunning)
-        {
-            _skyLink.Stop();
-            BtnToggleSkyLink.Content = "Đang Tắt";
-            BtnToggleSkyLink.Style = (Style)FindResource("SecondaryBtn");
-        }
-        else
-        {
-            _skyLink.Start();
-            BtnToggleSkyLink.Content = "Đang Bật ✓";
-            BtnToggleSkyLink.Style = (Style)FindResource("PrimaryBtn");
-            RefreshMobileQrUi();
+            SysSubBtnPerf.Style = (Style)FindResource(sub == 0 ? "PrimaryBtn" : "SecondaryBtn");
+            SysSubBtnPower.Style = (Style)FindResource(sub == 1 ? "PrimaryBtn" : "SecondaryBtn");
+            SysSubBtnTasks.Style = (Style)FindResource(sub == 2 ? "PrimaryBtn" : "SecondaryBtn");
+            if (sub == 2) RefreshTasksList();
         }
     }
 
-    private void BtnSavePin_Click(object sender, RoutedEventArgs e)
-    {
-        _skyLink.SetPin(TxtSkyLinkPin.Text);
-        TxtSkyLinkPin.Text = _skyLink.PairingPin;
-        RefreshMobileQrUi();
-    }
+    // MARK: - Header Actions
 
-    private void BtnNewPin_Click(object sender, RoutedEventArgs e)
-    {
-        TxtSkyLinkPin.Text = _skyLink.RegeneratePin();
-        RefreshMobileQrUi();
-    }
+    private void BtnHeaderClipboard_Click(object sender, RoutedEventArgs e) => SelectMainTab(2);
 
-    private void BtnConnectManualIp_Click(object sender, RoutedEventArgs e)
-    {
-        _skyLink.AddManualPeer(TxtManualMacIp.Text);
-        TxtManualMacIp.Clear();
-    }
-
-    private async void BtnSendHandoff_Click(object sender, RoutedEventArgs e)
-    {
-        await _skyLink.SendHandoffUrlAsync(TxtHandoffUrl.Text);
-        TxtHandoffUrl.Clear();
-    }
-
-    private async void BtnSendFileToMac_Click(object sender, RoutedEventArgs e)
-    {
-        var dlg = new Microsoft.Win32.OpenFileDialog { Title = "Chọn tệp gửi sang máy Mac (tối đa 15 MB)" };
-        if (dlg.ShowDialog() == true)
-            await _skyLink.SendFileAsync(dlg.FileName);
-    }
-
-    // MARK: - Clipboard Handlers
-
-    private void RefreshClipboardUi()
-    {
-        ListClipboard.ItemsSource = _clipService.Filter(TxtClipSearch.Text).ToList();
-    }
-
-    private void TxtClipSearch_TextChanged(object sender, TextChangedEventArgs e) => RefreshClipboardUi();
-
-    private void ListClipboard_MouseDoubleClick(object sender, System.Windows.Input.MouseButtonEventArgs e)
-    {
-        if (ListClipboard.SelectedItem is ClipboardItemModel item)
-        {
-            _clipService.CopyToSystemClipboard(item);
-            RefreshClipboardUi();
-        }
-    }
-
-    private void BtnCopyClipItem_Click(object sender, RoutedEventArgs e)
-    {
-        if (sender is FrameworkElement fe && fe.Tag is ClipboardItemModel item)
-        {
-            _clipService.CopyToSystemClipboard(item);
-            RefreshClipboardUi();
-        }
-    }
-
-    private void BtnPinClipItem_Click(object sender, RoutedEventArgs e)
-    {
-        if (sender is FrameworkElement fe && fe.Tag is ClipboardItemModel item)
-        {
-            _clipService.TogglePin(item);
-            RefreshClipboardUi();
-        }
-    }
-
-    private void BtnDeleteClipItem_Click(object sender, RoutedEventArgs e)
-    {
-        if (sender is FrameworkElement fe && fe.Tag is ClipboardItemModel item)
-        {
-            _clipService.Remove(item);
-            RefreshClipboardUi();
-        }
-    }
-
-    private void BtnClearClip_Click(object sender, RoutedEventArgs e)
-    {
-        _clipService.ClearUnpinned();
-        RefreshClipboardUi();
-    }
-
-    // MARK: - AdBlock & DNS Handlers
-
-    private void RefreshAdBlockUi()
-    {
-        var (enabled, count) = _adBlock.ReadActiveState();
-        BtnToggleAdBlock.Content = enabled ? "Đang Bật ✓ (Tắt)" : "Bật Chặn QC";
-        BtnToggleAdBlock.Style = (Style)FindResource(enabled ? "PrimaryBtn" : "SecondaryBtn");
-        TxtAdBlockCount.Text = enabled
-            ? $"Đang chặn {count:N0} tên miền quảng cáo trên toàn hệ thống Windows"
-            : "Hiện đang tắt • Bấm 'Bật Chặn QC' để chặn quảng cáo mọi trình duyệt";
-        ListWhitelist.ItemsSource = null;
-        ListWhitelist.ItemsSource = _adBlock.Whitelist;
-    }
-
-    private async void BtnToggleAdBlock_Click(object sender, RoutedEventArgs e)
-    {
-        BtnToggleAdBlock.IsEnabled = false;
-        var (enabled, _) = _adBlock.ReadActiveState();
-        if (enabled)
-        {
-            TxtAdBlockStatus.Text = "Đang gỡ bộ lọc khỏi tệp hosts...";
-            var res = await _adBlock.ClearAsync();
-            TxtAdBlockStatus.Text = res.Message;
-        }
-        else
-        {
-            var lvl = (WinAdBlockLevel)Math.Clamp(CmbAdBlockLevel.SelectedIndex, 0, 2);
-            TxtAdBlockStatus.Text = "Đang tải & áp dụng bộ lọc quảng cáo (xác nhận UAC nếu được hỏi)...";
-            var res = await _adBlock.ApplyAsync(lvl, forceDownload: false);
-            TxtAdBlockStatus.Text = res.Message;
-        }
-        BtnToggleAdBlock.IsEnabled = true;
-        RefreshAdBlockUi();
-    }
-
-    private async void BtnUpdateAdBlock_Click(object sender, RoutedEventArgs e)
-    {
-        var lvl = (WinAdBlockLevel)Math.Clamp(CmbAdBlockLevel.SelectedIndex, 0, 2);
-        TxtAdBlockStatus.Text = "Đang tải danh sách bộ lọc mới nhất từ máy chủ...";
-        var res = await _adBlock.ApplyAsync(lvl, forceDownload: true);
-        TxtAdBlockStatus.Text = res.Message;
-        RefreshAdBlockUi();
-    }
-
-    private void BtnFlushDns_Click(object sender, RoutedEventArgs e)
-    {
-        WindowsAdBlockService.FlushDns();
-        TxtAdBlockStatus.Text = "Đã xả sạch bộ nhớ đệm DNS Windows (ipconfig /flushdns)!";
-    }
-
-    private async void BtnSetDns_Click(object sender, RoutedEventArgs e)
-    {
-        if (sender is System.Windows.Controls.Button btn && int.TryParse(btn.Tag?.ToString(), out int m))
-        {
-            var res = await _adBlock.ApplyDnsAsync((WinDnsMode)m);
-            TxtAdBlockStatus.Text = res.Message;
-        }
-    }
-
-    private async void BtnAddWhitelist_Click(object sender, RoutedEventArgs e)
-    {
-        _adBlock.AddWhitelist(TxtWhitelistDomain.Text);
-        TxtWhitelistDomain.Clear();
-        RefreshAdBlockUi();
-        if (_adBlock.ReadActiveState().Enabled)
-        {
-            var lvl = (WinAdBlockLevel)Math.Clamp(CmbAdBlockLevel.SelectedIndex, 0, 2);
-            var res = await _adBlock.ApplyAsync(lvl);
-            TxtAdBlockStatus.Text = res.Message;
-        }
-    }
-
-    private async void BtnRemoveWhitelist_Click(object sender, RoutedEventArgs e)
-    {
-        if (ListWhitelist.SelectedItem is string domain)
-        {
-            _adBlock.RemoveWhitelist(domain);
-            RefreshAdBlockUi();
-            if (_adBlock.ReadActiveState().Enabled)
-            {
-                var lvl = (WinAdBlockLevel)Math.Clamp(CmbAdBlockLevel.SelectedIndex, 0, 2);
-                var res = await _adBlock.ApplyAsync(lvl);
-                TxtAdBlockStatus.Text = res.Message;
-            }
-        }
-    }
-
-    // MARK: - Studio Handlers
-
-    private async void BtnOcr_Click(object sender, RoutedEventArgs e)
-    {
-        bool wasVisible = IsVisible;
-        if (wasVisible) Hide();
-        await Task.Delay(180);
-        string text = await StudioToolsService.CaptureAndOcrScreenRegionAsync();
-        ShowFromTray();
-        SwitchTab(3);
-        TxtStudioOutput.Text = string.IsNullOrEmpty(text)
-            ? "Không nhận diện được chữ hoặc đã huỷ chọn vùng."
-            : $"[Đã tự động Copy vào Clipboard]\n\n{text}";
-    }
-
-    private async void BtnColorPick_Click(object sender, RoutedEventArgs e)
-    {
-        bool wasVisible = IsVisible;
-        if (wasVisible) Hide();
-        await Task.Delay(180);
-        string? hex = StudioToolsService.PickScreenHexColor();
-        ShowFromTray();
-        SwitchTab(3);
-        if (!string.IsNullOrEmpty(hex))
-            TxtStudioOutput.Text = $"🎨 Đã chấm mã màu: {hex} (Đã tự động Copy vào Clipboard!)";
-    }
-
-    private void BtnCompressImg_Click(object sender, RoutedEventArgs e)
-    {
-        string msg = StudioToolsService.CompressOrConvertImages(convertOnlyToJpg: false);
-        if (!string.IsNullOrEmpty(msg)) TxtStudioOutput.Text = msg;
-    }
-
-    private void BtnConvertJpg_Click(object sender, RoutedEventArgs e)
-    {
-        string msg = StudioToolsService.CompressOrConvertImages(convertOnlyToJpg: true);
-        if (!string.IsNullOrEmpty(msg)) TxtStudioOutput.Text = msg;
-    }
-
-    private void BtnCleanTemp_Click(object sender, RoutedEventArgs e)
-    {
-        TxtStudioOutput.Text = StudioToolsService.CleanWindowsTempJunk();
-    }
-
-    // MARK: - System & Header Handlers
-
-    private void RefreshSystemMetricsUi()
-    {
-        if (!IsVisible) return;
-        var s = _sysMon.Sample();
-        TxtCpuVal.Text = $"{s.CpuPercent:F0}%";
-        TxtRamVal.Text = $"{s.RamUsedGb:F1} / {s.RamTotalGb:F0} GB ({s.RamPercent:F0}%)";
-        TxtNetVal.Text = $"↓ {s.NetDownFormatted} • ↑ {s.NetUpFormatted}";
-        TxtBatVal.Text = s.BatterySummary;
-        ListDrives.ItemsSource = s.Drives;
-    }
-
-    private void ListDrives_MouseDoubleClick(object sender, System.Windows.Input.MouseButtonEventArgs e)
-    {
-        if (ListDrives.SelectedItem is DiskVolumeStatus d)
-        {
-            try { Process.Start(new ProcessStartInfo(d.RootPath) { UseShellExecute = true }); } catch { }
-        }
-    }
-
-    private void ChkStartup_Changed(object sender, RoutedEventArgs e)
-    {
-        SystemMonitorService.SetLaunchAtStartup(ChkStartup.IsChecked == true);
-    }
+    private void BtnHeaderMic_Click(object sender, RoutedEventArgs e) => StartupAndCleanerService.ToggleMicMuteKey();
 
     private void BtnCaffeinate_Click(object sender, RoutedEventArgs e)
     {
         bool next = !_sysMon.IsCaffeinateActive;
         _sysMon.SetCaffeinate(next);
-        BtnCaffeinate.Content = next ? "☕ Giữ sáng: Bật ✓" : "☕ Giữ sáng: Tắt";
+        BtnCaffeinate.Content = next ? "☕ Giữ sáng: Bật" : "☕ Giữ sáng";
         BtnCaffeinate.Style = (Style)FindResource(next ? "PrimaryBtn" : "SecondaryBtn");
     }
 
-    private void BtnMinimizeTray_Click(object sender, RoutedEventArgs e) => Hide();
+    // MARK: - Tab 0: Displays
 
-    private void BtnQuitApp_Click(object sender, RoutedEventArgs e) => ExitApplication();
+    private void LoadDisplayControls()
+    {
+        int? bright = _displaySvc.GetBrightnessPercent();
+        if (bright.HasValue)
+        {
+            _suppressBrightnessEvent = true;
+            SliderBrightness.Value = bright.Value;
+            TxtBrightnessVal.Text = $"{bright.Value}%";
+            _suppressBrightnessEvent = false;
+        }
+        else
+        {
+            TxtBrightnessVal.Text = "Màn rời";
+            SliderBrightness.IsEnabled = false;
+        }
+
+        var modes = _displaySvc.GetCommonDisplayModes();
+        ComboDisplayModes.ItemsSource = modes;
+        var current = _displaySvc.GetCurrentDisplayMode();
+        if (current != null)
+        {
+            ComboDisplayModes.SelectedItem = modes.FirstOrDefault(m => m.Label == current.Label) ?? modes.FirstOrDefault();
+        }
+    }
+
+    private void SliderBrightness_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (_suppressBrightnessEvent || !IsLoaded) return;
+        int val = (int)Math.Round(e.NewValue);
+        TxtBrightnessVal.Text = $"{val}%";
+        _displaySvc.SetBrightnessPercent(val);
+    }
+
+    private void BtnNightLight_Click(object sender, RoutedEventArgs e)
+    {
+        bool next = !_displaySvc.IsNightLightEnabled;
+        _displaySvc.SetNightLight(next, (int)Math.Round(SliderWarmth.Value));
+        BtnNightLight.Content = next ? "Đang Bật" : "Đang Tắt";
+        BtnNightLight.Style = (Style)FindResource(next ? "PrimaryBtn" : "SecondaryBtn");
+    }
+
+    private void SliderWarmth_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (!IsLoaded) return;
+        int val = (int)Math.Round(e.NewValue);
+        TxtWarmthVal.Text = $"{val}%";
+        if (_displaySvc.IsNightLightEnabled)
+            _displaySvc.SetNightLight(true, val);
+    }
+
+    private void BtnApplyDisplayMode_Click(object sender, RoutedEventArgs e)
+    {
+        if (ComboDisplayModes.SelectedItem is DisplayModeOption opt)
+        {
+            bool ok = _displaySvc.ApplyDisplayMode(opt);
+            if (!ok)
+                System.Windows.MessageBox.Show("Không thể đổi sang chế độ màn hình này.", "SkyMyMac", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
+    private void BtnSnapWindow_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is System.Windows.Controls.Button btn && btn.Tag is string layout)
+            _displaySvc.SnapLastWindow(layout);
+    }
+
+    // MARK: - Tab 1: System (Telemetry + Desktop/Laptop Power + Tasks)
+
+    private void SampleTelemetry()
+    {
+        var ownHwnd = new WindowInteropHelper(this).Handle;
+        _displaySvc.TrackForegroundWindow(ownHwnd);
+
+        var snap = _sysMon.Sample();
+        TxtCpuStat.Text = $"{snap.CpuPercent:F0}%";
+        TxtRamStat.Text = $"{snap.RamPercent:F0}%";
+        TxtRamSub.Text = $"{snap.RamUsedGb:F1} / {snap.RamTotalGb:F0} GB";
+        TxtCpuTemp.Text = snap.CpuTempCelsius.HasValue ? $"{snap.CpuTempCelsius.Value:F0}°C" : "";
+        TxtPowerWatts.Text = snap.PowerWatts.HasValue ? $"{snap.PowerWatts.Value:F1} W" : "—";
+        TxtNetStat.Text = $"↓ {snap.NetDownFormatted}   ↑ {snap.NetUpFormatted}";
+        TxtLocalIp.Text = snap.LocalLanIp;
+
+        TxtBatteryStatus.Text = snap.BatterySummary;
+        if (snap.HasBattery)
+        {
+            TxtPowerDeviceType.Text = "🔋 Pin & Sạc (Laptop)";
+            PanelLaptopBattery.Visibility = Visibility.Visible;
+            PanelDesktopPower.Visibility = Visibility.Collapsed;
+
+            if (snap.IsCharging && snap.BatteryPercent >= _batteryAlertThreshold && !_batteryAlertSentForCycle)
+            {
+                _batteryAlertSentForCycle = true;
+                _trayIcon?.ShowBalloonTip(3500, "SkyMyMac Pin", $"Pin đã đạt ngưỡng tối ưu {snap.BatteryPercent}% (mục tiêu {_batteryAlertThreshold}%).", System.Windows.Forms.ToolTipIcon.Info);
+            }
+            else if (snap.BatteryPercent < _batteryAlertThreshold - 3)
+            {
+                _batteryAlertSentForCycle = false;
+            }
+        }
+        else
+        {
+            TxtPowerDeviceType.Text = "🖥 Nguồn máy tính bàn (Desktop PC)";
+            PanelLaptopBattery.Visibility = Visibility.Collapsed;
+            PanelDesktopPower.Visibility = Visibility.Visible;
+            TxtDesktopWattsDetail.Text = snap.PowerWatts.HasValue
+                ? $"Máy tính bàn dùng nguồn trực tiếp (không có pin). Công suất cảm biến hiện tại: {snap.PowerWatts.Value:F1} W."
+                : "Máy tính bàn dùng nguồn trực tiếp (không có pin). Mainboard không xuất cảm biến Watt qua WMI.";
+        }
+    }
+
+    private void BtnBatteryAlertThreshold_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is System.Windows.Controls.Button btn && int.TryParse(btn.Tag?.ToString(), out int pct))
+        {
+            _batteryAlertThreshold = pct;
+            _batteryAlertSentForCycle = false;
+            TxtBatteryThresholdNote.Text = $"Đang đặt nhắc sạc tối ưu ở {pct}% (Windows không cho phép app thứ 3 ngắt mạch sạc cứng nếu không có driver OEM).";
+        }
+    }
+
+    private void BtnPowerPlan_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is System.Windows.Controls.Button btn && btn.Tag is string mode)
+            SystemMonitorService.SetPowerPlan(mode);
+    }
+
+    private void RefreshTasksList() => ListProcesses.ItemsSource = SystemMonitorService.GetTopProcesses(30);
+    private void BtnRefreshTasks_Click(object sender, RoutedEventArgs e) => RefreshTasksList();
+    private void BtnKillProcess_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is System.Windows.Controls.Button btn && btn.Tag is int pid)
+        {
+            SystemMonitorService.KillProcess(pid);
+            RefreshTasksList();
+        }
+    }
+
+    // MARK: - Tab 2: Productivity (Clipboard + Hotkey + Studio + AdBlock + Quick Actions + SkyLink)
+
+    private void RefreshClipboardList()
+    {
+        ListClipHistory.ItemsSource = _clipboardSvc.Filter(TxtClipSearch?.Text ?? "").ToList();
+    }
+
+    private void TxtClipSearch_TextChanged(object sender, TextChangedEventArgs e) => RefreshClipboardList();
+
+    private void BtnToggleClipMonitor_Click(object sender, RoutedEventArgs e)
+    {
+        _clipboardSvc.IsMonitoringEnabled = !_clipboardSvc.IsMonitoringEnabled;
+        BtnToggleClipMonitor.Content = _clipboardSvc.IsMonitoringEnabled ? "Bật" : "Tắt";
+        BtnToggleClipMonitor.Style = (Style)FindResource(_clipboardSvc.IsMonitoringEnabled ? "PrimaryBtn" : "SecondaryBtn");
+    }
+
+    private void BtnClipHotkey_Click(object sender, RoutedEventArgs e)
+    {
+        var dlg = new Window
+        {
+            Title = "Đổi phím tắt Clipboard",
+            Width = 320,
+            Height = 140,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Owner = this,
+            Background = new SolidColorBrush(System.Windows.Media.Color.FromRgb(20, 22, 26)),
+            Foreground = System.Windows.Media.Brushes.White,
+            ResizeMode = ResizeMode.NoResize
+        };
+        var txt = new TextBlock
+        {
+            Text = $"Phím hiện tại: {_clipboardSvc.HotkeyLabel}\n\nHãy nhấn tổ hợp phím mới (vd: Ctrl+Shift+C)...",
+            HorizontalAlignment = System.Windows.HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+            TextAlignment = TextAlignment.Center,
+            FontSize = 12.5
+        };
+        dlg.Content = txt;
+        dlg.PreviewKeyDown += (_, ke) =>
+        {
+            var key = ke.Key == Key.System ? ke.SystemKey : ke.Key;
+            if (key is Key.LeftCtrl or Key.RightCtrl or Key.LeftShift or Key.RightShift or Key.LeftAlt or Key.RightAlt or Key.LWin or Key.RWin)
+                return;
+
+            uint mods = 0;
+            if ((Keyboard.Modifiers & ModifierKeys.Control) != 0) mods |= 0x0002;
+            if ((Keyboard.Modifiers & ModifierKeys.Alt) != 0) mods |= 0x0001;
+            if ((Keyboard.Modifiers & ModifierKeys.Shift) != 0) mods |= 0x0004;
+            if (mods == 0) return;
+
+            uint vk = (uint)KeyInterop.VirtualKeyFromKey(key);
+            _clipboardSvc.UpdateHotkey(mods, vk);
+            RegisterClipboardHotkey();
+            BtnClipHotkey.Content = $"⌨ {_clipboardSvc.HotkeyLabel}";
+            ke.Handled = true;
+            dlg.Close();
+        };
+        dlg.ShowDialog();
+    }
+
+    private void BtnCopyClipItem_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is System.Windows.Controls.Button btn && btn.Tag is ClipboardItemModel item)
+            _clipboardSvc.CopyToSystemClipboard(item);
+    }
+
+    private void BtnPinClipItem_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is System.Windows.Controls.Button btn && btn.Tag is ClipboardItemModel item)
+        {
+            _clipboardSvc.TogglePin(item);
+            RefreshClipboardList();
+        }
+    }
+
+    private void ListClipHistory_MouseDoubleClick(object sender, MouseButtonEventArgs e)
+    {
+        if (ListClipHistory.SelectedItem is ClipboardItemModel item)
+            _clipboardSvc.CopyToSystemClipboard(item);
+    }
+
+    private void BtnClearClip_Click(object sender, RoutedEventArgs e)
+    {
+        _clipboardSvc.ClearUnpinned();
+        RefreshClipboardList();
+    }
+
+    // Studio Nhanh
+    private async void BtnOcr_Click(object sender, RoutedEventArgs e)
+    {
+        Hide();
+        await Task.Delay(180);
+        string text = await StudioToolsService.CaptureAndOcrScreenRegionAsync();
+        Show();
+        Activate();
+        TxtStudioStatus.Text = string.IsNullOrWhiteSpace(text) ? "Đã huỷ hoặc không có chữ." : $"Đã bóc & chép OCR ({text.Length} ký tự).";
+    }
+
+    private async void BtnColorPicker_Click(object sender, RoutedEventArgs e)
+    {
+        Hide();
+        await Task.Delay(180);
+        string? hex = StudioToolsService.PickScreenHexColor();
+        Show();
+        Activate();
+        TxtStudioStatus.Text = hex != null ? $"Đã chép mã màu {hex}" : "Đã huỷ chấm màu.";
+    }
+
+    private void BtnCompressImg_Click(object sender, RoutedEventArgs e) => TxtStudioStatus.Text = StudioToolsService.CompressOrConvertImages(false);
+    private void BtnConvertJpg_Click(object sender, RoutedEventArgs e) => TxtStudioStatus.Text = StudioToolsService.CompressOrConvertImages(true);
+
+    // AdBlock
+    private void RefreshAdBlockUI(int level)
+    {
+        bool active = WindowsAdBlockService.IsEnabledInHosts();
+        BtnToggleAdBlock.Content = active ? "Đang Bật" : "Đang Tắt";
+        BtnToggleAdBlock.Style = (Style)FindResource(active ? "PrimaryBtn" : "SecondaryBtn");
+        BtnAdLevelBasic.Style = (Style)FindResource(level == 0 ? "PrimaryBtn" : "SecondaryBtn");
+        BtnAdLevelStd.Style = (Style)FindResource(level == 1 ? "PrimaryBtn" : "SecondaryBtn");
+        BtnAdLevelStrict.Style = (Style)FindResource(level == 2 ? "PrimaryBtn" : "SecondaryBtn");
+    }
+
+    private async void BtnToggleAdBlock_Click(object sender, RoutedEventArgs e)
+    {
+        bool enable = !WindowsAdBlockService.IsEnabledInHosts();
+        var (ok, msg) = await Task.Run(() => enable ? WindowsAdBlockService.ApplyAdBlockAsync(1) : Task.FromResult(WindowsAdBlockService.DisableAdBlock()));
+        RefreshAdBlockUI(1);
+        TxtAdBlockStatus.Text = msg;
+        if (!ok && msg.Contains("Admin", StringComparison.OrdinalIgnoreCase))
+            PromptElevateAdmin();
+    }
+
+    private async void BtnAdLevel_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is System.Windows.Controls.Button btn && int.TryParse(btn.Tag?.ToString(), out int lvl))
+        {
+            var (ok, msg) = await WindowsAdBlockService.ApplyAdBlockAsync(lvl);
+            RefreshAdBlockUI(lvl);
+            TxtAdBlockStatus.Text = msg;
+            if (!ok && msg.Contains("Admin", StringComparison.OrdinalIgnoreCase))
+                PromptElevateAdmin();
+        }
+    }
+
+    private void BtnAddWhitelist_Click(object sender, RoutedEventArgs e)
+    {
+        string d = TxtWhitelistDomain.Text.Trim();
+        if (string.IsNullOrEmpty(d)) return;
+        WindowsAdBlockService.AddWhitelistDomain(d);
+        TxtWhitelistDomain.Clear();
+        TxtAdBlockStatus.Text = $"Đã thêm {d} vào danh sách ngoại lệ.";
+    }
+
+    private static void PromptElevateAdmin()
+    {
+        var res = System.Windows.MessageBox.Show(
+            "Chỉnh sửa tệp hosts để chặn quảng cáo toàn máy cần quyền Administrator.\nBạn có muốn khởi động lại SkyMyMac với quyền Admin ngay không?",
+            "Cần quyền Administrator", MessageBoxButton.YesNo, MessageBoxImage.Question);
+        if (res == MessageBoxResult.Yes)
+        {
+            try
+            {
+                string exe = Environment.ProcessPath ?? Process.GetCurrentProcess().MainModule?.FileName ?? "";
+                Process.Start(new ProcessStartInfo(exe) { UseShellExecute = true, Verb = "runas" });
+                System.Windows.Application.Current.Shutdown();
+            }
+            catch { }
+        }
+    }
+
+    // Quick Windows Actions
+    private void BtnFlushDns_Click(object sender, RoutedEventArgs e)
+    {
+        bool ok = StartupAndCleanerService.FlushDns();
+        _trayIcon?.ShowBalloonTip(2000, "SkyMyMac", ok ? "Đã làm sạch bộ nhớ đệm DNS." : "Không thể Flush DNS.", System.Windows.Forms.ToolTipIcon.Info);
+    }
+
+    private void BtnRestartExplorer_Click(object sender, RoutedEventArgs e) => StartupAndCleanerService.RestartExplorer();
+    private void BtnToggleHiddenFiles_Click(object sender, RoutedEventArgs e)
+    {
+        bool shown = StartupAndCleanerService.ToggleHiddenFiles();
+        _trayIcon?.ShowBalloonTip(2000, "SkyMyMac", shown ? "Đã bật hiện tệp ẩn (nhấn F5 trong Explorer)." : "Đã ẩn lại tệp ẩn.", System.Windows.Forms.ToolTipIcon.Info);
+    }
+    private void BtnSleepDisplay_Click(object sender, RoutedEventArgs e) => StartupAndCleanerService.SleepDisplay();
+
+    // SkyLink (cuối danh sách)
+    private void RefreshPeersList()
+    {
+        var list = _skyLinkSvc.GetPeersSnapshot().Select(p => $"💻 {p.Name} ({p.Host})").ToList();
+        ListPeers.ItemsSource = list.Count > 0 ? list : new List<string> { "Chưa thấy máy Mac nào cùng Wi-Fi/LAN..." };
+    }
+
+    private void BtnToggleSkyLink_Click(object sender, RoutedEventArgs e)
+    {
+        if (_skyLinkSvc.IsEnabled)
+        {
+            _skyLinkSvc.Stop();
+            BtnToggleSkyLink.Content = "Đang Tắt";
+            BtnToggleSkyLink.Style = (Style)FindResource("SecondaryBtn");
+        }
+        else
+        {
+            _skyLinkSvc.Start();
+            BtnToggleSkyLink.Content = "Đang Bật";
+            BtnToggleSkyLink.Style = (Style)FindResource("PrimaryBtn");
+        }
+    }
+
+    private void BtnSavePin_Click(object sender, RoutedEventArgs e)
+    {
+        _skyLinkSvc.SetPin(TxtSkyLinkPin.Text);
+        TxtSkyLinkPin.Text = _skyLinkSvc.PairingPin;
+        TxtSkyLinkStatus.Text = $"Đã lưu mã PIN {_skyLinkSvc.PairingPin}.";
+    }
+
+    private void BtnNewPin_Click(object sender, RoutedEventArgs e)
+    {
+        _skyLinkSvc.SetPin(Random.Shared.Next(100000, 999999).ToString());
+        TxtSkyLinkPin.Text = _skyLinkSvc.PairingPin;
+    }
+
+    private void BtnToggleManualIp_Click(object sender, RoutedEventArgs e)
+    {
+        PanelManualIpRow.Visibility = PanelManualIpRow.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    private void BtnConnectManualIp_Click(object sender, RoutedEventArgs e)
+    {
+        _skyLinkSvc.AddManualPeer(TxtManualMacIp.Text);
+        RefreshPeersList();
+    }
+
+    private void BtnSendHandoff_Click(object sender, RoutedEventArgs e)
+    {
+        _skyLinkSvc.SendHandoffUrl(TxtHandoffUrl.Text);
+        TxtHandoffUrl.Clear();
+    }
+
+    private void BtnSendFileToMac_Click(object sender, RoutedEventArgs e)
+    {
+        var dlg = new Microsoft.Win32.OpenFileDialog { Title = "Chọn tệp gửi sang máy Mac (≤ 15 MB)" };
+        if (dlg.ShowDialog() == true)
+            _skyLinkSvc.SendFileToPeers(dlg.FileName);
+    }
+
+    private void ChkEnableMobileQr_Changed(object sender, RoutedEventArgs e)
+    {
+        bool show = ChkEnableMobileQr.IsChecked == true;
+        PanelMobileQr.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        if (show) RenderMobileQr();
+    }
+
+    private void RenderMobileQr()
+    {
+        string url = _skyLinkSvc.MobileQrUrl;
+        TxtMobileUrl.Text = url;
+        using var gen = new QRCodeGenerator();
+        using var data = gen.CreateQrCode(url, QRCodeGenerator.ECCLevel.Q);
+        var pngQr = new PngByteQRCode(data);
+        byte[] bytes = pngQr.GetGraphic(10);
+        using var ms = new MemoryStream(bytes);
+        var img = new BitmapImage();
+        img.BeginInit();
+        img.CacheOption = BitmapCacheOption.OnLoad;
+        img.StreamSource = ms;
+        img.EndInit();
+        img.Freeze();
+        ImgMobileQr.Source = img;
+    }
+
+    // MARK: - Tab 3: Startup
+
+    private void RefreshStartupList()
+    {
+        bool self = SystemMonitorService.IsLaunchAtStartupEnabled();
+        BtnToggleSelfStartup.Content = self ? "Đang Bật" : "Đang Tắt";
+        BtnToggleSelfStartup.Style = (Style)FindResource(self ? "PrimaryBtn" : "SecondaryBtn");
+        ListStartupItems.ItemsSource = StartupAndCleanerService.GetStartupItems();
+    }
+
+    private void BtnToggleSelfStartup_Click(object sender, RoutedEventArgs e)
+    {
+        SystemMonitorService.SetLaunchAtStartup(!SystemMonitorService.IsLaunchAtStartupEnabled());
+        RefreshStartupList();
+    }
+
+    private void BtnToggleStartupEntry_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is System.Windows.Controls.Button btn && btn.Tag is StartupAppEntry entry)
+        {
+            StartupAndCleanerService.SetStartupItemEnabled(entry, !entry.IsEnabled);
+            RefreshStartupList();
+        }
+    }
+
+    // MARK: - Tab 4: Cleaner
+
+    private void BtnScanJunk_Click(object sender, RoutedEventArgs e)
+    {
+        var (temp, browser) = StartupAndCleanerService.ScanJunkSize();
+        TxtJunkScanSummary.Text = $"Phát hiện Temp: {temp / (1024.0 * 1024):F1} MB • Cache trình duyệt: {browser / (1024.0 * 1024):F1} MB.";
+    }
+
+    private void BtnCleanJunkNow_Click(object sender, RoutedEventArgs e)
+    {
+        var (cnt, freed) = StartupAndCleanerService.CleanJunk(
+            ChkCleanTemp.IsChecked == true,
+            ChkCleanBrowser.IsChecked == true,
+            ChkCleanRecycle.IsChecked == true);
+        TxtCleanResult.Text = $"Đã dọn {cnt} tệp, giải phóng {freed / (1024.0 * 1024):F1} MB.";
+    }
+
+    private void BtnScanLargeFiles_Click(object sender, RoutedEventArgs e)
+    {
+        ListLargeFiles.ItemsSource = StartupAndCleanerService.FindLargeFiles();
+    }
+
+    private void BtnTrashLargeFile_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is System.Windows.Controls.Button btn && btn.Tag is string path)
+        {
+            if (StartupAndCleanerService.MoveToRecycleBin(path))
+                ListLargeFiles.ItemsSource = StartupAndCleanerService.FindLargeFiles();
+        }
+    }
+
+    // MARK: - Footer
+
+    private void BtnDoanhMenu_Click(object sender, RoutedEventArgs e)
+    {
+        if (BtnDoanhMenu.ContextMenu != null)
+        {
+            BtnDoanhMenu.ContextMenu.PlacementTarget = BtnDoanhMenu;
+            BtnDoanhMenu.ContextMenu.IsOpen = true;
+        }
+    }
+
+    private void MenuZaloGroup_Click(object sender, RoutedEventArgs e) => OpenUrl("https://zalo.me/g/ds7ajncilihx3uzd1syg");
+    private void MenuZaloContact_Click(object sender, RoutedEventArgs e) => OpenUrl("https://zalo.me/0868326832");
+    private void MenuGitHub_Click(object sender, RoutedEventArgs e) => OpenUrl("https://github.com/fast4gvpn/SKYMYMAC/releases");
+
+    private void BtnServicesInfo_Click(object sender, RoutedEventArgs e)
+    {
+        System.Windows.MessageBox.Show(
+            "SkyMyMac for Windows v1.6.5\nTác giả: Doanh\n\n• Box Zalo Hỗ Trợ: https://zalo.me/g/ds7ajncilihx3uzd1syg\n• Zalo Tư Vấn: 08 6832 6832\n• Chuyên: Tài khoản AI, Đồ họa, Cloud, Phần mềm bản quyền.",
+            "Giới thiệu & Dịch vụ TK",
+            MessageBoxButton.OK,
+            MessageBoxImage.Information);
+    }
+
+    private void BtnExpandWindow_Click(object sender, RoutedEventArgs e)
+    {
+        _isExpandedWindow = !_isExpandedWindow;
+        Width = _isExpandedWindow ? 580 : 420;
+        Height = _isExpandedWindow ? 680 : 640;
+        BtnExpandWindow.Content = _isExpandedWindow ? "⤡ Thu gọn" : "⤢ Mở rộng";
+        if (!_isExpandedWindow) PositionNearTray();
+    }
+
+    private void BtnQuitApp_Click(object sender, RoutedEventArgs e) => QuitCompletely();
+
+    private static void OpenUrl(string url)
+    {
+        try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }); } catch { }
+    }
 }

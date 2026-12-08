@@ -9,10 +9,14 @@
     <UseWindowsForms>true</UseWindowsForms>
     <AssemblyName>SkyMyMac-Windows</AssemblyName>
     <Product>SkyMyMac for Windows</Product>
-    <Version>1.6.0</Version>
-    <FileVersion>1.6.0.0</FileVersion>
+    <Version>1.6.5</Version>
+    <FileVersion>1.6.5.0</FileVersion>
+    <AssemblyVersion>1.6.5.0</AssemblyVersion>
     <Company>SkyMyMac Open Source</Company>
     <Copyright>Copyright © 2026 Doanh (SkyMyMac)</Copyright>
+    <Description>All-in-One Windows &amp; Mac Continuity Toolkit (Display, System, Clipboard, AdBlock, Cleaner)</Description>
+    <ApplicationIcon>Assets\app.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
     <PublishSingleFile>true</PublishSingleFile>
     <SelfContained>true</SelfContained>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
@@ -22,7 +26,9 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <Resource Include="Assets\app.ico" />
     <PackageReference Include="QRCoder" Version="1.6.0" />
+    <PackageReference Include="System.Management" Version="8.0.0" />
   </ItemGroup>
 
 </Project>

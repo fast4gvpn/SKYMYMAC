@@ -1,19 +1,19 @@
 using System.Diagnostics;
-using System.IO;
+using System.Management;
+using System.Net;
 using System.Net.NetworkInformation;
+using System.Net.Sockets;
 using System.Runtime.InteropServices;
 using Microsoft.Win32;
 
 namespace SkyMyWin.Services;
 
-public sealed class DiskVolumeStatus
+public sealed class ProcessEntryModel
 {
+    public int Pid { get; set; }
     public string Name { get; set; } = "";
-    public string RootPath { get; set; } = "";
-    public string Format { get; set; } = "";
-    public double FreeGb { get; set; }
-    public double TotalGb { get; set; }
-    public string Summary => $"{Name} ({Format}) — Trống {FreeGb:F1} GB / {TotalGb:F1} GB";
+    public double MemoryMb { get; set; }
+    public string MemoryLabel => MemoryMb >= 1024 ? $"{MemoryMb / 1024.0:F1} GB" : $"{MemoryMb:F0} MB";
 }
 
 public sealed class SystemSnapshot
@@ -22,10 +22,17 @@ public sealed class SystemSnapshot
     public double RamUsedGb { get; set; }
     public double RamTotalGb { get; set; }
     public double RamPercent { get; set; }
+    public double? CpuTempCelsius { get; set; }
+    public double? PowerWatts { get; set; }
     public string NetDownFormatted { get; set; } = "0 KB/s";
     public string NetUpFormatted { get; set; } = "0 KB/s";
-    public string BatterySummary { get; set; } = "Máy bàn (AC Power)";
-    public List<DiskVolumeStatus> Drives { get; set; } = new();
+    public string LocalLanIp { get; set; } = "127.0.0.1";
+
+    public bool HasBattery { get; set; }
+    public int BatteryPercent { get; set; }
+    public bool IsPluggedIn { get; set; }
+    public bool IsCharging { get; set; }
+    public string BatterySummary { get; set; } = "Máy bàn (Desktop PC)";
 }
 
 public sealed class SystemMonitorService
@@ -112,8 +119,12 @@ public sealed class SystemMonitorService
         var snap = new SystemSnapshot
         {
             CpuPercent = ReadCpuPercent(),
-            BatterySummary = ReadBatterySummary()
+            LocalLanIp = GetLocalLanIp(),
+            CpuTempCelsius = ReadCpuTemperature(),
+            PowerWatts = ReadPowerWatts()
         };
+
+        PopulateBatteryInfo(snap);
 
         var mem = new MEMORYSTATUSEX();
         if (GlobalMemoryStatusEx(mem))
@@ -126,25 +137,62 @@ public sealed class SystemMonitorService
         var (downRate, upRate) = ReadNetworkThroughput();
         snap.NetDownFormatted = FormatRate(downRate);
         snap.NetUpFormatted = FormatRate(upRate);
+        return snap;
+    }
 
-        foreach (var d in DriveInfo.GetDrives())
+    public static List<ProcessEntryModel> GetTopProcesses(int limit = 30)
+    {
+        var list = new List<ProcessEntryModel>();
+        foreach (var proc in Process.GetProcesses())
         {
             try
             {
-                if (!d.IsReady) continue;
-                string label = string.IsNullOrWhiteSpace(d.VolumeLabel) ? d.Name.TrimEnd('\\') : $"{d.VolumeLabel} ({d.Name.TrimEnd('\\')})";
-                snap.Drives.Add(new DiskVolumeStatus
+                if (proc.Id <= 4) continue;
+                list.Add(new ProcessEntryModel
                 {
-                    Name = label,
-                    RootPath = d.RootDirectory.FullName,
-                    Format = d.DriveFormat,
-                    FreeGb = d.AvailableFreeSpace / (1024.0 * 1024 * 1024),
-                    TotalGb = d.TotalSize / (1024.0 * 1024 * 1024)
+                    Pid = proc.Id,
+                    Name = proc.ProcessName,
+                    MemoryMb = proc.WorkingSet64 / (1024.0 * 1024.0)
                 });
             }
             catch { }
+            finally { proc.Dispose(); }
         }
-        return snap;
+        return list.OrderByDescending(p => p.MemoryMb).Take(limit).ToList();
+    }
+
+    public static bool KillProcess(int pid)
+    {
+        try
+        {
+            using var p = Process.GetProcessById(pid);
+            p.Kill();
+            return true;
+        }
+        catch { return false; }
+    }
+
+    public static bool SetPowerPlan(string mode)
+    {
+        // Balanced / High performance / Power saver standard GUIDs
+        string guid = mode switch
+        {
+            "high" => "8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c",
+            "saver" => "a1841308-3541-4fab-bc81-f71556f20b4a",
+            _ => "381b4222-f694-41f0-9685-ff5bb260df2e"
+        };
+        try
+        {
+            var psi = new ProcessStartInfo("powercfg", $"/setactive {guid}")
+            {
+                CreateNoWindow = true,
+                UseShellExecute = false
+            };
+            using var p = Process.Start(psi);
+            p?.WaitForExit(2000);
+            return p?.ExitCode == 0;
+        }
+        catch { return false; }
     }
 
     private double ReadCpuPercent()
@@ -163,6 +211,78 @@ public sealed class SystemMonitorService
         if (diffTotal == 0) return 0;
         double busy = (1.0 - (double)diffIdle / diffTotal) * 100.0;
         return Math.Clamp(busy, 0, 100);
+    }
+
+    private static double? ReadCpuTemperature()
+    {
+        try
+        {
+            using var searcher = new ManagementObjectSearcher(@"root\WMI", "SELECT CurrentTemperature FROM MSAcpi_ThermalZoneTemperature");
+            foreach (ManagementObject obj in searcher.Get())
+            {
+                double kelvinTenths = Convert.ToDouble(obj["CurrentTemperature"]);
+                double c = (kelvinTenths / 10.0) - 273.15;
+                if (c > 10 && c < 120) return c;
+            }
+        }
+        catch { }
+        return null;
+    }
+
+    private static double? ReadPowerWatts()
+    {
+        try
+        {
+            using var s1 = new ManagementObjectSearcher(@"root\WMI", "SELECT ChargeRate, DischargeRate FROM BatteryStatus");
+            foreach (ManagementObject obj in s1.Get())
+            {
+                double cr = Convert.ToDouble(obj["ChargeRate"] ?? 0);
+                double dr = Convert.ToDouble(obj["DischargeRate"] ?? 0);
+                double mw = Math.Max(cr, dr);
+                if (mw > 0 && mw < 500000) return mw / 1000.0;
+            }
+        }
+        catch { }
+
+        try
+        {
+            using var s2 = new ManagementObjectSearcher(@"root\CIMV2", "SELECT CurrentReading FROM Win32_PowerMeter");
+            foreach (ManagementObject obj in s2.Get())
+            {
+                double mw = Convert.ToDouble(obj["CurrentReading"] ?? 0);
+                if (mw > 0 && mw < 2000000) return mw / 1000.0;
+            }
+        }
+        catch { }
+        return null;
+    }
+
+    private static void PopulateBatteryInfo(SystemSnapshot snap)
+    {
+        try
+        {
+            var ps = System.Windows.Forms.SystemInformation.PowerStatus;
+            bool noBattery = (ps.BatteryChargeStatus & System.Windows.Forms.BatteryChargeStatus.NoSystemBattery) != 0
+                || ps.BatteryLifePercent > 1.0f;
+            if (noBattery)
+            {
+                snap.HasBattery = false;
+                snap.BatterySummary = "Máy bàn (Desktop PC) • Nguồn trực tiếp";
+                return;
+            }
+
+            snap.HasBattery = true;
+            snap.BatteryPercent = Math.Clamp((int)Math.Round(ps.BatteryLifePercent * 100), 0, 100);
+            snap.IsPluggedIn = ps.PowerLineStatus == System.Windows.Forms.PowerLineStatus.Online;
+            snap.IsCharging = (ps.BatteryChargeStatus & System.Windows.Forms.BatteryChargeStatus.Charging) != 0;
+            string state = snap.IsPluggedIn ? (snap.IsCharging ? "Đang sạc" : "Đã cắm nguồn AC") : "Đang dùng Pin";
+            snap.BatterySummary = $"Laptop • Pin {snap.BatteryPercent}% • {state}";
+        }
+        catch
+        {
+            snap.HasBattery = false;
+            snap.BatterySummary = "Không xác định nguồn";
+        }
     }
 
     private (double DownBps, double UpBps) ReadNetworkThroughput()
@@ -193,21 +313,17 @@ public sealed class SystemMonitorService
         return (down, up);
     }
 
-    private static string ReadBatterySummary()
+    public static string GetLocalLanIp()
     {
         try
         {
-            var ps = System.Windows.Forms.SystemInformation.PowerStatus;
-            if ((ps.BatteryChargeStatus & System.Windows.Forms.BatteryChargeStatus.NoSystemBattery) != 0)
-                return "Máy bàn • Nguồn điện trực tiếp";
-
-            int pct = (int)Math.Round(ps.BatteryLifePercent * 100);
-            bool plugged = ps.PowerLineStatus == System.Windows.Forms.PowerLineStatus.Online;
-            bool charging = (ps.BatteryChargeStatus & System.Windows.Forms.BatteryChargeStatus.Charging) != 0;
-            string state = plugged ? (charging ? "Đang sạc" : "Đang dùng nguồn AC") : "Đang dùng Pin";
-            return $"Pin {pct}% • {state}";
+            using var socket = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, 0);
+            socket.Connect("8.8.8.8", 65530);
+            if (socket.LocalEndPoint is IPEndPoint ep)
+                return ep.Address.ToString();
         }
-        catch { return "Không rõ trạng thái pin"; }
+        catch { }
+        return "127.0.0.1";
     }
 
     private static string FormatRate(double bytesPerSec)

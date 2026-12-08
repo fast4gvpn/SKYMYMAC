@@ -82,6 +82,30 @@ public final class SkyLinkManager: ObservableObject, SkyModule {
     @Published public private(set) var lastStatus: String?
     @Published public private(set) var lastReceivedHandoffURL: URL?
 
+    public var localLANIP: String {
+        var ifaddr: UnsafeMutablePointer<ifaddrs>?
+        guard getifaddrs(&ifaddr) == 0, let firstAddr = ifaddr else { return "127.0.0.1" }
+        defer { freeifaddrs(ifaddr) }
+        var fallback = "127.0.0.1"
+        var ptr: UnsafeMutablePointer<ifaddrs>? = firstAddr
+        while let cur = ptr {
+            let flags = Int32(cur.pointee.ifa_flags)
+            let addr = cur.pointee.ifa_addr
+            if (flags & (IFF_UP | IFF_RUNNING | IFF_LOOPBACK)) == (IFF_UP | IFF_RUNNING),
+               let addr, addr.pointee.sa_family == UInt8(AF_INET) {
+                var hostname = [CChar](repeating: 0, count: Int(NI_MAXHOST))
+                if getnameinfo(addr, socklen_t(addr.pointee.sa_len), &hostname, socklen_t(hostname.count), nil, 0, NI_NUMERICHOST) == 0 {
+                    let ip = String(cString: hostname)
+                    let name = String(cString: cur.pointee.ifa_name)
+                    if name == "en0" || name == "en1" { return ip }
+                    fallback = ip
+                }
+            }
+            ptr = cur.pointee.ifa_next
+        }
+        return fallback
+    }
+
     public let deviceID: String
     public let deviceName: String
 

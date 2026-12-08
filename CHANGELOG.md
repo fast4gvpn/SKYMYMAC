@@ -4,6 +4,19 @@ Tài liệu này ghi nhận toàn bộ tính năng mới, bản sửa lỗi và 
 
 ---
 
+## v1.6.5 (2026-12-09) — Đại tu bản Windows giống hệt Mac, Đổi phím tắt Clipboard & SkyLink IP
+- **🪟 Thiết kế lại toàn bộ SkyMyMac cho Windows (`SkyMyMac-Windows-x64.exe`):**
+  - Giao diện 5 tab đồng bộ 100% với bản Mac (`Màn hình`, `Hệ thống`, `Tiện ích`, `Khởi động`, `Dọn dẹp`), header gọn + footer `© Doanh` (Box Zalo Hỗ Trợ + Dịch vụ TK).
+  - Bỏ phần ổ cứng NTFS; tự động nhận biết **Máy tính bàn (Desktop PC)** vs **Laptop** trong `Pin & Nguồn` (máy Case ẩn phần pin, chỉ hiện công suất Watt nếu có & Power Plan; Laptop hiện pin + ngưỡng nhắc tối ưu).
+  - Thêm đầy đủ: Chỉnh độ sáng, Night Light, Đổi độ phân giải/Hz, Chia cửa sổ nhanh, Quản lý tiến trình (`Tác vụ`), Quản lý khởi động (`Khởi động`), Dọn rác & Quét tệp lớn (`Dọn dẹp`).
+  - Lịch sử Copy hỗ trợ **đổi phím tắt toàn cục** (bấm trực tiếp nút phím tắt để ghi tổ hợp phím mới), đóng gói kèm **Icon `.ico`** và **`app.manifest`** chuẩn quyền hệ thống.
+  - **SkyLink** đẩy xuống cuối tab `Tiện ích`, ẩn nhập IP vào nút `Kết nối thủ công`, chuyển cổng QR iPhone thành tuỳ chọn tích thêm.
+- **🍎 Cập nhật bản Mac:**
+  - Hiển thị trực tiếp nút **đổi phím tắt Clipboard (`⌘⇧C`)** ngay trên card Lịch sử Clipboard.
+  - Hiển thị **IP LAN của máy Mac** (kèm nút Chép) ngay trên card SkyLink để dễ kết nối thủ công khi cần.
+
+---
+
 ## v1.6.4 (2026-12-08) — Liquid Glass iOS 27 mượt mà, Chỉnh độ mờ/Kích thước & Chạy chữ vô tận
 - **✨ Hiệu ứng Liquid Glass chuẩn iOS 27 (hết viền mờ chữ nhật):** Dùng `NSVisualEffectView` (`.hudWindow`, `.behindWindow`) bo góc `continuous` kết hợp viền phản quang đa sắc + ánh sáng đỉnh kính mờ (`Specular Sheen`) và chừa biên trong suốt cho bóng đổ, loại bỏ hoàn toàn lớp mờ hình chữ nhật bao quanh.
 - **🎛 Tuỳ chỉnh Độ mờ Glass & Kích thước đảo (`12%–88%` & `80%–130%`):** Thêm 2 thanh trượt trong **Tiện ích → Dynamic Island Tai Thỏ** để tự chỉnh độ trong suốt kính mờ và độ to/nhỏ phù hợp từng dòng MacBook.

@@ -486,6 +486,16 @@ public struct ProductivityTabView: View {
                     }
 
                     HStack {
+                        let clipBinding = (shortcuts.configuration.bindings[.clipboard] ?? []).map(\.title).joined(separator: ", ")
+                        Button(action: { editingAction = .clipboard }) {
+                            Label(
+                                tr("Phím tắt: \(clipBinding.isEmpty ? "Chưa gán" : clipBinding)", "Shortcut: \(clipBinding.isEmpty ? "None" : clipBinding)"),
+                                systemImage: "keyboard"
+                            )
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.mini)
+
                         Button(tr("Đồng bộ từ Maccy", "Sync from Maccy")) {
                             _ = clipboard.syncFromMaccy()
                         }
@@ -1012,6 +1022,22 @@ private struct SkyLinkCardView: View {
             }
 
             if skyLink.isEnabled {
+                HStack(spacing: 6) {
+                    Text(tr("IP LAN của máy Mac:", "Mac LAN IP:"))
+                        .font(.system(size: FS.caption))
+                        .foregroundColor(Tone.muted)
+                    Text(skyLink.localLANIP)
+                        .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                        .foregroundColor(Tone.accent)
+                    Button(tr("Chép", "Copy")) {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(skyLink.localLANIP, forType: .string)
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.mini)
+                    Spacer()
+                }
+
                 HStack(spacing: 6) {
                     Text(tr("Mã PIN 6 số (nhập khớp trên bản Windows):", "6-digit PIN (match on Windows):"))
                         .font(.system(size: FS.caption))

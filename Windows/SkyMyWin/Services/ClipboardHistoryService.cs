@@ -21,13 +21,24 @@ public sealed class ClipboardItemModel
     public string TimeLabel => CapturedAt.ToString("HH:mm:ss");
 }
 
+public sealed class ClipboardHotkeyConfig
+{
+    public uint Modifiers { get; set; } = 0x0002 | 0x0004; // MOD_CONTROL | MOD_SHIFT
+    public uint Vk { get; set; } = 0x56; // 'V'
+}
+
 /// <summary>
-/// Maccy-inspired smart Clipboard History for Windows (up to 200 items, pinning, search, JSON persistence).
+/// Maccy-inspired smart Clipboard History for Windows (up to 200 items, pinning, search, customizable hotkey, JSON persistence).
 /// </summary>
 public sealed class ClipboardHistoryService
 {
     public ObservableCollection<ClipboardItemModel> Items { get; } = new();
     public int MaxItems { get; set; } = 200;
+    public bool IsMonitoringEnabled { get; set; } = true;
+
+    public uint HotkeyModifiers { get; private set; } = 0x0002 | 0x0004;
+    public uint HotkeyVk { get; private set; } = 0x56;
+    public string HotkeyLabel => FormatHotkey(HotkeyModifiers, HotkeyVk);
 
     private readonly System.Windows.Threading.DispatcherTimer _timer;
     private string _lastText = "";
@@ -37,8 +48,13 @@ public sealed class ClipboardHistoryService
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
         "SkyMyMac", "clipboard_history.json");
 
+    private static readonly string HotkeyFile = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        "SkyMyMac", "clipboard_hotkey.json");
+
     public ClipboardHistoryService()
     {
+        LoadHotkey();
         LoadSavedTextHistory();
         _timer = new System.Windows.Threading.DispatcherTimer
         {
@@ -103,6 +119,7 @@ public sealed class ClipboardHistoryService
 
     private void PollClipboard()
     {
+        if (!IsMonitoringEnabled) return;
         try
         {
             if (System.Windows.Clipboard.ContainsText())
@@ -181,5 +198,43 @@ public sealed class ClipboardHistoryService
             File.WriteAllText(HistoryFile, JsonSerializer.Serialize(serializable));
         }
         catch { }
+    }
+
+    public void UpdateHotkey(uint modifiers, uint vk)
+    {
+        HotkeyModifiers = modifiers;
+        HotkeyVk = vk;
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(HotkeyFile)!);
+            File.WriteAllText(HotkeyFile, JsonSerializer.Serialize(new ClipboardHotkeyConfig { Modifiers = modifiers, Vk = vk }));
+        }
+        catch { }
+    }
+
+    private void LoadHotkey()
+    {
+        try
+        {
+            if (!File.Exists(HotkeyFile)) return;
+            var cfg = JsonSerializer.Deserialize<ClipboardHotkeyConfig>(File.ReadAllText(HotkeyFile));
+            if (cfg != null && cfg.Vk != 0 && cfg.Modifiers != 0)
+            {
+                HotkeyModifiers = cfg.Modifiers;
+                HotkeyVk = cfg.Vk;
+            }
+        }
+        catch { }
+    }
+
+    public static string FormatHotkey(uint modifiers, uint vk)
+    {
+        var parts = new List<string>();
+        if ((modifiers & 0x0002) != 0) parts.Add("Ctrl");
+        if ((modifiers & 0x0001) != 0) parts.Add("Alt");
+        if ((modifiers & 0x0004) != 0) parts.Add("Shift");
+        if ((modifiers & 0x0008) != 0) parts.Add("Win");
+        parts.Add(((System.Windows.Forms.Keys)vk).ToString());
+        return string.Join("+", parts);
     }
 }
