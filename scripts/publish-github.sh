@@ -4,7 +4,7 @@ set -euo pipefail
 export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
 
 REPO_SLUG="fast4gvpn/SKYMYMAC"
-VERSION="1.6.1"
+VERSION="1.6.2"
 TAG="v${VERSION}"
 ZIP_FILE="build/SkyMyMac.zip"
 

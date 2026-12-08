@@ -32,8 +32,8 @@ public enum DynamicIslandDisplayMode: Int, CaseIterable, Sendable {
     @MainActor
     public var title: String {
         switch self {
-        case .alwaysVisible: return tr("Luôn hiện ở tai thỏ", "Always Visible")
-        case .mediaOrHoverOnly: return tr("Hiện khi phát nhạc / rê chuột", "Media or Hover Only")
+        case .alwaysVisible: return tr("Luôn hiện", "Always On")
+        case .mediaOrHoverOnly: return tr("Khi có nhạc", "On Media")
         }
     }
 }

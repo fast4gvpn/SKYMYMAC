@@ -703,6 +703,7 @@ public struct ProductivityTabView: View {
                 }
             }
             .padding(10)
+            .containerRelativeFrame(.horizontal)
         }
     }
 }
@@ -892,7 +893,7 @@ private struct DynamicIslandCardView: View {
                     Text(tr("Biến tai thỏ Mac thành đảo kính mờ phát nhạc, chạy lời bài hát & phím tắt nhanh", "Liquid Glass Notch with Now Playing, Live Synced Lyrics & Quick Actions"))
                         .font(.system(size: FS.caption))
                         .foregroundColor(Tone.muted)
-                        .lineLimit(1)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer()
                 Toggle("", isOn: $island.isEnabled)
@@ -975,7 +976,7 @@ private struct SkyLinkCardView: View {
                     Text(tr("Copy–Paste 2 chiều (Văn bản & Ảnh), Handoff Web & Gửi Tệp mã hoá AES-256", "2-way Clipboard (Text & Image), Web Handoff & AES-256 File Drop"))
                         .font(.system(size: FS.caption))
                         .foregroundColor(Tone.muted)
-                        .lineLimit(1)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer()
                 Toggle("", isOn: $skyLink.isEnabled)

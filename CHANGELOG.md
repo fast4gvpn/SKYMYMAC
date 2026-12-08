@@ -4,6 +4,11 @@ Tài liệu này ghi nhận toàn bộ tính năng mới, bản sửa lỗi và 
 
 ---
 
+## v1.6.2 (2026-12-08) — Sửa lỗi bố cục tràn viền tab Tiện ích
+- **🛠 Sửa lỗi giao diện tab Tiện ích (`ProductivityTabView`):** Khắc phục tình trạng `Picker` chế độ hiển thị của `SkyIsland` và mô tả 1 dòng kéo giãn khung `ScrollView` rộng hơn cửa sổ `380px` khiến các card bị dí sát vào viền trái/phải. Bổ sung `.containerRelativeFrame(.horizontal)` và cho phép mô tả xuống dòng gọn gàng.
+
+---
+
 ## v1.6.1 (2026-12-08) — Dynamic Island Tai Thỏ (SkyIsland) & Box Zalo Hỗ Trợ
 - **🏝 Dynamic Island Tai Thỏ (`SkyIsland` — lấy cảm hứng từ `DynamicRust`):**
   - Tự động ôm sát vùng Tai Thỏ trên MacBook (`NSScreen.safeAreaInsets` / `auxiliaryTopLeftArea`) hoặc hiển thị gọn ở cạnh trên màn hình rời, hiệu ứng kính mờ **Liquid Glass** bo góc mượt mà.
