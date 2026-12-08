@@ -26,7 +26,8 @@ public partial class MainWindow : Window
     private readonly SystemMonitorService _sysMon = new();
     private readonly DisplayAndWindowService _displaySvc = new();
     private readonly ClipboardHistoryService _clipboardSvc = new();
-    private readonly SkyLinkService _skyLinkSvc;
+    private readonly WindowsAdBlockService _adBlockSvc = new();
+    private readonly SkyLinkService _skyLinkSvc = new();
     private readonly System.Windows.Threading.DispatcherTimer _tickTimer;
     private System.Windows.Forms.NotifyIcon? _trayIcon;
     private HwndSource? _hwndSource;
@@ -40,7 +41,6 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
-        _skyLinkSvc = new SkyLinkService(_clipboardSvc);
         _skyLinkSvc.StatusChanged += msg => Dispatcher.Invoke(() => TxtSkyLinkStatus.Text = msg);
         _skyLinkSvc.PeersChanged += () => Dispatcher.Invoke(RefreshPeersList);
 
@@ -68,7 +68,7 @@ public partial class MainWindow : Window
 
         BtnClipHotkey.Content = $"⌨ {_clipboardSvc.HotkeyLabel}";
         TxtSkyLinkPin.Text = _skyLinkSvc.PairingPin;
-        BtnToggleSkyLink.Content = _skyLinkSvc.IsEnabled ? "Đang Bật" : "Đang Tắt";
+        BtnToggleSkyLink.Content = _skyLinkSvc.IsRunning ? "Đang Bật" : "Đang Tắt";
 
         LoadDisplayControls();
         RefreshClipboardList();
@@ -518,18 +518,24 @@ public partial class MainWindow : Window
     // AdBlock
     private void RefreshAdBlockUI(int level)
     {
-        bool active = WindowsAdBlockService.IsEnabledInHosts();
+        var (active, count) = _adBlockSvc.ReadActiveState();
         BtnToggleAdBlock.Content = active ? "Đang Bật" : "Đang Tắt";
         BtnToggleAdBlock.Style = (Style)FindResource(active ? "PrimaryBtn" : "SecondaryBtn");
         BtnAdLevelBasic.Style = (Style)FindResource(level == 0 ? "PrimaryBtn" : "SecondaryBtn");
         BtnAdLevelStd.Style = (Style)FindResource(level == 1 ? "PrimaryBtn" : "SecondaryBtn");
         BtnAdLevelStrict.Style = (Style)FindResource(level == 2 ? "PrimaryBtn" : "SecondaryBtn");
+        if (active && count > 0)
+            TxtAdBlockSub.Text = $"Đang chặn {count:N0} tên miền quảng cáo qua tệp hosts";
+        else
+            TxtAdBlockSub.Text = "Chặn bằng tệp hosts hệ thống + Flush DNS";
     }
 
     private async void BtnToggleAdBlock_Click(object sender, RoutedEventArgs e)
     {
-        bool enable = !WindowsAdBlockService.IsEnabledInHosts();
-        var (ok, msg) = await Task.Run(() => enable ? WindowsAdBlockService.ApplyAdBlockAsync(1) : Task.FromResult(WindowsAdBlockService.DisableAdBlock()));
+        var (active, _) = _adBlockSvc.ReadActiveState();
+        var (ok, msg) = active
+            ? await _adBlockSvc.ClearAsync()
+            : await _adBlockSvc.ApplyAsync(WinAdBlockLevel.Standard);
         RefreshAdBlockUI(1);
         TxtAdBlockStatus.Text = msg;
         if (!ok && msg.Contains("Admin", StringComparison.OrdinalIgnoreCase))
@@ -540,7 +546,8 @@ public partial class MainWindow : Window
     {
         if (sender is System.Windows.Controls.Button btn && int.TryParse(btn.Tag?.ToString(), out int lvl))
         {
-            var (ok, msg) = await WindowsAdBlockService.ApplyAdBlockAsync(lvl);
+            var adLvl = (WinAdBlockLevel)Math.Clamp(lvl, 0, 2);
+            var (ok, msg) = await _adBlockSvc.ApplyAsync(adLvl);
             RefreshAdBlockUI(lvl);
             TxtAdBlockStatus.Text = msg;
             if (!ok && msg.Contains("Admin", StringComparison.OrdinalIgnoreCase))
@@ -552,7 +559,7 @@ public partial class MainWindow : Window
     {
         string d = TxtWhitelistDomain.Text.Trim();
         if (string.IsNullOrEmpty(d)) return;
-        WindowsAdBlockService.AddWhitelistDomain(d);
+        _adBlockSvc.AddWhitelist(d);
         TxtWhitelistDomain.Clear();
         TxtAdBlockStatus.Text = $"Đã thêm {d} vào danh sách ngoại lệ.";
     }
@@ -592,13 +599,13 @@ public partial class MainWindow : Window
     // SkyLink (cuối danh sách)
     private void RefreshPeersList()
     {
-        var list = _skyLinkSvc.GetPeersSnapshot().Select(p => $"💻 {p.Name} ({p.Host})").ToList();
+        var list = _skyLinkSvc.GetPeers().Select(p => $"💻 {p.Name} ({p.Host})").ToList();
         ListPeers.ItemsSource = list.Count > 0 ? list : new List<string> { "Chưa thấy máy Mac nào cùng Wi-Fi/LAN..." };
     }
 
     private void BtnToggleSkyLink_Click(object sender, RoutedEventArgs e)
     {
-        if (_skyLinkSvc.IsEnabled)
+        if (_skyLinkSvc.IsRunning)
         {
             _skyLinkSvc.Stop();
             BtnToggleSkyLink.Content = "Đang Tắt";
@@ -621,8 +628,7 @@ public partial class MainWindow : Window
 
     private void BtnNewPin_Click(object sender, RoutedEventArgs e)
     {
-        _skyLinkSvc.SetPin(Random.Shared.Next(100000, 999999).ToString());
-        TxtSkyLinkPin.Text = _skyLinkSvc.PairingPin;
+        TxtSkyLinkPin.Text = _skyLinkSvc.RegeneratePin();
     }
 
     private void BtnToggleManualIp_Click(object sender, RoutedEventArgs e)
@@ -636,17 +642,17 @@ public partial class MainWindow : Window
         RefreshPeersList();
     }
 
-    private void BtnSendHandoff_Click(object sender, RoutedEventArgs e)
+    private async void BtnSendHandoff_Click(object sender, RoutedEventArgs e)
     {
-        _skyLinkSvc.SendHandoffUrl(TxtHandoffUrl.Text);
+        await _skyLinkSvc.SendHandoffUrlAsync(TxtHandoffUrl.Text);
         TxtHandoffUrl.Clear();
     }
 
-    private void BtnSendFileToMac_Click(object sender, RoutedEventArgs e)
+    private async void BtnSendFileToMac_Click(object sender, RoutedEventArgs e)
     {
         var dlg = new Microsoft.Win32.OpenFileDialog { Title = "Chọn tệp gửi sang máy Mac (≤ 15 MB)" };
         if (dlg.ShowDialog() == true)
-            _skyLinkSvc.SendFileToPeers(dlg.FileName);
+            await _skyLinkSvc.SendFileAsync(dlg.FileName);
     }
 
     private void ChkEnableMobileQr_Changed(object sender, RoutedEventArgs e)
@@ -658,20 +664,8 @@ public partial class MainWindow : Window
 
     private void RenderMobileQr()
     {
-        string url = _skyLinkSvc.MobileQrUrl;
-        TxtMobileUrl.Text = url;
-        using var gen = new QRCodeGenerator();
-        using var data = gen.CreateQrCode(url, QRCodeGenerator.ECCLevel.Q);
-        var pngQr = new PngByteQRCode(data);
-        byte[] bytes = pngQr.GetGraphic(10);
-        using var ms = new MemoryStream(bytes);
-        var img = new BitmapImage();
-        img.BeginInit();
-        img.CacheOption = BitmapCacheOption.OnLoad;
-        img.StreamSource = ms;
-        img.EndInit();
-        img.Freeze();
-        ImgMobileQr.Source = img;
+        TxtMobileUrl.Text = _skyLinkSvc.GetMobilePortalUrl();
+        ImgMobileQr.Source = _skyLinkSvc.GenerateMobilePortalQrImage();
     }
 
     // MARK: - Tab 3: Startup
