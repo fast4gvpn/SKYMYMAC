@@ -87,6 +87,23 @@ struct HardwareTests {
                 level: 80, limit: 80, isLimitEnabled: true, isTopUp: false, isPluggedIn: false, currentlyBlocked: false
             ) == .noAction
         )
+
+        // Force enforcement (e.g. wake from sleep): holds AC bypass at 79% (sailing), re-asserts block at 80%, and unblocks at <= 77%
+        #expect(
+            ChargeDecision.evaluate(
+                level: 79, limit: 80, isLimitEnabled: true, isTopUp: false, isPluggedIn: true, currentlyBlocked: true, force: true
+            ) == .noAction
+        )
+        #expect(
+            ChargeDecision.evaluate(
+                level: 80, limit: 80, isLimitEnabled: true, isTopUp: false, isPluggedIn: true, currentlyBlocked: true, force: true
+            ) == .blockCharging(limit: 80)
+        )
+        #expect(
+            ChargeDecision.evaluate(
+                level: 75, limit: 80, isLimitEnabled: true, isTopUp: false, isPluggedIn: true, currentlyBlocked: true, force: true
+            ) == .allowCharging
+        )
     }
 
     @Test

@@ -72,10 +72,11 @@ public enum ChargeDecision {
         isCharging: Bool = false,
         currentlyBlocked: Bool,
         hysteresis: Int = 3,
-        dischargeMargin: Int = 0
+        dischargeMargin: Int = 0,
+        force: Bool = false
     ) -> ChargeAction {
         guard isLimitEnabled && !isTopUp else {
-            return (currentlyBlocked || isDischarging) ? .allowCharging : .noAction
+            return (force || currentlyBlocked || isDischarging) ? .allowCharging : .noAction
         }
 
         // CRITICAL: While actively discharging (CHIE=08 / CH0I=01), macOS reports isPluggedIn == false
@@ -98,7 +99,7 @@ public enum ChargeDecision {
         }
 
         if level >= limit {
-            if !currentlyBlocked || isCharging {
+            if force || !currentlyBlocked || isCharging {
                 return .blockCharging(limit: limit)
             }
             return .noAction
@@ -302,9 +303,9 @@ public final class BatteryManager: ObservableObject, SkyModule {
 
         hasBattery = foundBattery
         if foundBattery {
-            readSmartBatteryProperties()
             isChargeBlocked = SMCClient.shared.isChargingBypassedInSMC()
             isDischargingToLimit = SMCClient.shared.isAdapterDisabledInSMC()
+            readSmartBatteryProperties()
             applyAutoPowerProfileIfNeeded()
             enforceChargePolicy(force: false)
         }
@@ -370,8 +371,15 @@ public final class BatteryManager: ObservableObject, SkyModule {
         let voltageMV = (dict["Voltage"] as? Int) ?? 0
         let rawAmps = (dict["InstantAmperage"] as? Int) ?? (dict["Amperage"] as? Int) ?? 0
         var batWatts = (Double(rawAmps) * Double(voltageMV)) / 1_000_000.0
-        if abs(batWatts) < 0.05, let ppbr = SMCClient.shared.readFloat(key: "PPBR"), ppbr >= 0, ppbr < 120 {
-            batWatts = isDischargingToLimit || !isPluggedIn ? -ppbr : (isCharging ? ppbr : ppbr * 0.25)
+        if isPluggedIn && !isDischargingToLimit && (!isCharging || isChargeBlocked) && abs(batWatts) < 0.6 {
+            // True AC Bypass (0 mA battery current): never synthesize PPBR ADC idle noise!
+            batWatts = 0.0
+        } else if abs(batWatts) < 0.05, let ppbr = SMCClient.shared.readFloat(key: "PPBR"), ppbr >= 0, ppbr < 120 {
+            if isDischargingToLimit || !isPluggedIn {
+                batWatts = -ppbr
+            } else if isCharging && !isChargeBlocked {
+                batWatts = ppbr
+            }
         }
         batteryPowerWatts = (abs(batWatts) < 160.0) ? batWatts : 0
 
@@ -430,8 +438,9 @@ public final class BatteryManager: ObservableObject, SkyModule {
             isDischarging: isDischargingToLimit,
             isPluggedIn: isPluggedIn,
             isCharging: isCharging,
-            currentlyBlocked: force ? (!isChargeLimitEnabled || isTopUpActive) : isChargeBlocked,
-            dischargeMargin: force ? 0 : 1
+            currentlyBlocked: isChargeBlocked,
+            dischargeMargin: 1,
+            force: force
         )
 
         switch action {

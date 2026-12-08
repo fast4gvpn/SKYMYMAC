@@ -1009,20 +1009,30 @@ private struct PowerFlowCardSection: View {
     }
 
     private var batteryFlowColor: Color {
-        if battery.batteryPowerWatts > 0.4 { return Tone.good }
-        if battery.batteryPowerWatts < -0.4 { return Tone.warn }
-        return Tone.muted
+        if battery.isDischargingToLimit || !battery.isPluggedIn {
+            return Tone.warn
+        }
+        if battery.isChargeBlocked || !battery.isCharging {
+            return battery.batteryPowerWatts < -1.0 ? Tone.warn : Tone.accent
+        }
+        return Tone.good
     }
 
     private var batteryFlowLabel: String {
         let w = battery.batteryPowerWatts
-        if w > 0.4 {
-            return String(format: "+%.2f W · ", w) + tr("Đang sạc vào", "Charging")
+        if battery.isDischargingToLimit {
+            return String(format: "%.2f W · ", -abs(w)) + tr("Đang xả pin về ngưỡng", "Discharging to limit")
         }
-        if w < -0.4 {
-            return String(format: "%.2f W · ", w) + tr("Đang xả pin", "Discharging")
+        if !battery.isPluggedIn {
+            return String(format: "%.2f W · ", -abs(w)) + tr("Đang dùng Pin", "On Battery")
         }
-        return String(format: "%.2f W · ", abs(w)) + tr("Đã ngắt sạc", "Paused")
+        if battery.isChargeBlocked || !battery.isCharging {
+            if w < -1.0 {
+                return String(format: "%.2f W · ", w) + tr("Trợ tải từ Pin", "Peak Battery Assist")
+            }
+            return "0.00 W · " + tr("Dùng nguồn trực tiếp (Đã ngắt sạc)", "Direct AC Power (Paused)")
+        }
+        return String(format: "+%.2f W · ", max(0.05, abs(w))) + tr("Đang sạc vào Pin", "Charging")
     }
 }
 
