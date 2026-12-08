@@ -1,0 +1,833 @@
+import Foundation
+import AppKit
+import SwiftUI
+import Combine
+
+public struct LyricLineItem: Equatable, Sendable {
+    public let timeSecs: Double
+    public let text: String
+}
+
+public struct NowPlayingState: Equatable, Sendable {
+    public var hasSession: Bool = false
+    public var isPlaying: Bool = false
+    public var title: String = ""
+    public var artist: String = ""
+    public var album: String = ""
+    public var appName: String = ""
+    public var durationSecs: Double = 0
+    public var positionSecs: Double = 0
+    public var artURL: String = ""
+    public var artBase64: String = ""
+
+    public var trackKey: String {
+        "\(title)|\(artist)"
+    }
+}
+
+public enum DynamicIslandDisplayMode: Int, CaseIterable, Sendable {
+    case alwaysVisible = 0
+    case mediaOrHoverOnly = 1
+
+    @MainActor
+    public var title: String {
+        switch self {
+        case .alwaysVisible: return tr("Luôn hiện ở tai thỏ", "Always Visible")
+        case .mediaOrHoverOnly: return tr("Hiện khi phát nhạc / rê chuột", "Media or Hover Only")
+        }
+    }
+}
+
+public enum LRCLyricsParser {
+    /// Parses standard `[mm:ss.xx]` or `[mm:ss]` LRC text into sorted `LyricLineItem`s.
+    public static func parse(_ lrc: String) -> [LyricLineItem] {
+        var result: [LyricLineItem] = []
+        for rawLine in lrc.split(whereSeparator: \.isNewline) {
+            let line = rawLine.trimmingCharacters(in: .whitespaces)
+            guard line.hasPrefix("[") else { continue }
+            var cursor = line.startIndex
+            var timestamps: [Double] = []
+
+            while cursor < line.endIndex, line[cursor] == "[" {
+                guard let closeIdx = line[cursor...].firstIndex(of: "]") else { break }
+                let tag = String(line[line.index(after: cursor)..<closeIdx])
+                if let t = parseTimestamp(tag) {
+                    timestamps.append(t)
+                }
+                cursor = line.index(after: closeIdx)
+            }
+
+            guard !timestamps.isEmpty else { continue }
+            let text = String(line[cursor...]).trimmingCharacters(in: .whitespaces)
+            for t in timestamps {
+                result.append(LyricLineItem(timeSecs: t, text: text))
+            }
+        }
+        return result.sorted { $0.timeSecs < $1.timeSecs }
+    }
+
+    private static func parseTimestamp(_ tag: String) -> Double? {
+        let parts = tag.split(separator: ":")
+        guard parts.count == 2,
+              let mins = Double(parts[0]),
+              let secs = Double(parts[1].replacingOccurrences(of: ",", with: ".")) else {
+            return nil
+        }
+        return max(0, mins * 60.0 + secs)
+    }
+
+    public static func activeLine(in lines: [LyricLineItem], at positionSecs: Double) -> String? {
+        guard !lines.isEmpty else { return nil }
+        var lo = 0
+        var hi = lines.count - 1
+        var best = -1
+        while lo <= hi {
+            let mid = (lo + hi) / 2
+            if lines[mid].timeSecs <= positionSecs + 0.15 {
+                best = mid
+                lo = mid + 1
+            } else {
+                hi = mid - 1
+            }
+        }
+        guard best >= 0 else { return nil }
+        let txt = lines[best].text
+        return txt.isEmpty ? nil : txt
+    }
+}
+
+/// Liquid Glass Dynamic Island around the MacBook Notch (inspired by DynamicRust) with Live Synced Lyrics, Media Controls, Clock, System Telemetry, and SkyMyMac Quick Actions.
+@MainActor
+public final class DynamicIslandManager: ObservableObject, SkyModule {
+    public static let shared = DynamicIslandManager()
+    public let moduleID = "dynamic_island"
+
+    @Published public var isEnabled: Bool {
+        didSet {
+            UserDefaults.standard.set(isEnabled, forKey: "skymymac_island_enabled")
+            if isEnabled {
+                showIsland()
+            } else {
+                hideIsland()
+            }
+        }
+    }
+
+    @Published public var displayMode: DynamicIslandDisplayMode {
+        didSet {
+            UserDefaults.standard.set(displayMode.rawValue, forKey: "skymymac_island_mode")
+            updateWindowGeometry(animated: true)
+        }
+    }
+
+    @Published public var showLyrics: Bool {
+        didSet {
+            UserDefaults.standard.set(showLyrics, forKey: "skymymac_island_lyrics")
+            if showLyrics && nowPlaying.hasSession {
+                fetchLyricsIfNeeded(for: nowPlaying)
+            }
+        }
+    }
+
+    @Published public var expandOnHover: Bool {
+        didSet {
+            UserDefaults.standard.set(expandOnHover, forKey: "skymymac_island_hover")
+        }
+    }
+
+    @Published public var hideInFullscreen: Bool {
+        didSet {
+            UserDefaults.standard.set(hideInFullscreen, forKey: "skymymac_island_hide_fs")
+        }
+    }
+
+    @Published public var isExpanded: Bool = false {
+        didSet {
+            updateWindowGeometry(animated: true)
+        }
+    }
+
+    @Published public private(set) var nowPlaying = NowPlayingState()
+    @Published public private(set) var albumArtImage: NSImage?
+    @Published public private(set) var lyricLines: [LyricLineItem] = []
+    @Published public private(set) var currentLyricText: String?
+    @Published public private(set) var currentTimeLabel: String = ""
+    @Published public private(set) var cpuUsagePercent: Int = 0
+    @Published public private(set) var eqHeights: [CGFloat] = [0.35, 0.75, 0.55, 0.85]
+
+    private var panel: NSPanel?
+    private var hostingView: NSHostingView<DynamicIslandRootView>?
+    private var pollTimer: Timer?
+    private var animTimer: Timer?
+    private var hoverCollapseWork: DispatchWorkItem?
+    private var lastPositionAnchorDate: Date = Date()
+    private var lastArtKey: String = ""
+    private var lastLyricsKey: String = ""
+    private var lyricsCache: [String: [LyricLineItem]] = [:]
+    private var isQueryingMedia = false
+
+    private static let timeFormatter: DateFormatter = {
+        let df = DateFormatter()
+        df.dateFormat = "HH:mm"
+        return df
+    }()
+
+    private init() {
+        if UserDefaults.standard.object(forKey: "skymymac_island_enabled") != nil {
+            self.isEnabled = UserDefaults.standard.bool(forKey: "skymymac_island_enabled")
+        } else {
+            self.isEnabled = true
+        }
+        let rawMode = UserDefaults.standard.integer(forKey: "skymymac_island_mode")
+        self.displayMode = DynamicIslandDisplayMode(rawValue: rawMode) ?? .alwaysVisible
+
+        if UserDefaults.standard.object(forKey: "skymymac_island_lyrics") != nil {
+            self.showLyrics = UserDefaults.standard.bool(forKey: "skymymac_island_lyrics")
+        } else {
+            self.showLyrics = true
+        }
+        if UserDefaults.standard.object(forKey: "skymymac_island_hover") != nil {
+            self.expandOnHover = UserDefaults.standard.bool(forKey: "skymymac_island_hover")
+        } else {
+            self.expandOnHover = true
+        }
+        if UserDefaults.standard.object(forKey: "skymymac_island_hide_fs") != nil {
+            self.hideInFullscreen = UserDefaults.standard.bool(forKey: "skymymac_island_hide_fs")
+        } else {
+            self.hideInFullscreen = true
+        }
+        currentTimeLabel = Self.timeFormatter.string(from: Date())
+    }
+
+    public func start() {
+        if isEnabled {
+            showIsland()
+        }
+    }
+
+    public func stop() {
+        hideIsland()
+    }
+
+    public func setHovered(_ hovering: Bool) {
+        hoverCollapseWork?.cancel()
+        if hovering {
+            if expandOnHover && !isExpanded {
+                withAnimation(.spring(response: 0.34, dampingFraction: 0.78)) {
+                    isExpanded = true
+                }
+            }
+        } else if isExpanded {
+            let work = DispatchWorkItem { [weak self] in
+                Task { @MainActor [weak self] in
+                    withAnimation(.spring(response: 0.34, dampingFraction: 0.82)) {
+                        self?.isExpanded = false
+                    }
+                }
+            }
+            hoverCollapseWork = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.45, execute: work)
+        }
+    }
+
+    public func toggleExpanded() {
+        hoverCollapseWork?.cancel()
+        withAnimation(.spring(response: 0.34, dampingFraction: 0.78)) {
+            isExpanded.toggle()
+        }
+    }
+
+    // MARK: - Media Controls (AppleScript + Hardware Media Key Fallback)
+
+    public func togglePlayPause() {
+        if !sendAppleScriptMediaCommand("playpause") {
+            Self.postMediaKey(nxKeyType: 16) // NX_KEYTYPE_PLAY
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak self] in
+            self?.pollMediaAndClock()
+        }
+    }
+
+    public func nextTrack() {
+        if !sendAppleScriptMediaCommand("next track") {
+            Self.postMediaKey(nxKeyType: 17) // NX_KEYTYPE_NEXT
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
+            self?.pollMediaAndClock()
+        }
+    }
+
+    public func previousTrack() {
+        if !sendAppleScriptMediaCommand("previous track") {
+            Self.postMediaKey(nxKeyType: 18) // NX_KEYTYPE_PREVIOUS
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
+            self?.pollMediaAndClock()
+        }
+    }
+
+    private func sendAppleScriptMediaCommand(_ cmd: String) -> Bool {
+        let appName = nowPlaying.appName
+        guard appName == "Spotify" || appName == "Apple Music" else { return false }
+        let targetApp = (appName == "Apple Music") ? "Music" : "Spotify"
+        let script = "tell application \"\(targetApp)\" to \(cmd)"
+        DispatchQueue.global(qos: .userInitiated).async {
+            let p = Process()
+            p.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+            p.arguments = ["-e", script]
+            try? p.run()
+        }
+        return true
+    }
+
+    private nonisolated static func postMediaKey(nxKeyType: Int32) {
+        func doKey(down: Bool) {
+            let flags = NSEvent.ModifierFlags(rawValue: down ? 0xa00 : 0xb00)
+            let data1 = Int((nxKeyType << 16) | (down ? 0xa00 : 0xb00))
+            let ev = NSEvent.otherEvent(
+                with: .systemDefined,
+                location: .zero,
+                modifierFlags: flags,
+                timestamp: 0,
+                windowNumber: 0,
+                context: nil,
+                subtype: 8,
+                data1: data1,
+                data2: -1
+            )
+            ev?.cgEvent?.post(tap: .cghidEventTap)
+        }
+        doKey(down: true)
+        doKey(down: false)
+    }
+
+    // MARK: - Window Lifecycle & Notch Geometry
+
+    private func showIsland() {
+        if panel == nil {
+            let rootView = DynamicIslandRootView(manager: self)
+            let host = NSHostingView(rootView: rootView)
+            host.wantsLayer = true
+            host.layer?.backgroundColor = NSColor.clear.cgColor
+
+            let p = NSPanel(
+                contentRect: computeTargetRect(),
+                styleMask: [.borderless, .nonactivatingPanel],
+                backing: .buffered,
+                defer: false
+            )
+            p.isFloatingPanel = true
+            p.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.mainMenuWindow)) + 3)
+            p.collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary, .ignoresCycle]
+            p.backgroundColor = .clear
+            p.isOpaque = false
+            p.hasShadow = false
+            p.hidesOnDeactivate = false
+            p.contentView = host
+            self.hostingView = host
+            self.panel = p
+        }
+        updateWindowGeometry(animated: false)
+        panel?.orderFrontRegardless()
+        startTimers()
+        pollMediaAndClock()
+    }
+
+    private func hideIsland() {
+        pollTimer?.invalidate()
+        pollTimer = nil
+        animTimer?.invalidate()
+        animTimer = nil
+        panel?.orderOut(nil)
+    }
+
+    private func computeTargetRect() -> NSRect {
+        let screen = NSScreen.main ?? NSScreen.screens.first
+        guard let screen else { return NSRect(x: 400, y: 800, width: 320, height: 38) }
+
+        let frame = screen.frame
+        let topInset = screen.safeAreaInsets.top
+        let hasNotch = topInset > 0
+
+        let collapsedW: CGFloat = hasNotch ? 296 : 230
+        let collapsedH: CGFloat = hasNotch ? max(32, min(38, topInset - 1)) : 32
+        let expandedW: CGFloat = 392
+        let expandedH: CGFloat = showLyrics && currentLyricText != nil ? 214 : 184
+
+        let shouldHide = (displayMode == .mediaOrHoverOnly && !nowPlaying.hasSession && !isExpanded)
+        let w = shouldHide ? 120 : (isExpanded ? expandedW : collapsedW)
+        let h = shouldHide ? 6 : (isExpanded ? expandedH : collapsedH)
+
+        let x = frame.midX - w / 2.0
+        let y = frame.maxY - h - (hasNotch ? 0 : 4)
+        return NSRect(x: x, y: y, width: w, height: h)
+    }
+
+    private func updateWindowGeometry(animated: Bool) {
+        guard isEnabled, let panel else { return }
+
+        if hideInFullscreen, let screen = NSScreen.main {
+            let isLikelyFullscreen = (screen.visibleFrame.height >= screen.frame.height - 2) && (NSApp.isActive == false)
+            if isLikelyFullscreen && !isExpanded {
+                panel.alphaValue = 0
+                return
+            }
+        }
+        let shouldHideIdle = (displayMode == .mediaOrHoverOnly && !nowPlaying.hasSession && !isExpanded)
+        panel.alphaValue = shouldHideIdle ? 0.01 : 1.0
+
+        let rect = computeTargetRect()
+        if animated {
+            NSAnimationContext.runAnimationGroup { ctx in
+                ctx.duration = 0.26
+                ctx.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                panel.animator().setFrame(rect, display: true)
+            }
+        } else {
+            panel.setFrame(rect, display: true)
+        }
+    }
+
+    // MARK: - Polling, Clock, EQ & Live Lyrics
+
+    private func startTimers() {
+        pollTimer?.invalidate()
+        let pTimer = Timer(timeInterval: 1.5, repeats: true) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.pollMediaAndClock()
+            }
+        }
+        RunLoop.main.add(pTimer, forMode: .common)
+        pollTimer = pTimer
+
+        animTimer?.invalidate()
+        let aTimer = Timer(timeInterval: 0.16, repeats: true) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.tickPlaybackAndEQ()
+            }
+        }
+        RunLoop.main.add(aTimer, forMode: .common)
+        animTimer = aTimer
+    }
+
+    private func tickPlaybackAndEQ() {
+        guard isEnabled else { return }
+        if nowPlaying.hasSession && nowPlaying.isPlaying {
+            let elapsed = Date().timeIntervalSince(lastPositionAnchorDate)
+            let estimatedPos = nowPlaying.positionSecs + elapsed
+            if let line = LRCLyricsParser.activeLine(in: lyricLines, at: estimatedPos) {
+                if currentLyricText != line {
+                    currentLyricText = line
+                    if isExpanded { updateWindowGeometry(animated: true) }
+                }
+            }
+            eqHeights = [
+                CGFloat.random(in: 0.25...0.95),
+                CGFloat.random(in: 0.30...1.00),
+                CGFloat.random(in: 0.22...0.90),
+                CGFloat.random(in: 0.35...0.98)
+            ]
+        }
+    }
+
+    private func pollMediaAndClock() {
+        currentTimeLabel = Self.timeFormatter.string(from: Date())
+        cpuUsagePercent = Int(SystemMonitorManager.shared.cpuUsagePercent.rounded())
+        guard !isQueryingMedia else { return }
+        isQueryingMedia = true
+
+        DispatchQueue.global(qos: .utility).async {
+            let fetched = Self.queryActiveMediaSession()
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.isQueryingMedia = false
+                let changedTrack = fetched.trackKey != self.nowPlaying.trackKey
+                self.nowPlaying = fetched
+                self.lastPositionAnchorDate = Date()
+
+                if changedTrack {
+                    self.updateAlbumArt(for: fetched)
+                    if self.showLyrics {
+                        self.fetchLyricsIfNeeded(for: fetched)
+                    } else {
+                        self.lyricLines = []
+                        self.currentLyricText = nil
+                    }
+                    self.updateWindowGeometry(animated: true)
+                }
+            }
+        }
+    }
+
+    private nonisolated static func queryActiveMediaSession() -> NowPlayingState {
+        // 1. Try `media-control get` if user has media-control CLI installed (supports Chrome/YouTube/all players)
+        for mcPath in ["/opt/homebrew/bin/media-control", "/usr/local/bin/media-control"] {
+            if FileManager.default.isExecutableFile(atPath: mcPath) {
+                let p = Process()
+                p.executableURL = URL(fileURLWithPath: mcPath)
+                p.arguments = ["get"]
+                let pipe = Pipe()
+                p.standardOutput = pipe
+                p.standardError = FileHandle.nullDevice
+                if (try? p.run()) != nil {
+                    p.waitUntilExit()
+                    if p.terminationStatus == 0,
+                       let json = try? JSONSerialization.jsonObject(with: pipe.fileHandleForReading.readDataToEndOfFile()) as? [String: Any],
+                       let title = (json["title"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
+                       !title.isEmpty {
+                        let bundle = (json["bundleIdentifier"] as? String) ?? ""
+                        let friendly: String = {
+                            if bundle.localizedCaseInsensitiveContains("spotify") { return "Spotify" }
+                            if bundle.localizedCaseInsensitiveContains("music") { return "Apple Music" }
+                            if bundle.localizedCaseInsensitiveContains("chrome") { return "Chrome" }
+                            if bundle.localizedCaseInsensitiveContains("safari") { return "Safari" }
+                            return "Media"
+                        }()
+                        return NowPlayingState(
+                            hasSession: true,
+                            isPlaying: (json["playing"] as? Bool) ?? false,
+                            title: title,
+                            artist: (json["artist"] as? String) ?? "",
+                            album: (json["album"] as? String) ?? "",
+                            appName: friendly,
+                            durationSecs: max(0, (json["duration"] as? Double) ?? 0),
+                            positionSecs: max(0, (json["elapsedTime"] as? Double) ?? 0),
+                            artURL: "",
+                            artBase64: (json["artworkData"] as? String) ?? ""
+                        )
+                    }
+                }
+            }
+        }
+
+        // 2. Native zero-dependency batched AppleScript checking ONLY already-running Spotify / Music
+        let script = #"""
+        set TAB to ASCII character 9
+        if application "Spotify" is running then
+            try
+                tell application "Spotify"
+                    set st to player state as string
+                    if st is "playing" or st is "paused" then
+                        return "Spotify" & TAB & st & TAB & (name of current track) & TAB & (artist of current track) & TAB & (album of current track) & TAB & ((duration of current track) / 1000) & TAB & (player position) & TAB & (artwork url of current track)
+                    end if
+                end tell
+            end try
+        end if
+        if application "Music" is running then
+            try
+                tell application "Music"
+                    set st to player state as string
+                    if st is "playing" or st is "paused" then
+                        return "Apple Music" & TAB & st & TAB & (name of current track) & TAB & (artist of current track) & TAB & (album of current track) & TAB & (duration of current track) & TAB & (player position) & TAB & ""
+                    end if
+                end tell
+            end try
+        end if
+        return ""
+        """#
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+        p.arguments = ["-e", script]
+        let pipe = Pipe()
+        p.standardOutput = pipe
+        p.standardError = FileHandle.nullDevice
+        guard (try? p.run()) != nil else { return NowPlayingState() }
+        p.waitUntilExit()
+        let out = String(data: pipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8)?
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let parts = out.split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
+        guard parts.count >= 7, !parts[2].isEmpty else { return NowPlayingState() }
+        let dur = Double(parts[5].replacingOccurrences(of: ",", with: ".")) ?? 0
+        let pos = Double(parts[6].replacingOccurrences(of: ",", with: ".")) ?? 0
+        return NowPlayingState(
+            hasSession: true,
+            isPlaying: parts[1] == "playing",
+            title: parts[2],
+            artist: parts[3],
+            album: parts[4],
+            appName: parts[0],
+            durationSecs: max(0, dur),
+            positionSecs: max(0, pos),
+            artURL: parts.count >= 8 ? parts[7] : "",
+            artBase64: ""
+        )
+    }
+
+    private func updateAlbumArt(for state: NowPlayingState) {
+        let artKey = "\(state.trackKey)|\(state.artURL)|\(state.artBase64.count)"
+        guard artKey != lastArtKey else { return }
+        lastArtKey = artKey
+
+        if !state.artBase64.isEmpty, let data = Data(base64Encoded: state.artBase64), let img = NSImage(data: data) {
+            albumArtImage = img
+            return
+        }
+        if !state.artURL.isEmpty, let url = URL(string: state.artURL) {
+            Task {
+                if let (data, _) = try? await URLSession.shared.data(from: url), let img = NSImage(data: data) {
+                    await MainActor.run {
+                        self.albumArtImage = img
+                    }
+                }
+            }
+            return
+        }
+        albumArtImage = nil
+    }
+
+    private func fetchLyricsIfNeeded(for state: NowPlayingState) {
+        guard state.hasSession, !state.title.isEmpty else {
+            lyricLines = []
+            currentLyricText = nil
+            return
+        }
+        let key = state.trackKey
+        if let cached = lyricsCache[key] {
+            lyricLines = cached
+            currentLyricText = LRCLyricsParser.activeLine(in: cached, at: state.positionSecs)
+            return
+        }
+        guard key != lastLyricsKey else { return }
+        lastLyricsKey = key
+        lyricLines = []
+        currentLyricText = nil
+
+        let title = state.title
+        let artist = state.artist
+        let album = state.album
+        let duration = state.durationSecs
+
+        Task {
+            var comps = URLComponents(string: "https://lrclib.net/api/get")!
+            var items = [
+                URLQueryItem(name: "track_name", value: title),
+                URLQueryItem(name: "artist_name", value: artist)
+            ]
+            if !album.isEmpty { items.append(URLQueryItem(name: "album_name", value: album)) }
+            if duration >= 15 { items.append(URLQueryItem(name: "duration", value: String(Int(duration.rounded())))) }
+            comps.queryItems = items
+
+            guard let url = comps.url,
+                  let (data, resp) = try? await URLSession.shared.data(from: url),
+                  let http = resp as? HTTPURLResponse,
+                  (200...299).contains(http.statusCode),
+                  let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let synced = json["syncedLyrics"] as? String,
+                  !synced.isEmpty else {
+                return
+            }
+            let parsed = LRCLyricsParser.parse(synced)
+            await MainActor.run {
+                self.lyricsCache[key] = parsed
+                if self.nowPlaying.trackKey == key {
+                    self.lyricLines = parsed
+                    self.currentLyricText = LRCLyricsParser.activeLine(in: parsed, at: self.nowPlaying.positionSecs)
+                }
+            }
+        }
+    }
+}
+
+// MARK: - SwiftUI Liquid Glass Notch View
+
+private struct DynamicIslandRootView: View {
+    @ObservedObject var manager: DynamicIslandManager
+    @ObservedObject var battery: BatteryManager = .shared
+    @ObservedObject var audio: AudioDeviceManager = .shared
+
+    var body: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: manager.isExpanded ? 24 : 18, style: .continuous)
+                .fill(.ultraThinMaterial)
+                .overlay(
+                    RoundedRectangle(cornerRadius: manager.isExpanded ? 24 : 18, style: .continuous)
+                        .fill(Color.black.opacity(0.68))
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: manager.isExpanded ? 24 : 18, style: .continuous)
+                        .stroke(Color.white.opacity(manager.isExpanded ? 0.16 : 0.10), lineWidth: 1)
+                )
+
+            if manager.isExpanded {
+                expandedContent
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 10)
+            } else {
+                collapsedContent
+                    .padding(.horizontal, 12)
+            }
+        }
+        .shadow(color: Color.black.opacity(0.42), radius: manager.isExpanded ? 16 : 6, y: 4)
+        .onHover { manager.setHovered($0) }
+        .onTapGesture { manager.toggleExpanded() }
+    }
+
+    private var collapsedContent: some View {
+        HStack(spacing: 8) {
+            if manager.nowPlaying.hasSession {
+                if let art = manager.albumArtImage {
+                    Image(nsImage: art)
+                        .resizable()
+                        .aspectRatio(contentMode: .fill)
+                        .frame(width: 20, height: 20)
+                        .clipShape(RoundedRectangle(cornerRadius: 5))
+                } else {
+                    Image(systemName: "music.note")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundColor(.cyan)
+                }
+                Text(manager.nowPlaying.title)
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundColor(.white)
+                    .lineLimit(1)
+                    .frame(maxWidth: 110, alignment: .leading)
+            } else {
+                Image(systemName: "bolt.fill")
+                    .font(.system(size: 10.5))
+                    .foregroundColor(.cyan)
+                Text("SkyMyMac")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundColor(.white.opacity(0.9))
+            }
+
+            Spacer(minLength: 10)
+
+            if manager.nowPlaying.hasSession && manager.nowPlaying.isPlaying {
+                HStack(spacing: 2) {
+                    ForEach(0..<4, id: \.self) { idx in
+                        Capsule()
+                            .fill(Color.cyan)
+                            .frame(width: 2.5, height: max(4, 14 * manager.eqHeights[idx]))
+                    }
+                }
+                .frame(height: 15)
+            } else {
+                Text(manager.currentTimeLabel)
+                    .font(.system(size: 11, weight: .medium, design: .monospaced))
+                    .foregroundColor(.white.opacity(0.85))
+            }
+        }
+    }
+
+    private var expandedContent: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            // Top bar: System pills + Time
+            HStack(spacing: 8) {
+                HStack(spacing: 4) {
+                    Image(systemName: "bolt.fill").font(.system(size: 9.5)).foregroundColor(.cyan)
+                    Text("SkyIsland")
+                        .font(.system(size: 10.5, weight: .bold))
+                        .foregroundColor(.white)
+                }
+                Spacer()
+                Text("CPU \(manager.cpuUsagePercent)%")
+                    .font(.system(size: 10, design: .monospaced))
+                    .foregroundColor(.white.opacity(0.75))
+                if battery.hasBattery {
+                    Text("🔋 \(battery.currentLevel)%")
+                        .font(.system(size: 10, design: .monospaced))
+                        .foregroundColor(.green)
+                }
+                Text(manager.currentTimeLabel)
+                    .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
+                    .foregroundColor(.white.opacity(0.9))
+            }
+
+            // Now Playing Row
+            HStack(spacing: 10) {
+                Group {
+                    if let art = manager.albumArtImage {
+                        Image(nsImage: art)
+                            .resizable()
+                            .aspectRatio(contentMode: .fill)
+                    } else {
+                        ZStack {
+                            RoundedRectangle(cornerRadius: 10).fill(Color.white.opacity(0.08))
+                            Image(systemName: "music.note.list")
+                                .font(.system(size: 18))
+                                .foregroundColor(.cyan)
+                        }
+                    }
+                }
+                .frame(width: 46, height: 46)
+                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(manager.nowPlaying.hasSession ? manager.nowPlaying.title : tr("Chưa phát nhạc", "Nothing Playing"))
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundColor(.white)
+                        .lineLimit(1)
+                    Text(manager.nowPlaying.hasSession
+                         ? (manager.nowPlaying.artist.isEmpty ? manager.nowPlaying.appName : "\(manager.nowPlaying.artist) • \(manager.nowPlaying.appName)")
+                         : tr("Mở Spotify / Apple Music để đồng bộ lời", "Open Spotify / Apple Music for Live Lyrics"))
+                        .font(.system(size: 11))
+                        .foregroundColor(.white.opacity(0.68))
+                        .lineLimit(1)
+                }
+
+                Spacer()
+
+                HStack(spacing: 8) {
+                    Button(action: { manager.previousTrack() }) {
+                        Image(systemName: "backward.fill").font(.system(size: 13)).foregroundColor(.white)
+                    }.buttonStyle(.plain)
+
+                    Button(action: { manager.togglePlayPause() }) {
+                        Image(systemName: manager.nowPlaying.isPlaying ? "pause.circle.fill" : "play.circle.fill")
+                            .font(.system(size: 26))
+                            .foregroundColor(.white)
+                    }.buttonStyle(.plain)
+
+                    Button(action: { manager.nextTrack() }) {
+                        Image(systemName: "forward.fill").font(.system(size: 13)).foregroundColor(.white)
+                    }.buttonStyle(.plain)
+                }
+            }
+
+            // Live Synced Lyric Line
+            if manager.showLyrics, let lyric = manager.currentLyricText {
+                Text("♪ \(lyric)")
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .foregroundColor(Color(red: 0.48, green: 0.92, blue: 1.0))
+                    .lineLimit(2)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 5)
+                    .background(RoundedRectangle(cornerRadius: 8).fill(Color.white.opacity(0.08)))
+            }
+
+            // SkyMyMac Quick Action Strip
+            HStack(spacing: 6) {
+                islandQuickBtn(icon: "text.viewfinder", title: "OCR") {
+                    ScreenOCRManager.shared.captureInteractiveAndRecognize()
+                }
+                islandQuickBtn(icon: "eyedropper.halffull", title: "HEX") {
+                    ColorPickerManager.shared.pickScreenColor()
+                }
+                islandQuickBtn(icon: "tray.and.arrow.down.fill", title: tr("Khay", "Shelf")) {
+                    DropShelfManager.shared.toggleShelf()
+                }
+                islandQuickBtn(icon: audio.isMicMuted ? "mic.slash.fill" : "mic.fill", title: "Mic") {
+                    audio.toggleMicMute()
+                }
+                islandQuickBtn(icon: "record.circle", title: "MP4") {
+                    ScreenRecorderManager.shared.toggleRecordingShortcut()
+                }
+            }
+        }
+    }
+
+    private func islandQuickBtn(icon: String, title: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 4) {
+                Image(systemName: icon).font(.system(size: 10.5))
+                Text(title).font(.system(size: 10.5, weight: .semibold))
+            }
+            .foregroundColor(.white.opacity(0.92))
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 5)
+            .background(RoundedRectangle(cornerRadius: 8).fill(Color.white.opacity(0.10)))
+        }
+        .buttonStyle(.plain)
+    }
+}

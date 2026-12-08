@@ -460,6 +460,14 @@ public struct FooterView: View {
                 } label: {
                     Label(tr("Liên hệ Zalo: 08 6832 6832", "Contact Zalo: 08 6832 6832"), systemImage: "message.fill")
                 }
+
+                Button {
+                    if let url = URL(string: "https://zalo.me/g/ds7ajncilihx3uzd1syg") {
+                        NSWorkspace.shared.open(url)
+                    }
+                } label: {
+                    Label(tr("Box Zalo Hỗ Trợ Cộng Đồng", "Zalo Support Group"), systemImage: "person.3.fill")
+                }
             } label: {
                 HStack(spacing: 4) {
                     Text("© Doanh")

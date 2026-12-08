@@ -4,6 +4,16 @@ Tài liệu này ghi nhận toàn bộ tính năng mới, bản sửa lỗi và 
 
 ---
 
+## v1.6.1 (2026-12-08) — Dynamic Island Tai Thỏ (SkyIsland) & Box Zalo Hỗ Trợ
+- **🏝 Dynamic Island Tai Thỏ (`SkyIsland` — lấy cảm hứng từ `DynamicRust`):**
+  - Tự động ôm sát vùng Tai Thỏ trên MacBook (`NSScreen.safeAreaInsets` / `auxiliaryTopLeftArea`) hoặc hiển thị gọn ở cạnh trên màn hình rời, hiệu ứng kính mờ **Liquid Glass** bo góc mượt mà.
+  - **Thu gọn ↔ Mở rộng khi rê chuột / bấm**: Thu gọn hiện ảnh bìa nhỏ + sóng nhạc EQ nhảy nhịp + đồng hồ; mở rộng hiện trình điều khiển nhạc (Prev / Play-Pause / Next cho Spotify, Apple Music & mọi app qua `media-control`/Media Keys), `% CPU`, `% Pin` và dải nút tắt nhanh (**OCR**, **Chấm màu #HEX**, **Khay thả tệp**, **Tắt/Bật Mic**, **Quay .MP4**).
+  - **Live Synced Lyrics**: Tự động tìm & đồng bộ lời bài hát theo thời gian thực (`[mm:ss.xx]`) từ `lrclib.net`.
+  - Hỗ trợ tùy biến trong **Tiện ích → Dynamic Island Tai Thỏ**: Luôn hiện / Chỉ hiện khi phát nhạc hoặc rê chuột, bật/tắt Live Lyrics, tự ẩn khi Fullscreen.
+- **💬 Box Zalo Hỗ Trợ Cộng Đồng:** Thêm nút truy cập trực tiếp nhóm Zalo hỗ trợ (`https://zalo.me/g/ds7ajncilihx3uzd1syg`) trong menu **`© Doanh • Báo lỗi`** và cửa sổ **Dịch vụ TK**.
+
+---
+
 ## v1.6.0 (2026-12-08) — Phát hành bản Windows 10/11 & Cầu nối SkyLink (Mac ↔ Win ↔ iPhone)
 ### 🪟 Lần đầu ra mắt **SkyMyMac cho Windows (`SkyMyMac-Windows-x64.exe`)**
 - **Tệp `.exe` độc lập (Single-file Self-contained .NET 8 x64):** Chạy ngay trên mọi máy Windows 10/11 mà không cần cài thêm thư viện ngoài, hoạt động gọn nhẹ dưới khay hệ thống (System Tray).

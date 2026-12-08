@@ -256,6 +256,18 @@ public struct AboutServicesView: View {
                 }
 
                 UniformActionButton(
+                    tr("Box Zalo Hỗ Trợ", "Zalo Support Group"),
+                    icon: "person.3.fill",
+                    isPrimary: false,
+                    tint: Tone.good,
+                    expandWidth: false
+                ) {
+                    if let url = URL(string: "https://zalo.me/g/ds7ajncilihx3uzd1syg") {
+                        NSWorkspace.shared.open(url)
+                    }
+                }
+
+                UniformActionButton(
                     "Facebook",
                     icon: "person.crop.circle.badge.checkmark",
                     isPrimary: false,

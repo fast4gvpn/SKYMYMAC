@@ -303,4 +303,21 @@ struct NewFeaturesTests {
         let wrongAttempt = try? SkyLinkManager.decryptEnvelope(encrypted, pin: "111111")
         #expect(wrongAttempt == nil)
     }
+
+    @Test
+    func dynamicIslandLrcLyricsParsingAndLookup() {
+        let lrc = """
+        [ti:Test Song]
+        [00:12.50] Dòng lời đầu tiên
+        [00:25.00][01:05.00] Điệp khúc lặp lại
+        [00:40.20]
+        """
+        let lines = LRCLyricsParser.parse(lrc)
+        #expect(lines.count == 4)
+        #expect(LRCLyricsParser.activeLine(in: lines, at: 5.0) == nil)
+        #expect(LRCLyricsParser.activeLine(in: lines, at: 15.0) == "Dòng lời đầu tiên")
+        #expect(LRCLyricsParser.activeLine(in: lines, at: 28.0) == "Điệp khúc lặp lại")
+        #expect(LRCLyricsParser.activeLine(in: lines, at: 41.0) == nil)
+        #expect(LRCLyricsParser.activeLine(in: lines, at: 66.0) == "Điệp khúc lặp lại")
+    }
 }

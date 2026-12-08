@@ -22,6 +22,7 @@ public struct ProductivityTabView: View {
     @ObservedObject var hudToast: HUDToastManager = .shared
     @ObservedObject var adBlock: AdBlockManager = .shared
     @ObservedObject var skyLink: SkyLinkManager = .shared
+    @ObservedObject var dynamicIsland: DynamicIslandManager = .shared
 
     @State private var showShortcutEditor = false
     @State private var showSnippets = false
@@ -291,6 +292,8 @@ public struct ProductivityTabView: View {
                 .cardBackground()
 
                 AdBlockCardView(adBlock: adBlock)
+
+                DynamicIslandCardView(island: dynamicIsland)
 
                 SkyLinkCardView(skyLink: skyLink)
 
@@ -858,6 +861,86 @@ private struct AdBlockCardView: View {
                 Text(msg)
                     .font(.system(size: 10))
                     .foregroundColor(adBlock.statusIsError ? Tone.bad : Tone.good)
+            }
+        }
+        .padding(10)
+        .cardBackground()
+    }
+}
+
+private struct DynamicIslandCardView: View {
+    @ObservedObject var island: DynamicIslandManager
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
+                Image(systemName: "macbook.gen2")
+                    .foregroundColor(island.isEnabled ? Tone.accent : Tone.muted)
+                VStack(alignment: .leading, spacing: 1) {
+                    HStack(spacing: 5) {
+                        Text(tr("Dynamic Island Tai Thỏ (SkyIsland)", "Dynamic Island Notch (SkyIsland)"))
+                            .font(.system(size: FS.title, weight: .semibold))
+                        if island.isEnabled {
+                            Text("Live Lyrics")
+                                .font(.system(size: 9, weight: .bold))
+                                .padding(.horizontal, 5)
+                                .padding(.vertical, 1)
+                                .background(Capsule().fill(Tone.accent.opacity(0.18)))
+                                .foregroundColor(Tone.accent)
+                        }
+                    }
+                    Text(tr("Biến tai thỏ Mac thành đảo kính mờ phát nhạc, chạy lời bài hát & phím tắt nhanh", "Liquid Glass Notch with Now Playing, Live Synced Lyrics & Quick Actions"))
+                        .font(.system(size: FS.caption))
+                        .foregroundColor(Tone.muted)
+                        .lineLimit(1)
+                }
+                Spacer()
+                Toggle("", isOn: $island.isEnabled)
+                    .labelsHidden()
+                    .toggleStyle(.switch)
+                    .controlSize(.small)
+            }
+
+            if island.isEnabled {
+                HStack(spacing: 6) {
+                    Text(tr("Hiển thị:", "Mode:"))
+                        .font(.system(size: FS.caption))
+                        .foregroundColor(Tone.muted)
+                    Picker("", selection: $island.displayMode) {
+                        ForEach(DynamicIslandDisplayMode.allCases, id: \.self) { m in
+                            Text(m.title).tag(m)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                }
+
+                HStack(spacing: 12) {
+                    Toggle(tr("Lời bài hát đồng bộ", "Live Lyrics"), isOn: $island.showLyrics)
+                        .font(.system(size: FS.caption))
+                        .toggleStyle(.switch)
+                        .controlSize(.mini)
+
+                    Toggle(tr("Rê chuột mở rộng", "Expand on Hover"), isOn: $island.expandOnHover)
+                        .font(.system(size: FS.caption))
+                        .toggleStyle(.switch)
+                        .controlSize(.mini)
+                }
+
+                HStack(spacing: 12) {
+                    Toggle(tr("Tự ẩn khi Fullscreen", "Hide in Fullscreen"), isOn: $island.hideInFullscreen)
+                        .font(.system(size: FS.caption))
+                        .toggleStyle(.switch)
+                        .controlSize(.mini)
+
+                    Spacer()
+
+                    Button(island.isExpanded ? tr("Thu gọn đảo", "Collapse") : tr("Mở thử đảo", "Preview Expand")) {
+                        island.toggleExpanded()
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.mini)
+                }
             }
         }
         .padding(10)
