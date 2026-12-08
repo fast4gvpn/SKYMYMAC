@@ -4,6 +4,12 @@ Tài liệu này ghi nhận toàn bộ tính năng mới, bản sửa lỗi và 
 
 ---
 
+## v1.6.3 (2026-12-08) — Tự căn theo Tai Thỏ mọi dòng Mac & Đồng bộ nhạc Trình duyệt
+- **📐 Tự đo kích thước Tai Thỏ phần cứng theo từng dòng Mac:** Dùng `NSScreen.auxiliaryTopLeftArea` và `auxiliaryTopRightArea` kết hợp `safeAreaInsets.top` để đo chính xác độ rộng & tâm tai thỏ trên từng đời máy (M1/M2/M3/M4 Pro/Max 14"/16", Air 13"/15") và mọi mức Scale màn hình. Chia 2 cánh trái/phải nằm hoàn toàn ngoài vùng tai thỏ ở trạng thái thu gọn và tự đẩy nội dung xuống dưới tai thỏ khi bung rộng, không còn bị lẹm chữ/giờ.
+- **🎵 Đồng bộ nhạc cả trên Trình duyệt Web (`BrowserMediaParser`):** Hỗ trợ nhận diện **Spotify Web** (`open.spotify.com`), **YouTube**, **YouTube Music**, **SoundCloud**, **Zing MP3** trên **Microsoft Edge, Google Chrome, Arc, Brave, Safari, Cốc Cốc** (bên cạnh app Spotify / Apple Music và `media-control`), tự động tải lời bài hát `lrclib.net`.
+
+---
+
 ## v1.6.2 (2026-12-08) — Sửa lỗi bố cục tràn viền tab Tiện ích
 - **🛠 Sửa lỗi giao diện tab Tiện ích (`ProductivityTabView`):** Khắc phục tình trạng `Picker` chế độ hiển thị của `SkyIsland` và mô tả 1 dòng kéo giãn khung `ScrollView` rộng hơn cửa sổ `380px` khiến các card bị dí sát vào viền trái/phải. Bổ sung `.containerRelativeFrame(.horizontal)` và cho phép mô tả xuống dòng gọn gàng.
 

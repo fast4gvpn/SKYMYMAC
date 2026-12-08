@@ -320,4 +320,20 @@ struct NewFeaturesTests {
         #expect(LRCLyricsParser.activeLine(in: lines, at: 41.0) == nil)
         #expect(LRCLyricsParser.activeLine(in: lines, at: 66.0) == "Điệp khúc lặp lại")
     }
+
+    @Test
+    func dynamicIslandBrowserMediaParsing() {
+        let spotify = BrowserMediaParser.parse(tabTitle: "SUPERCAR • Sơn Tùng M-TP", urlString: "https://open.spotify.com/album/123")
+        #expect(spotify?.title == "SUPERCAR")
+        #expect(spotify?.artist == "Sơn Tùng M-TP")
+        #expect(spotify?.appName == "Spotify Web")
+
+        let spotifyIdle = BrowserMediaParser.parse(tabTitle: "Spotify – Web Player: Music for everyone", urlString: "https://open.spotify.com/")
+        #expect(spotifyIdle == nil)
+
+        let yt = BrowserMediaParser.parse(tabTitle: "(12) Sơn Tùng M-TP - Chúng Ta Của Tương Lai - YouTube", urlString: "https://www.youtube.com/watch?v=abc")
+        #expect(yt?.title == "Chúng Ta Của Tương Lai")
+        #expect(yt?.artist == "Sơn Tùng M-TP")
+        #expect(yt?.appName == "YouTube")
+    }
 }

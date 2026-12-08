@@ -96,6 +96,121 @@ public enum LRCLyricsParser {
     }
 }
 
+public enum BrowserMediaParser {
+    /// Parses active media info from a browser tab title and URL (Spotify Web, YouTube, YouTube Music, SoundCloud, ZingMP3).
+    public static func parse(tabTitle: String, urlString: String) -> NowPlayingState? {
+        let rawTitle = tabTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !rawTitle.isEmpty else { return nil }
+        let urlLower = urlString.lowercased()
+
+        // 1. Spotify Web: playing tab title uses "Track • Artist"
+        if urlLower.contains("open.spotify.com") || rawTitle.contains(" • ") {
+            if rawTitle.hasPrefix("Spotify") || rawTitle.hasSuffix("| Spotify") {
+                return nil
+            }
+            if let dotRange = rawTitle.range(of: " • ") {
+                let track = String(rawTitle[..<dotRange.lowerBound]).trimmingCharacters(in: .whitespacesAndNewlines)
+                let artist = String(rawTitle[dotRange.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !track.isEmpty else { return nil }
+                return NowPlayingState(
+                    hasSession: true,
+                    isPlaying: true,
+                    title: track,
+                    artist: artist,
+                    album: "",
+                    appName: "Spotify Web",
+                    durationSecs: 0,
+                    positionSecs: 0,
+                    artURL: "",
+                    artBase64: ""
+                )
+            }
+        }
+
+        // 2. YouTube Music
+        if urlLower.contains("music.youtube.com") || rawTitle.hasSuffix(" - YouTube Music") {
+            let cleaned = stripNotificationPrefix(rawTitle)
+                .replacingOccurrences(of: " - YouTube Music", with: "")
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !cleaned.isEmpty, cleaned != "YouTube Music" else { return nil }
+            let (track, artist) = splitArtistTrack(cleaned)
+            return NowPlayingState(
+                hasSession: true,
+                isPlaying: true,
+                title: track,
+                artist: artist,
+                album: "",
+                appName: "YouTube Music",
+                durationSecs: 0,
+                positionSecs: 0,
+                artURL: "",
+                artBase64: ""
+            )
+        }
+
+        // 3. YouTube
+        if urlLower.contains("youtube.com/watch") || rawTitle.hasSuffix(" - YouTube") {
+            let cleaned = stripNotificationPrefix(rawTitle)
+                .replacingOccurrences(of: " - YouTube", with: "")
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !cleaned.isEmpty, cleaned != "YouTube" else { return nil }
+            let (track, artist) = splitArtistTrack(cleaned)
+            return NowPlayingState(
+                hasSession: true,
+                isPlaying: true,
+                title: track,
+                artist: artist,
+                album: "",
+                appName: "YouTube",
+                durationSecs: 0,
+                positionSecs: 0,
+                artURL: "",
+                artBase64: ""
+            )
+        }
+
+        // 4. SoundCloud / ZingMP3
+        if urlLower.contains("soundcloud.com") {
+            let cleaned = rawTitle
+                .replacingOccurrences(of: " | Listen online for free on SoundCloud", with: "")
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !cleaned.isEmpty, !cleaned.hasPrefix("SoundCloud") else { return nil }
+            return NowPlayingState(hasSession: true, isPlaying: true, title: cleaned, artist: "", album: "", appName: "SoundCloud")
+        }
+        if urlLower.contains("zingmp3.vn") {
+            let cleaned = rawTitle
+                .replacingOccurrences(of: " | Zing MP3", with: "")
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !cleaned.isEmpty, !cleaned.hasPrefix("Zing MP3") else { return nil }
+            return NowPlayingState(hasSession: true, isPlaying: true, title: cleaned, artist: "", album: "", appName: "Zing MP3")
+        }
+
+        return nil
+    }
+
+    private static func stripNotificationPrefix(_ title: String) -> String {
+        if title.hasPrefix("("), let closeIdx = title.firstIndex(of: ")"),
+           title.distance(from: title.startIndex, to: closeIdx) <= 6 {
+            let inner = title[title.index(after: title.startIndex)..<closeIdx]
+            if inner.allSatisfy(\.isNumber) {
+                return String(title[title.index(after: closeIdx)...]).trimmingCharacters(in: .whitespaces)
+            }
+        }
+        return title
+    }
+
+    private static func splitArtistTrack(_ text: String) -> (track: String, artist: String) {
+        if let range = text.range(of: " - ") {
+            let left = String(text[..<range.lowerBound]).trimmingCharacters(in: .whitespaces)
+            let right = String(text[range.upperBound...]).trimmingCharacters(in: .whitespaces)
+            if !left.isEmpty && !right.isEmpty {
+                return (right, left)
+            }
+        }
+        return (text, "")
+    }
+}
+
 /// Liquid Glass Dynamic Island around the MacBook Notch (inspired by DynamicRust) with Live Synced Lyrics, Media Controls, Clock, System Telemetry, and SkyMyMac Quick Actions.
 @MainActor
 public final class DynamicIslandManager: ObservableObject, SkyModule {
@@ -154,6 +269,9 @@ public final class DynamicIslandManager: ObservableObject, SkyModule {
     @Published public private(set) var currentTimeLabel: String = ""
     @Published public private(set) var cpuUsagePercent: Int = 0
     @Published public private(set) var eqHeights: [CGFloat] = [0.35, 0.75, 0.55, 0.85]
+    @Published public private(set) var hasPhysicalNotch: Bool = false
+    @Published public private(set) var notchGapWidth: CGFloat = 0
+    @Published public private(set) var notchTopClearance: CGFloat = 0
 
     private var panel: NSPanel?
     private var hostingView: NSHostingView<DynamicIslandRootView>?
@@ -341,24 +459,49 @@ public final class DynamicIslandManager: ObservableObject, SkyModule {
         panel?.orderOut(nil)
     }
 
+    private func measureNotch(for screen: NSScreen) -> (hasNotch: Bool, notchWidth: CGFloat, notchCenterX: CGFloat, topInset: CGFloat) {
+        let topInset = screen.safeAreaInsets.top
+        guard topInset > 0 else {
+            return (false, 0, screen.frame.midX, 0)
+        }
+        if let leftArea = screen.auxiliaryTopLeftArea,
+           let rightArea = screen.auxiliaryTopRightArea,
+           leftArea != .zero,
+           rightArea != .zero,
+           rightArea.minX > leftArea.maxX {
+            let rawGap = max(140, rightArea.minX - leftArea.maxX)
+            let centerX = leftArea.maxX + rawGap / 2.0
+            return (true, rawGap, centerX, topInset)
+        }
+        return (true, 184, screen.frame.midX, topInset)
+    }
+
     private func computeTargetRect() -> NSRect {
-        let screen = NSScreen.main ?? NSScreen.screens.first
+        let screen = NSScreen.screens.first(where: { $0.safeAreaInsets.top > 0 }) ?? NSScreen.main ?? NSScreen.screens.first
         guard let screen else { return NSRect(x: 400, y: 800, width: 320, height: 38) }
 
         let frame = screen.frame
-        let topInset = screen.safeAreaInsets.top
-        let hasNotch = topInset > 0
+        let geom = measureNotch(for: screen)
+        let hasNotch = geom.hasNotch
+        let gapW: CGFloat = hasNotch ? (geom.notchWidth + 10) : 0
+        let topClearance: CGFloat = hasNotch ? max(28, geom.topInset - 4) : 0
 
-        let collapsedW: CGFloat = hasNotch ? 296 : 230
-        let collapsedH: CGFloat = hasNotch ? max(32, min(38, topInset - 1)) : 32
-        let expandedW: CGFloat = 392
-        let expandedH: CGFloat = showLyrics && currentLyricText != nil ? 214 : 184
+        if hasPhysicalNotch != hasNotch { hasPhysicalNotch = hasNotch }
+        if abs(notchGapWidth - gapW) > 0.5 { notchGapWidth = gapW }
+        if abs(notchTopClearance - topClearance) > 0.5 { notchTopClearance = topClearance }
+
+        let leftWingW: CGFloat = 104
+        let rightWingW: CGFloat = 68
+        let collapsedW: CGFloat = hasNotch ? (leftWingW + gapW + rightWingW) : 230
+        let collapsedH: CGFloat = hasNotch ? max(30, min(38, geom.topInset - 1)) : 32
+        let expandedW: CGFloat = max(392, gapW + 210)
+        let expandedH: CGFloat = (showLyrics && currentLyricText != nil ? 214 : 184) + topClearance
 
         let shouldHide = (displayMode == .mediaOrHoverOnly && !nowPlaying.hasSession && !isExpanded)
-        let w = shouldHide ? 120 : (isExpanded ? expandedW : collapsedW)
+        let w = shouldHide ? max(120, gapW) : (isExpanded ? expandedW : collapsedW)
         let h = shouldHide ? 6 : (isExpanded ? expandedH : collapsedH)
 
-        let x = frame.midX - w / 2.0
+        let x = geom.notchCenterX - w / 2.0
         let y = frame.maxY - h - (hasNotch ? 0 : 4)
         return NSRect(x: x, y: y, width: w, height: h)
     }
@@ -501,56 +644,153 @@ public final class DynamicIslandManager: ObservableObject, SkyModule {
         }
 
         // 2. Native zero-dependency batched AppleScript checking ONLY already-running Spotify / Music
-        let script = #"""
-        set TAB to ASCII character 9
-        if application "Spotify" is running then
-            try
-                tell application "Spotify"
-                    set st to player state as string
-                    if st is "playing" or st is "paused" then
-                        return "Spotify" & TAB & st & TAB & (name of current track) & TAB & (artist of current track) & TAB & (album of current track) & TAB & ((duration of current track) / 1000) & TAB & (player position) & TAB & (artwork url of current track)
-                    end if
-                end tell
-            end try
-        end if
-        if application "Music" is running then
-            try
-                tell application "Music"
-                    set st to player state as string
-                    if st is "playing" or st is "paused" then
-                        return "Apple Music" & TAB & st & TAB & (name of current track) & TAB & (artist of current track) & TAB & (album of current track) & TAB & (duration of current track) & TAB & (player position) & TAB & ""
-                    end if
-                end tell
-            end try
-        end if
-        return ""
-        """#
+        let runningBundleIDs = Set(NSWorkspace.shared.runningApplications.compactMap(\.bundleIdentifier))
+        let spotifyRunning = runningBundleIDs.contains("com.spotify.client")
+        let musicRunning = runningBundleIDs.contains("com.apple.Music")
+
+        if spotifyRunning || musicRunning {
+            let script = #"""
+            set TAB to ASCII character 9
+            if application "Spotify" is running then
+                try
+                    tell application "Spotify"
+                        set st to player state as string
+                        if st is "playing" or st is "paused" then
+                            return "Spotify" & TAB & st & TAB & (name of current track) & TAB & (artist of current track) & TAB & (album of current track) & TAB & ((duration of current track) / 1000) & TAB & (player position) & TAB & (artwork url of current track)
+                        end if
+                    end tell
+                end try
+            end if
+            if application "Music" is running then
+                try
+                    tell application "Music"
+                        set st to player state as string
+                        if st is "playing" or st is "paused" then
+                            return "Apple Music" & TAB & st & TAB & (name of current track) & TAB & (artist of current track) & TAB & (album of current track) & TAB & (duration of current track) & TAB & (player position) & TAB & ""
+                        end if
+                    end tell
+                end try
+            end if
+            return ""
+            """#
+            let p = Process()
+            p.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+            p.arguments = ["-e", script]
+            let pipe = Pipe()
+            p.standardOutput = pipe
+            p.standardError = FileHandle.nullDevice
+            if (try? p.run()) != nil {
+                p.waitUntilExit()
+                let out = String(data: pipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8)?
+                    .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                let parts = out.split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
+                if parts.count >= 7, !parts[2].isEmpty {
+                    let dur = Double(parts[5].replacingOccurrences(of: ",", with: ".")) ?? 0
+                    let pos = Double(parts[6].replacingOccurrences(of: ",", with: ".")) ?? 0
+                    return NowPlayingState(
+                        hasSession: true,
+                        isPlaying: parts[1] == "playing",
+                        title: parts[2],
+                        artist: parts[3],
+                        album: parts[4],
+                        appName: parts[0],
+                        durationSecs: max(0, dur),
+                        positionSecs: max(0, pos),
+                        artURL: parts.count >= 8 ? parts[7] : "",
+                        artBase64: ""
+                    )
+                }
+            }
+        }
+
+        // 3. Browser media tab detection (Spotify Web, YouTube, YouTube Music, SoundCloud, ZingMP3)
+        if let browserMedia = queryBrowserMedia(runningBundleIDs: runningBundleIDs) {
+            return browserMedia
+        }
+
+        return NowPlayingState()
+    }
+
+    private nonisolated static func queryBrowserMedia(runningBundleIDs: Set<String>) -> NowPlayingState? {
+        let chromiumApps: [(bundle: String, name: String)] = [
+            ("com.microsoft.edgemac", "Microsoft Edge"),
+            ("com.google.Chrome", "Google Chrome"),
+            ("company.thebrowser.Browser", "Arc"),
+            ("com.brave.Browser", "Brave Browser"),
+            ("com.coccoc.Coccoc", "CocCoc")
+        ]
+
+        for app in chromiumApps where runningBundleIDs.contains(app.bundle) {
+            let script = """
+            set TAB to ASCII character 9
+            tell application "\(app.name)"
+                repeat with w in windows
+                    repeat with t in tabs of w
+                        set u to URL of t
+                        if u contains "open.spotify.com" or u contains "music.youtube.com" or u contains "youtube.com/watch" or u contains "soundcloud.com" or u contains "zingmp3.vn" then
+                            return (title of t) & TAB & u
+                        end if
+                    end repeat
+                end repeat
+            end tell
+            return ""
+            """
+            if let state = runBrowserAppleScript(script) {
+                return state
+            }
+        }
+
+        if runningBundleIDs.contains("com.apple.Safari") {
+            let script = """
+            set TAB to ASCII character 9
+            tell application "Safari"
+                repeat with w in windows
+                    repeat with t in tabs of w
+                        set u to URL of t
+                        if u contains "open.spotify.com" or u contains "music.youtube.com" or u contains "youtube.com/watch" or u contains "soundcloud.com" or u contains "zingmp3.vn" then
+                            return (name of t) & TAB & u
+                        end if
+                    end repeat
+                end repeat
+            end tell
+            return ""
+            """
+            if let state = runBrowserAppleScript(script) {
+                return state
+            }
+        }
+
+        // Fallback via CGWindowListCopyWindowInfo if AppleEvents to browser isn't permitted
+        let browserNames = Set(chromiumApps.map(\.name) + ["Safari"])
+        if let infoList = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] {
+            for info in infoList {
+                guard let owner = info[kCGWindowOwnerName as String] as? String,
+                      browserNames.contains(where: { owner.localizedCaseInsensitiveContains($0) }),
+                      let title = info[kCGWindowName as String] as? String,
+                      !title.isEmpty else { continue }
+                if let parsed = BrowserMediaParser.parse(tabTitle: title, urlString: "") {
+                    return parsed
+                }
+            }
+        }
+        return nil
+    }
+
+    private nonisolated static func runBrowserAppleScript(_ script: String) -> NowPlayingState? {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
         p.arguments = ["-e", script]
         let pipe = Pipe()
         p.standardOutput = pipe
         p.standardError = FileHandle.nullDevice
-        guard (try? p.run()) != nil else { return NowPlayingState() }
+        guard (try? p.run()) != nil else { return nil }
         p.waitUntilExit()
+        guard p.terminationStatus == 0 else { return nil }
         let out = String(data: pipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8)?
             .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let parts = out.split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
-        guard parts.count >= 7, !parts[2].isEmpty else { return NowPlayingState() }
-        let dur = Double(parts[5].replacingOccurrences(of: ",", with: ".")) ?? 0
-        let pos = Double(parts[6].replacingOccurrences(of: ",", with: ".")) ?? 0
-        return NowPlayingState(
-            hasSession: true,
-            isPlaying: parts[1] == "playing",
-            title: parts[2],
-            artist: parts[3],
-            album: parts[4],
-            appName: parts[0],
-            durationSecs: max(0, dur),
-            positionSecs: max(0, pos),
-            artURL: parts.count >= 8 ? parts[7] : "",
-            artBase64: ""
-        )
+        guard parts.count >= 2, !parts[0].isEmpty else { return nil }
+        return BrowserMediaParser.parse(tabTitle: parts[0], urlString: parts[1])
     }
 
     private func updateAlbumArt(for state: NowPlayingState) {
@@ -663,54 +903,77 @@ private struct DynamicIslandRootView: View {
     }
 
     private var collapsedContent: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 0) {
+            collapsedLeftWing
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+            if manager.hasPhysicalNotch {
+                Spacer()
+                    .frame(width: manager.notchGapWidth)
+            } else {
+                Spacer(minLength: 10)
+            }
+
+            collapsedRightWing
+                .frame(width: manager.hasPhysicalNotch ? 54 : nil, alignment: .trailing)
+        }
+    }
+
+    @ViewBuilder
+    private var collapsedLeftWing: some View {
+        HStack(spacing: 5) {
             if manager.nowPlaying.hasSession {
                 if let art = manager.albumArtImage {
                     Image(nsImage: art)
                         .resizable()
                         .aspectRatio(contentMode: .fill)
-                        .frame(width: 20, height: 20)
-                        .clipShape(RoundedRectangle(cornerRadius: 5))
+                        .frame(width: 18, height: 18)
+                        .clipShape(RoundedRectangle(cornerRadius: 4))
                 } else {
                     Image(systemName: "music.note")
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundColor(.cyan)
                 }
                 Text(manager.nowPlaying.title)
-                    .font(.system(size: 11, weight: .semibold))
+                    .font(.system(size: 10.5, weight: .semibold))
                     .foregroundColor(.white)
                     .lineLimit(1)
-                    .frame(maxWidth: 110, alignment: .leading)
             } else {
                 Image(systemName: "bolt.fill")
-                    .font(.system(size: 10.5))
+                    .font(.system(size: 10))
                     .foregroundColor(.cyan)
-                Text("SkyMyMac")
-                    .font(.system(size: 11, weight: .semibold))
+                Text("SkyMac")
+                    .font(.system(size: 10.5, weight: .semibold))
                     .foregroundColor(.white.opacity(0.9))
+                    .lineLimit(1)
             }
+        }
+    }
 
-            Spacer(minLength: 10)
-
-            if manager.nowPlaying.hasSession && manager.nowPlaying.isPlaying {
-                HStack(spacing: 2) {
-                    ForEach(0..<4, id: \.self) { idx in
-                        Capsule()
-                            .fill(Color.cyan)
-                            .frame(width: 2.5, height: max(4, 14 * manager.eqHeights[idx]))
-                    }
+    @ViewBuilder
+    private var collapsedRightWing: some View {
+        if manager.nowPlaying.hasSession && manager.nowPlaying.isPlaying {
+            HStack(spacing: 2) {
+                ForEach(0..<4, id: \.self) { idx in
+                    Capsule()
+                        .fill(Color.cyan)
+                        .frame(width: 2.5, height: max(4, 14 * manager.eqHeights[idx]))
                 }
-                .frame(height: 15)
-            } else {
-                Text(manager.currentTimeLabel)
-                    .font(.system(size: 11, weight: .medium, design: .monospaced))
-                    .foregroundColor(.white.opacity(0.85))
             }
+            .frame(height: 15)
+        } else {
+            Text(manager.currentTimeLabel)
+                .font(.system(size: 11, weight: .medium, design: .monospaced))
+                .foregroundColor(.white.opacity(0.85))
+                .lineLimit(1)
         }
     }
 
     private var expandedContent: some View {
         VStack(alignment: .leading, spacing: 10) {
+            if manager.hasPhysicalNotch {
+                Spacer().frame(height: max(0, manager.notchTopClearance - 8))
+            }
             // Top bar: System pills + Time
             HStack(spacing: 8) {
                 HStack(spacing: 4) {
