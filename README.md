@@ -1,10 +1,11 @@
-# ⚡ SkyMyMac — All-in-One Lightweight macOS Menu Bar Toolkit
+# ⚡ SkyMyMac — All-in-One Toolkit cho macOS & Windows
 
-**SkyMyMac** là bộ công cụ hệ thống tất-cả-trong-một siêu nhẹ viết bằng **Swift thuần (SwiftPM + AppKit + SwiftUI + IOKit + CoreAudio + CoreGraphics)** dành cho **macOS 14.0+ (Apple Silicon & Intel)** — gom hơn **20 phần mềm tiện ích thiết yếu trên Mac** vào một biểu tượng duy nhất trên Menu Bar với mức tiêu thụ tài nguyên cực thấp (`0%` polling nền khi đóng bảng điều khiển).
+**SkyMyMac** là hệ sinh thái công cụ hệ thống tất-cả-trong-một siêu nhẹ dành cho cả **macOS 14.0+ (Apple Silicon & Intel)** và **Windows 10/11 (x64)** — gom hơn **22 tiện ích thiết yếu** cùng cầu nối **SkyLink (Universal Clipboard 2 chiều, Handoff Web & Gửi Tệp giữa Mac ↔ Windows ↔ iPhone)** vào một ứng dụng gọn nhẹ duy nhất.
 
 <p align="center">
-  <a href="https://github.com/fast4gvpn/SKYMYMAC/releases/latest"><b>⬇️ Tải bản cài đặt mới nhất (SkyMyMac.zip)</b></a> •
-  <a href="https://zalo.me/0868326832"><b>💬 Hỗ trợ & Báo lỗi qua Zalo (08 6832 6832)</b></a>
+  <a href="https://github.com/fast4gvpn/SKYMYMAC/releases/latest"><b>⬇️ Tải bản macOS (SkyMyMac.zip) & Windows (SkyMyMac-Windows-x64.exe)</b></a> •
+  <a href="CHANGELOG.md"><b>📜 Lịch sử phiên bản</b></a> •
+  <a href="https://zalo.me/0868326832"><b>💬 Hỗ trợ Zalo (08 6832 6832)</b></a>
 </p>
 
 ---

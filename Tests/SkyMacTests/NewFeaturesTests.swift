@@ -278,4 +278,29 @@ struct NewFeaturesTests {
         // Built-in domains are merged
         #expect(filtered.contains("adi.admicro.vn"))
     }
+
+    @Test
+    func skyLinkAesGcmEncryptionRoundtrip() throws {
+        let payload = SkyLinkPayload(
+            kind: "text",
+            text: "Xin chào Windows từ SkyMyMac!",
+            dataB64: nil,
+            hash: SkyLinkManager.sha256Hex(Data("Xin chào Windows từ SkyMyMac!".utf8))
+        )
+        let encrypted = try SkyLinkManager.encryptPayload(
+            payload,
+            pin: "842915",
+            fromID: "mac-1",
+            fromName: "MacBook Pro"
+        )
+        let (env, opened) = try SkyLinkManager.decryptEnvelope(encrypted, pin: "842915")
+        #expect(env.from == "mac-1")
+        #expect(env.name == "MacBook Pro")
+        #expect(opened.kind == "text")
+        #expect(opened.text == "Xin chào Windows từ SkyMyMac!")
+
+        // Wrong 6-digit PIN must fail GCM authentication tag verification
+        let wrongAttempt = try? SkyLinkManager.decryptEnvelope(encrypted, pin: "111111")
+        #expect(wrongAttempt == nil)
+    }
 }

@@ -21,6 +21,7 @@ public struct ProductivityTabView: View {
     @ObservedObject var screenRecorder: ScreenRecorderManager = .shared
     @ObservedObject var hudToast: HUDToastManager = .shared
     @ObservedObject var adBlock: AdBlockManager = .shared
+    @ObservedObject var skyLink: SkyLinkManager = .shared
 
     @State private var showShortcutEditor = false
     @State private var showSnippets = false
@@ -290,6 +291,8 @@ public struct ProductivityTabView: View {
                 .cardBackground()
 
                 AdBlockCardView(adBlock: adBlock)
+
+                SkyLinkCardView(skyLink: skyLink)
 
                 // MouseBoost Pro Finder Right-Click Card
                 VStack(alignment: .leading, spacing: 8) {
@@ -855,6 +858,143 @@ private struct AdBlockCardView: View {
                 Text(msg)
                     .font(.system(size: 10))
                     .foregroundColor(adBlock.statusIsError ? Tone.bad : Tone.good)
+            }
+        }
+        .padding(10)
+        .cardBackground()
+    }
+}
+
+private struct SkyLinkCardView: View {
+    @ObservedObject var skyLink: SkyLinkManager
+    @State private var handoffText: String = ""
+    @State private var manualIP: String = ""
+    @State private var showManualIP: Bool = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
+                Image(systemName: "laptopcomputer.and.iphone")
+                    .foregroundColor(skyLink.isEnabled ? Tone.accent : Tone.muted)
+                VStack(alignment: .leading, spacing: 1) {
+                    HStack(spacing: 5) {
+                        Text(tr("SkyLink — Đồng bộ Windows & iPhone", "SkyLink — Windows & iPhone Continuity"))
+                            .font(.system(size: FS.title, weight: .semibold))
+                        if skyLink.isEnabled {
+                            Text(skyLink.peers.isEmpty ? tr("Đang dò...", "Scanning...") : "\(skyLink.peers.count) PC")
+                                .font(.system(size: 9, weight: .bold))
+                                .padding(.horizontal, 5)
+                                .padding(.vertical, 1)
+                                .background(Capsule().fill((skyLink.peers.isEmpty ? Tone.warn : Tone.good).opacity(0.18)))
+                                .foregroundColor(skyLink.peers.isEmpty ? Tone.warn : Tone.good)
+                        }
+                    }
+                    Text(tr("Copy–Paste 2 chiều (Văn bản & Ảnh), Handoff Web & Gửi Tệp mã hoá AES-256", "2-way Clipboard (Text & Image), Web Handoff & AES-256 File Drop"))
+                        .font(.system(size: FS.caption))
+                        .foregroundColor(Tone.muted)
+                        .lineLimit(1)
+                }
+                Spacer()
+                Toggle("", isOn: $skyLink.isEnabled)
+                    .labelsHidden()
+                    .toggleStyle(.switch)
+                    .controlSize(.small)
+            }
+
+            if skyLink.isEnabled {
+                HStack(spacing: 6) {
+                    Text(tr("Mã PIN 6 số (nhập khớp trên bản Windows):", "6-digit PIN (match on Windows):"))
+                        .font(.system(size: FS.caption))
+                        .foregroundColor(Tone.muted)
+                    TextField("123456", text: $skyLink.pairingPIN)
+                        .textFieldStyle(.roundedBorder)
+                        .font(.system(size: 11, weight: .bold, design: .monospaced))
+                        .frame(width: 76)
+                    Button(action: { skyLink.regeneratePIN() }) {
+                        Image(systemName: "dice")
+                            .font(.system(size: 11))
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.mini)
+                    .help(tr("Tạo ngẫu nhiên mã PIN mới", "Generate new PIN"))
+
+                    Spacer()
+
+                    Button(tr("Nhập IP tay", "Manual IP")) {
+                        showManualIP.toggle()
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.mini)
+                }
+
+                if showManualIP {
+                    HStack(spacing: 6) {
+                        TextField(tr("IP máy Windows (vd: 192.168.1.25)", "Windows IP (e.g. 192.168.1.25)"), text: $manualIP)
+                            .textFieldStyle(.roundedBorder)
+                            .font(.system(size: 10))
+                            .onSubmit {
+                                skyLink.addManualPeer(ip: manualIP)
+                                manualIP = ""
+                            }
+                        Button(tr("Kết nối", "Connect")) {
+                            skyLink.addManualPeer(ip: manualIP)
+                            manualIP = ""
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.mini)
+                    }
+                }
+
+                if !skyLink.peers.isEmpty {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 5) {
+                            ForEach(skyLink.peers) { peer in
+                                HStack(spacing: 4) {
+                                    Image(systemName: "pc")
+                                        .font(.system(size: 9))
+                                        .foregroundColor(Tone.good)
+                                    Text("\(peer.name) (\(peer.host))")
+                                        .font(.system(size: 9.5, weight: .medium))
+                                }
+                                .padding(.horizontal, 7)
+                                .padding(.vertical, 3)
+                                .background(Capsule().fill(Tone.good.opacity(0.14)))
+                            }
+                        }
+                    }
+                }
+
+                HStack(spacing: 6) {
+                    TextField(tr("Gửi nhanh Link web sang Windows (Handoff)...", "Send Web URL to Windows (Handoff)..."), text: $handoffText)
+                        .textFieldStyle(.roundedBorder)
+                        .font(.system(size: 10))
+                        .onSubmit {
+                            skyLink.sendHandoffURL(handoffText)
+                            handoffText = ""
+                        }
+                    Button(tr("Gửi Link", "Send URL")) {
+                        skyLink.sendHandoffURL(handoffText)
+                        handoffText = ""
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.mini)
+                    .disabled(handoffText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+
+                    Button(action: {
+                        skyLink.pickAndSendFile(modalHook: SystemCleanerManager.shared.onModalPanelStateChange)
+                    }) {
+                        Label(tr("Gửi Tệp", "Send File"), systemImage: "paperplane.fill")
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.mini)
+                }
+
+                if let status = skyLink.lastStatus {
+                    Text(status)
+                        .font(.system(size: 9.5))
+                        .foregroundColor(Tone.accent)
+                        .lineLimit(1)
+                }
             }
         }
         .padding(10)

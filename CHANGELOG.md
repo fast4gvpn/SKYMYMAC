@@ -1,0 +1,56 @@
+# 📜 Lịch sử phiên bản SkyMyMac (macOS & Windows)
+
+Tài liệu này ghi nhận toàn bộ tính năng mới, bản sửa lỗi và cải tiến qua từng phiên bản phát hành chính thức tại [GitHub Releases](https://github.com/fast4gvpn/SKYMYMAC/releases).
+
+---
+
+## v1.6.0 (2026-12-08) — Phát hành bản Windows 10/11 & Cầu nối SkyLink (Mac ↔ Win ↔ iPhone)
+### 🪟 Lần đầu ra mắt **SkyMyMac cho Windows (`SkyMyMac-Windows-x64.exe`)**
+- **Tệp `.exe` độc lập (Single-file Self-contained .NET 8 x64):** Chạy ngay trên mọi máy Windows 10/11 mà không cần cài thêm thư viện ngoài, hoạt động gọn nhẹ dưới khay hệ thống (System Tray).
+- **🔗 SkyLink (Universal Clipboard 2 chiều & Handoff Web/File):**
+  - Tự động dò tìm máy Mac cùng mạng Wi-Fi/LAN (UDP `49588` + TCP `49589`), ghép đôi bằng mã PIN 6 số và mã hoá đầu-cuối **`AES-256-GCM`**.
+  - **Copy–Paste 2 chiều tự động** cho cả **Văn bản (đến 3 MB)** và **Hình ảnh Full HD (PNG)** giữa Windows và Mac *(đồng thời nối tiếp tự nhiên với Universal Clipboard của iPhone/iPad qua máy Mac mà không cần nhập mật khẩu Apple ID vào ứng dụng thứ 3)*.
+  - **Handoff Web & Bắn tệp nhanh (AirDrop-style):** Gửi link mở ngay trình duyệt máy bên kia hoặc bắn file thẳng vào thư mục `Downloads`.
+  - **📱 Cổng QR Trực tiếp cho iPhone / iPad (ngay cả khi không bật máy Mac):** Quét mã QR trên màn hình Windows để Copy–Paste chữ, mở link Handoff và gửi ảnh/tệp trực tiếp từ Safari iPhone vào Windows.
+- **📋 Lịch sử Clipboard thông minh trên Windows (`Ctrl+Shift+V`):** Lưu 200 mục văn bản & hình ảnh, tìm kiếm tức thì, ghim mục quan trọng.
+- **🛡 Chặn Quảng Cáo Toàn Hệ Thống Windows & Đổi DNS 1 Chạm:** 3 mức lọc (`Cơ bản` / `Chuẩn StevenBlack` / `Mạnh HaGeZi`) ghi an toàn vào `drivers\etc\hosts`, quản lý Ngoại lệ (Whitelist) và chuyển nhanh **AdGuard DNS / Cloudflare Safe**.
+- **✨ Studio Nhanh & Giám sát Hệ thống Windows:**
+  - **Bóc chữ OCR vùng màn hình (`Ctrl+Shift+O`)** bằng `Windows.Media.Ocr` gốc của Windows 10/11.
+  - **Chấm mã màu `#HEX` (`Ctrl+Shift+P`)**, **Nén ảnh giảm ~70%**, **Đổi sang `.JPG`**, **Dọn rác tạm `%TEMP%`**.
+  - Theo dõi `% CPU`, `RAM`, `Tốc độ mạng ↓/↑`, `Pin`, `Ổ đĩa` và chế độ **Giữ sáng chống ngủ máy (`Caffeinate`)**.
+
+### 🍎 Cập nhật trên bản **macOS (`SkyMyMac v1.6.0`)**
+- Bổ sung module **`SkyLinkManager`** trong tab **Tiện ích → SkyLink — Đồng bộ Windows & iPhone** tương thích bit-for-bit với bản Windows (`AES-256-GCM`), tự lọc dữ liệu nhạy cảm từ trình quản lý mật khẩu (`ConcealedType`).
+- Tự động đính kèm ghi chú thay đổi & lịch sử phiên bản (`CHANGELOG.md`) lên GitHub Release mỗi lần phát hành.
+
+---
+
+## v1.5.1 (2026-12-08) — Chuẩn hoá Khóa Sạc Pin Nguồn Trực Tiếp (AlDente Sailing)
+- **Triệt tiêu hoàn toàn nhiễu dòng pin giả (`+0.40 W`):** Khi mạch sạc đã khoá (`BYPASS:1` / `Amperage = 0 mA`), bỏ qua nhiễu ADC cảm biến `PPBR`, hiển thị cố định **`0.00 W · Dùng nguồn trực tiếp (Đã ngắt sạc)`**.
+- **Giữ khoá nguồn ngoài chuẩn AlDente:** Khi pin dao động nhẹ quanh ngưỡng (`78%–80%`), giữ nguyên nguồn AC trực tiếp không sạc nhồi lắt nhắt, chỉ sạc bù khi pin thực sự tụt xuống dưới ngưỡng trễ (`≤ 77%`).
+
+---
+
+## v1.5.0 (2026-12-07) — Chặn Quảng Cáo Toàn Hệ Thống macOS (AdBlocker & DNS)
+- Thêm module **`AdBlockManager`** trong tab **Tiện ích** với 3 cấp bộ lọc (`Cơ bản Offline`, `Chuẩn StevenBlack + QC Việt Nam`, `Mạnh HaGeZi Multi PRO`), danh sách **Ngoại lệ (Whitelist)** và chuyển nhanh **AdGuard DNS / Cloudflare Safe** 1 chạm.
+
+---
+
+## v1.4.5 – v1.4.7 (2026-12-04) — Bộ cài Đọc/Ghi NTFS 2 Chế độ (Không cần Homebrew)
+- Tích hợp cặp nhị phân Universal `ntfs-3g` & `ntfsfix` đi kèm sẵn trong ứng dụng với 2 tab lựa chọn: **Ổ rời chuẩn (`macFUSE`)** hiện từng ổ rời trong thanh bên Finder và **Cài nhanh (`FUSE-T`)** không cần vào Recovery.
+- Tự động dọn sạch driver đối lập khi chuyển chế độ để tránh trùng ổ, tăng cường bảo mật thực thi trong `skymac-power`.
+
+---
+
+## v1.4.1 (2026-12-03) — Đồng bộ Chế độ Nghe AirPods Thời Gian Thực
+- Chuyển đổi trực tiếp **Chống ồn / Xuyên âm / Tắt / Thích ứng** thông qua cầu nối Control Center Accessibility, đồng bộ 2 chiều trạng thái thực tế với tai nghe (hỗ trợ cả tai nghe chính hãng và chip Hổ Vằn) và tự ẩn thẻ khi chưa kết nối.
+
+---
+
+## v1.4.0 (2026-12-03) — Studio Nhanh (OCR • Chấm Màu • Quay MP4 • Nén Ảnh)
+- Thêm **Bóc chữ màn hình OCR (`⌘⇧O`)**, **Kính lúp chấm màu `#HEX` (`⌘⇧P`)**, **Quay màn hình `.MP4` (`⌘⇧R`)**, **Nén & Đổi đuôi ảnh nhanh trong Finder**, **HUD Toast** và tổ hợp **Chuột Trái + Phải mở Mission Control**.
+
+---
+
+## v1.3.1 – v1.3.2 (2026-12-03) — Bản phát hành công khai đầu tiên
+- Bộ công cụ Menu Bar macOS hợp nhất: Quản lý màn hình & màn hình ảo HiDPI, Giám sát phần cứng SMC, Khóa sạc pin, Điều khiển quạt, Đọc/Ghi NTFS, Bộ gõ Tiếng Việt Gõ Nhanh, MouseBoost Finder, Dropover, Lịch sử Clipboard Maccy, Quản lý khởi động & Dọn rác hệ thống.

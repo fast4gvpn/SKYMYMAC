@@ -1,0 +1,90 @@
+name: Build SkyMyMac for Windows (x64)
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Release tag to attach Windows .exe to (e.g. v1.6.0)'
+        required: false
+        default: 'v1.6.0'
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 8 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Publish single-file self-contained Windows x64 executable
+        shell: pwsh
+        run: |
+          dotnet publish Windows/SkyMyWin/SkyMyWin.csproj `
+            -c Release `
+            -r win-x64 `
+            --self-contained true `
+            -p:PublishSingleFile=true `
+            -p:IncludeNativeLibrariesForSelfExtract=true `
+            -p:EnableCompressionInSingleFile=true `
+            -o dist-win
+
+          Copy-Item "dist-win/SkyMyMac-Windows.exe" "SkyMyMac-Windows-x64.exe" -Force
+          $hash = (Get-FileHash "SkyMyMac-Windows-x64.exe" -Algorithm SHA256).Hash
+
+          @"
+          SKYMYMAC FOR WINDOWS (Windows 10 / 11 x64)
+          ==========================================
+          SHA-256: $hash
+
+          1. Chạy trực tiếp tệp SkyMyMac-Windows.exe (đã đóng gói trọn bộ .NET 8, không cần cài thêm thư viện).
+          2. Nếu Windows SmartScreen hỏi lần đầu: bấm 'More info' (Thông tin thêm) -> 'Run anyway' (Vẫn chạy).
+          3. Để đồng bộ Copy-Paste 2 chiều (chữ & ảnh), Handoff Web và bắn Tệp với máy Mac:
+             - Mở SkyMyMac (v1.6.0+) trên Mac -> Tiện ích -> bật 'SkyLink — Đồng bộ Windows & iPhone'.
+             - Nhập cùng 1 mã PIN 6 số trên cả Mac và Windows (cùng mạng Wi-Fi/LAN).
+          4. Để kết nối trực tiếp với iPhone / iPad (ngay cả khi không mở máy Mac):
+             - Mở Camera iPhone quét mã QR ngay trong tab SkyLink trên Windows.
+          "@ | Set-Content -Path "dist-win/HUONG-DAN-WINDOWS.txt" -Encoding UTF8
+
+          Compress-Archive -Path "dist-win/SkyMyMac-Windows.exe", "dist-win/HUONG-DAN-WINDOWS.txt" -DestinationPath "SkyMyMac-Windows-x64.zip" -Force
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: SkyMyMac-Windows-x64
+          path: |
+            SkyMyMac-Windows-x64.exe
+            SkyMyMac-Windows-x64.zip
+
+      - name: Attach Windows binaries to GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $tag = if ("${{ github.event_name }}" -eq "push") { "${{ github.ref_name }}" } else { "${{ inputs.release_tag }}" }
+          if ([string]::IsNullOrWhiteSpace($tag)) { exit 0 }
+
+          # Wait up to 60s if macOS publish script is creating the release concurrently
+          for ($i = 0; $i -lt 12; $i++) {
+            gh release view $tag 2>$null | Out-Null
+            if ($LASTEXITCODE -eq 0) { break }
+            Start-Sleep -Seconds 5
+          }
+
+          gh release view $tag 2>$null | Out-Null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $tag "SkyMyMac-Windows-x64.exe" "SkyMyMac-Windows-x64.zip" --clobber
+          } else {
+            gh release create $tag "SkyMyMac-Windows-x64.exe" "SkyMyMac-Windows-x64.zip" `
+              --title "SkyMyMac $tag — All-in-One Toolkit (macOS & Windows)" `
+              --notes "SkyMyMac $tag for macOS & Windows 10/11 x64"
+          }
