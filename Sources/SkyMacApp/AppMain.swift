@@ -389,6 +389,9 @@ final class SkyMacApp: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             case .mouseBoostMenu:
                 DispatchQueue.main.async { MouseBoostManager.shared.presentContextMenuAtCursor() }
                 return true
+            case .mouseBoostArchive:
+                DispatchQueue.main.async { MouseBoostManager.shared.compressFinderSelectionNow() }
+                return true
             case .cleanKeyboard:
                 DispatchQueue.main.async { CleanModeManager.shared.toggleLock() }
                 return true

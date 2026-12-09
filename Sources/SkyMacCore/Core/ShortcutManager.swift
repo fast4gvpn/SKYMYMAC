@@ -63,7 +63,7 @@ public struct ShortcutBinding: Codable, Equatable, Hashable, Sendable {
 
 public enum ShortcutAction: String, CaseIterable, Codable, Identifiable, Sendable {
     case clipboard, switchWindows, screenshot, pinScreenshot, ocrCapture, ocrTranslate, colorPicker, screenRecord
-    case dropShelf, micMute, mouseBoostMenu, cleanKeyboard
+    case dropShelf, micMute, mouseBoostMenu, mouseBoostArchive, cleanKeyboard
     case toggleVietnamese, menuBarHider, restorePrimaryDisplay
     case leftHalf, rightHalf, topHalf, bottomHalf, maximize, center, restoreWindow
     case topLeft, topRight, bottomLeft, bottomRight
@@ -85,6 +85,7 @@ public enum ShortcutAction: String, CaseIterable, Codable, Identifiable, Sendabl
         case .dropShelf: return tr("Mở Khay kéo-thả (Drop Shelf)", "Toggle Drop Shelf")
         case .micMute: return tr("Tắt/Bật Micro toàn cục", "Toggle Global Mic Mute")
         case .mouseBoostMenu: return tr("Menu Chuột phải Finder (MouseBoost)", "Finder MouseBoost Menu")
+        case .mouseBoostArchive: return tr("Nén .zip mục đang chọn (Finder)", "Compress Selected Items (.zip)")
         case .cleanKeyboard: return tr("Khóa phím vệ sinh máy", "Keyboard Clean Lock")
         case .toggleVietnamese: return tr("Bật/Tắt Gõ Tiếng Việt", "Toggle Vietnamese Input")
         case .menuBarHider: return tr("Ẩn/Hiện Menu Bar", "Toggle Menu Bar Hider")
@@ -121,6 +122,7 @@ public enum ShortcutAction: String, CaseIterable, Codable, Identifiable, Sendabl
         case .dropShelf: return [.init(2, cs)] // ⌃⇧D
         case .micMute: return [.init(46, cs)] // ⌃⇧M
         case .mouseBoostMenu: return [.init(3, cs)] // ⌃⇧F
+        case .mouseBoostArchive: return [.init(6, cs)] // ⌃⇧Z
         case .cleanKeyboard: return [.init(37, [.maskControl, .maskAlternate, .maskCommand])] // ⌃⌥⌘L
         case .toggleVietnamese: return [.init(49, .maskControl)] // ⌃Space
         case .menuBarHider: return [.init(11, oc)] // ⌥⌘B

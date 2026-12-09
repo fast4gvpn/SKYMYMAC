@@ -11,9 +11,10 @@ public struct CleanerTabView: View {
         VStack(spacing: 8) {
             UniformSegmentedBar(
                 items: [
-                    (0, tr("Rác hệ thống", "System Junk")),
-                    (1, tr("Gỡ ứng dụng", "Uninstall Apps")),
-                    (2, tr("Tệp lớn", "Large Files"))
+                    (0, tr("Rác hệ thống", "Junk")),
+                    (1, tr("Gỡ ứng dụng", "Apps")),
+                    (2, tr("Tệp lớn", "Large")),
+                    (3, tr("Trùng lặp", "Duplicates"))
                 ],
                 selection: $cleaner.selectedSection
             )
@@ -31,7 +32,8 @@ public struct CleanerTabView: View {
                     switch cleaner.selectedSection {
                     case 0: junkSection
                     case 1: appsSection
-                    default: largeFilesSection
+                    case 2: largeFilesSection
+                    default: duplicatesSection
                     }
                 }
                 .padding(.horizontal, 10)
@@ -392,6 +394,111 @@ public struct CleanerTabView: View {
                     }
                     .buttonStyle(.plain)
                     .help(tr("Chuyển vào Thùng rác", "Move to Trash"))
+                }
+                .padding(10)
+                .cardBackground()
+            }
+        }
+    }
+
+    private var duplicatesSection: some View {
+        VStack(spacing: 8) {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(tr("Quét tệp & ảnh trùng lặp (SHA-256)", "Duplicate Files & Photos Finder"))
+                            .font(.system(size: FS.body, weight: .semibold))
+                        Text(cleaner.duplicateScanDirectory.path)
+                            .font(.system(size: FS.caption))
+                            .foregroundColor(Tone.muted)
+                            .lineLimit(1)
+                    }
+                    Spacer()
+                    Button(tr("Chọn nơi quét", "Choose Folder")) {
+                        cleaner.pickDuplicateDirectory()
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.mini)
+                }
+
+                HStack(spacing: 6) {
+                    let home = FileManager.default.homeDirectoryForCurrentUser
+                    ForEach([
+                        ("Downloads", home.appendingPathComponent("Downloads")),
+                        ("Pictures", home.appendingPathComponent("Pictures")),
+                        ("Desktop", home.appendingPathComponent("Desktop"))
+                    ], id: \.0) { label, url in
+                        SelectableChipButton(label, isSelected: cleaner.duplicateScanDirectory == url) {
+                            cleaner.duplicateScanDirectory = url
+                        }
+                    }
+                    Spacer()
+                    UniformActionButton(
+                        cleaner.isScanningDuplicates ? tr("Đang quét...", "Scanning...") : tr("Quét trùng", "Scan"),
+                        icon: "doc.on.doc",
+                        isPrimary: true,
+                        expandWidth: false
+                    ) {
+                        cleaner.scanDuplicates()
+                    }
+                    .disabled(cleaner.isScanningDuplicates)
+                }
+
+                if !cleaner.duplicateGroups.isEmpty {
+                    let extraTotal = cleaner.duplicateGroups.reduce(0) { $0 + max(0, $1.files.count - 1) }
+                    HStack {
+                        Text(tr("\(cleaner.duplicateGroups.count) nhóm (\(extraTotal) bản thừa)", "\(cleaner.duplicateGroups.count) groups (\(extraTotal) extra)"))
+                            .font(.system(size: FS.caption, weight: .semibold))
+                            .foregroundColor(Tone.warn)
+                        Spacer()
+                        Button(tr("Xoá tất cả bản thừa", "Trash All Extras")) {
+                            cleaner.trashAllExtraDuplicates()
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .tint(.red)
+                        .controlSize(.mini)
+                    }
+                }
+            }
+            .padding(10)
+            .cardBackground()
+
+            ForEach(cleaner.duplicateGroups) { group in
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack {
+                        Text("\(group.files.count) bản giống nhau • \(SystemCleanerManager.formatBytes(group.fileSize))")
+                            .font(.system(size: FS.caption, weight: .bold))
+                            .foregroundColor(Tone.accent)
+                        Spacer()
+                        Text(tr("Dư \(SystemCleanerManager.formatBytes(group.wastedBytes))", "Wasted \(SystemCleanerManager.formatBytes(group.wastedBytes))"))
+                            .font(.system(size: FS.caption))
+                            .foregroundColor(Tone.warn)
+                    }
+                    ForEach(Array(group.files.enumerated()), id: \.element) { idx, fileURL in
+                        HStack(spacing: 6) {
+                            Image(nsImage: NSWorkspace.shared.icon(forFile: fileURL.path))
+                                .resizable()
+                                .frame(width: 16, height: 16)
+                            Text(fileURL.lastPathComponent)
+                                .font(.system(size: FS.caption, weight: idx == 0 ? .semibold : .regular))
+                                .lineLimit(1)
+                            if idx == 0 {
+                                Text(tr("Giữ lại", "Keep"))
+                                    .font(.system(size: 9, weight: .bold))
+                                    .padding(.horizontal, 4)
+                                    .padding(.vertical, 1)
+                                    .background(Capsule().fill(Tone.good.opacity(0.18)))
+                                    .foregroundColor(Tone.good)
+                            }
+                            Spacer()
+                            Button(action: { NSWorkspace.shared.activateFileViewerSelecting([fileURL]) }) {
+                                Image(systemName: "folder").font(.system(size: 11)).foregroundColor(Tone.accent)
+                            }.buttonStyle(.plain)
+                            Button(action: { cleaner.trashDuplicateFile(fileURL, in: group.id) }) {
+                                Image(systemName: "trash").font(.system(size: 11)).foregroundColor(Tone.bad)
+                            }.buttonStyle(.plain)
+                        }
+                    }
                 }
                 .padding(10)
                 .cardBackground()

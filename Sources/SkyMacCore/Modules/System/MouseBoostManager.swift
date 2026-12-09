@@ -363,6 +363,42 @@ public final class MouseBoostManager: NSObject, ObservableObject, SkyModule {
                     self?.removeQuarantine(urls: selectedURLs)
                 })
             }
+
+            // Archive / Extract Submenu
+            let archiveRoot = NSMenuItem(title: tr("Nén & Giải nén", "Compress & Extract"), action: nil, keyEquivalent: "")
+            archiveRoot.image = NSImage(systemSymbolName: "archivebox.fill", accessibilityDescription: nil)
+            let archSub = NSMenu()
+            archSub.addItem(makeItem(tr("Nén thành .zip", "Compress to .zip"), symbol: "doc.zipper") { [weak self] in
+                self?.compressItems(urls: selectedURLs, in: directory, format: "zip")
+            })
+            archSub.addItem(makeItem(tr("Nén thành .tar.gz", "Compress to .tar.gz"), symbol: "doc.zipper") { [weak self] in
+                self?.compressItems(urls: selectedURLs, in: directory, format: "targz")
+            })
+            if Self.find7ZipBinary() != nil {
+                archSub.addItem(makeItem(tr("Nén thành .7z", "Compress to .7z"), symbol: "doc.zipper") { [weak self] in
+                    self?.compressItems(urls: selectedURLs, in: directory, format: "7z")
+                })
+            }
+            let archiveExts: Set<String> = ["zip", "gz", "tgz", "tar", "7z", "rar"]
+            if selectedURLs.contains(where: { archiveExts.contains($0.pathExtension.lowercased()) }) {
+                archSub.addItem(.separator())
+                archSub.addItem(makeItem(tr("Giải nén tại đây", "Extract Here"), symbol: "arrow.up.bin.fill") { [weak self] in
+                    self?.extractArchives(urls: selectedURLs.filter { archiveExts.contains($0.pathExtension.lowercased()) }, in: directory)
+                })
+            }
+            archiveRoot.submenu = archSub
+            menu.addItem(archiveRoot)
+
+            // Batch Rename, Desktop Alias, AirDrop
+            menu.addItem(makeItem(tr("Đổi tên hàng loạt (Batch Rename)...", "Batch Rename..."), symbol: "pencil.and.list.clipboard") { [weak self] in
+                self?.promptBatchRename(urls: selectedURLs)
+            })
+            menu.addItem(makeItem(tr("Tạo lối tắt ra Desktop", "Send to Desktop Shortcut"), symbol: "arrow.up.forward.app") { [weak self] in
+                self?.sendToDesktopShortcut(urls: selectedURLs)
+            })
+            menu.addItem(makeItem(tr("Gửi qua AirDrop", "Share via AirDrop"), symbol: "airplayaudio") {
+                NSSharingService(named: .sendViaAirDrop)?.perform(withItems: selectedURLs)
+            })
         }
 
         if !cutFileURLs.isEmpty {
@@ -599,6 +635,148 @@ public final class MouseBoostManager: NSObject, ObservableObject, SkyModule {
         return candidates.compactMap { path in
             FileManager.default.fileExists(atPath: path) ? URL(fileURLWithPath: path) : nil
         }
+    }
+
+    public nonisolated static func find7ZipBinary() -> String? {
+        for path in ["/opt/homebrew/bin/7zz", "/usr/local/bin/7zz", "/opt/homebrew/bin/7z", "/usr/local/bin/7z"] {
+            if FileManager.default.isExecutableFile(atPath: path) { return path }
+        }
+        return nil
+    }
+
+    /// Global shortcut helper: compresses currently selected Finder items into `.zip`.
+    public func compressFinderSelectionNow() {
+        let ctx = queryFinderContext()
+        let targets = ctx.selected.isEmpty ? [ctx.directory] : ctx.selected
+        compressItems(urls: targets, in: ctx.directory, format: "zip")
+    }
+
+    public func compressItems(urls: [URL], in directory: URL, format: String) {
+        guard !urls.isEmpty else { return }
+        let baseName = urls.count == 1 ? urls[0].deletingPathExtension().lastPathComponent : "Archive"
+        let ext = format == "targz" ? "tar.gz" : (format == "7z" ? "7z" : "zip")
+        let dest = Self.uniqueDestinationURL(in: directory, preferredName: "\(baseName).\(ext)")
+
+        DispatchQueue.global(qos: .userInitiated).async {
+            var ok = false
+            if format == "zip" {
+                if urls.count == 1 {
+                    let p = Process()
+                    p.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
+                    p.arguments = ["-c", "-k", "--keepParent", urls[0].path, dest.path]
+                    try? p.run(); p.waitUntilExit()
+                    ok = (p.terminationStatus == 0)
+                } else {
+                    let p = Process()
+                    p.executableURL = URL(fileURLWithPath: "/usr/bin/zip")
+                    p.currentDirectoryURL = directory
+                    p.arguments = ["-r", dest.path] + urls.map(\.lastPathComponent)
+                    try? p.run(); p.waitUntilExit()
+                    ok = (p.terminationStatus == 0)
+                }
+            } else if format == "targz" {
+                let p = Process()
+                p.executableURL = URL(fileURLWithPath: "/usr/bin/tar")
+                p.currentDirectoryURL = directory
+                p.arguments = ["-czf", dest.path] + urls.map(\.lastPathComponent)
+                try? p.run(); p.waitUntilExit()
+                ok = (p.terminationStatus == 0)
+            } else if format == "7z", let bin7z = Self.find7ZipBinary() {
+                let p = Process()
+                p.executableURL = URL(fileURLWithPath: bin7z)
+                p.currentDirectoryURL = directory
+                p.arguments = ["a", dest.path] + urls.map(\.lastPathComponent)
+                try? p.run(); p.waitUntilExit()
+                ok = (p.terminationStatus == 0)
+            }
+            Task { @MainActor [weak self] in
+                if ok {
+                    self?.lastActionStatus = tr("Đã nén thành \(dest.lastPathComponent)", "Compressed to \(dest.lastPathComponent)")
+                    HUDToastManager.shared.show(icon: "doc.zipper", title: tr("Đã nén \(dest.lastPathComponent)", "Created \(dest.lastPathComponent)"), tint: Tone.good)
+                    NSWorkspace.shared.activateFileViewerSelecting([dest])
+                } else {
+                    HUDToastManager.shared.show(icon: "xmark.octagon.fill", title: tr("Nén tệp thất bại", "Compression failed"), tint: Tone.bad)
+                }
+            }
+        }
+    }
+
+    public func extractArchives(urls: [URL], in directory: URL) {
+        DispatchQueue.global(qos: .userInitiated).async {
+            var count = 0
+            for url in urls {
+                let ext = url.pathExtension.lowercased()
+                let folderName = url.deletingPathExtension().lastPathComponent
+                let outDir = Self.uniqueDestinationURL(in: directory, preferredName: folderName)
+                try? FileManager.default.createDirectory(at: outDir, withIntermediateDirectories: true)
+                let p = Process()
+                if ext == "zip" {
+                    p.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
+                    p.arguments = ["-x", "-k", url.path, outDir.path]
+                } else if ext == "tar" || ext == "gz" || ext == "tgz" {
+                    p.executableURL = URL(fileURLWithPath: "/usr/bin/tar")
+                    p.arguments = ["-xf", url.path, "-C", outDir.path]
+                } else if let bin7z = Self.find7ZipBinary() {
+                    p.executableURL = URL(fileURLWithPath: bin7z)
+                    p.arguments = ["x", url.path, "-o\(outDir.path)", "-y"]
+                } else {
+                    continue
+                }
+                try? p.run(); p.waitUntilExit()
+                if p.terminationStatus == 0 { count += 1 }
+            }
+            Task { @MainActor [weak self] in
+                self?.lastActionStatus = tr("Đã giải nén \(count) tệp.", "Extracted \(count) archive(s).")
+                HUDToastManager.shared.show(icon: "arrow.up.bin.fill", title: tr("Đã giải nén \(count) tệp", "Extracted \(count) archive(s)"), tint: Tone.good)
+            }
+        }
+    }
+
+    private func promptBatchRename(urls: [URL]) {
+        NSApp.activate(ignoringOtherApps: true)
+        let alert = NSAlert()
+        alert.messageText = tr("Đổi tên hàng loạt (\(urls.count) mục)", "Batch Rename (\(urls.count) items)")
+        alert.informativeText = tr("Nhập tiền tố tên mới (ví dụ: Anh_ → Anh_01, Anh_02...):", "Enter new filename prefix (e.g. Photo_ → Photo_01, Photo_02...):")
+        let input = NSTextField(frame: NSRect(x: 0, y: 0, width: 240, height: 24))
+        input.stringValue = "File_"
+        alert.accessoryView = input
+        alert.addButton(withTitle: tr("Đổi tên", "Rename"))
+        alert.addButton(withTitle: tr("Hủy", "Cancel"))
+        if alert.runModal() == .alertFirstButtonReturn {
+            let prefix = input.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !prefix.isEmpty else { return }
+            let renamed = Self.batchRenameFiles(urls: urls, prefix: prefix, startIndex: 1)
+            lastActionStatus = tr("Đã đổi tên \(renamed) mục.", "Renamed \(renamed) item(s).")
+            HUDToastManager.shared.show(icon: "pencil.and.list.clipboard", title: tr("Đã đổi tên \(renamed) tệp", "Renamed \(renamed) file(s)"), tint: Tone.good)
+        }
+    }
+
+    public nonisolated static func batchRenameFiles(urls: [URL], prefix: String, startIndex: Int = 1) -> Int {
+        let fm = FileManager.default
+        var count = 0
+        for (idx, url) in urls.enumerated() {
+            let num = String(format: "%02d", startIndex + idx)
+            let ext = url.pathExtension
+            let newName = ext.isEmpty ? "\(prefix)\(num)" : "\(prefix)\(num).\(ext)"
+            let dest = uniqueDestinationURL(in: url.deletingLastPathComponent(), preferredName: newName)
+            if (try? fm.moveItem(at: url, to: dest)) != nil {
+                count += 1
+            }
+        }
+        return count
+    }
+
+    private func sendToDesktopShortcut(urls: [URL]) {
+        let desktop = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Desktop")
+        var created = 0
+        for url in urls {
+            let dest = Self.uniqueDestinationURL(in: desktop, preferredName: url.lastPathComponent)
+            if (try? FileManager.default.createSymbolicLink(at: dest, withDestinationURL: url)) != nil {
+                created += 1
+            }
+        }
+        lastActionStatus = tr("Đã tạo \(created) lối tắt trên Desktop.", "Created \(created) Desktop shortcut(s).")
+        HUDToastManager.shared.show(icon: "arrow.up.forward.app", title: tr("Đã tạo \(created) lối tắt ra Desktop", "Sent \(created) shortcut(s) to Desktop"), tint: Tone.good)
     }
 }
 

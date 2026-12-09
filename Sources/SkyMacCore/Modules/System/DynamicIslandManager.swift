@@ -588,10 +588,12 @@ public final class DynamicIslandManager: ObservableObject, SkyModule {
         if abs(notchGapWidth - gapW) > 0.5 { notchGapWidth = gapW }
         if abs(notchTopClearance - topClearance) > 0.5 { notchTopClearance = topClearance }
 
-        let leftWingW: CGFloat = 96 * cw
-        let rightWingW: CGFloat = 60 * cw
-        let collapsedW: CGFloat = hasNotch ? (leftWingW + gapW + rightWingW) : (220 * cw)
-        let collapsedH: CGFloat = hasNotch ? max(28, min(38, geom.topInset - 2)) : 30
+        let leftWingW: CGFloat = 96 * (1.0 + (cw - 1.0) * 1.15)
+        let rightWingW: CGFloat = 60 * (1.0 + (cw - 1.0) * 1.15)
+        let collapsedW: CGFloat = hasNotch ? (leftWingW + gapW + rightWingW) : (220 * (1.0 + (cw - 1.0) * 1.15))
+        let baseCollapsedH: CGFloat = hasNotch ? max(28, min(38, geom.topInset - 2)) : 30
+        // 1:3 height-to-width expansion ratio when resizing the collapsed island
+        let collapsedH: CGFloat = max(24, min(54, baseCollapsedH + (cw - 1.0) * 16.0))
         let expandedW: CGFloat = max(410 * s, gapW + 224 * s)
         var baseExpandedH: CGFloat = 148
         if nowPlaying.hasSession && nowPlaying.durationSecs > 0 { baseExpandedH += 16 }

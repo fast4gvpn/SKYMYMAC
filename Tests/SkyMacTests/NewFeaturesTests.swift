@@ -354,4 +354,29 @@ struct NewFeaturesTests {
         #expect(parsed?.translated == "Xin chào thế giới")
         #expect(parsed?.detectedLang == "en")
     }
+
+    @Test
+    func mouseBoostBatchRenameAndDuplicateFinder() throws {
+        let fm = FileManager.default
+        let dir = fm.temporaryDirectory.appendingPathComponent("skymac_batch_dup_\(UUID().uuidString)")
+        try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: dir) }
+
+        let payload = Data(repeating: 0x41, count: 2048)
+        let f1 = dir.appendingPathComponent("a.txt")
+        let f2 = dir.appendingPathComponent("b.txt")
+        let f3 = dir.appendingPathComponent("unique.txt")
+        try payload.write(to: f1)
+        try payload.write(to: f2)
+        try Data(repeating: 0x42, count: 2048).write(to: f3)
+
+        let groups = SystemCleanerManager.findDuplicateGroups(in: dir, minBytes: 512)
+        #expect(groups.count == 1)
+        #expect(groups.first?.files.count == 2)
+
+        let renamed = MouseBoostManager.batchRenameFiles(urls: [f1, f2], prefix: "Doc_", startIndex: 1)
+        #expect(renamed == 2)
+        #expect(fm.fileExists(atPath: dir.appendingPathComponent("Doc_01.txt").path))
+        #expect(fm.fileExists(atPath: dir.appendingPathComponent("Doc_02.txt").path))
+    }
 }

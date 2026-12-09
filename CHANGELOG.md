@@ -4,6 +4,15 @@ Tài liệu này ghi nhận toàn bộ tính năng mới, bản sửa lỗi và 
 
 ---
 
+## v1.7.2 (2026-12-10) — Đợt 2: Tỉ lệ 1×3 Tai Thỏ, MouseBoost Pro (Nén/Giải nén/Batch Rename/AirDrop) & Quét trùng lặp
+- **📐 Tai Thỏ `SkyIsland` tỉ lệ 1×3:** Kéo thanh kích thước Tai Thỏ giờ đồng thời tăng/giảm cả **độ dày** lẫn **chiều dài** theo tỉ lệ cân đối 1:3.
+- **🖱 Nâng cấp `MouseBoost` (Menu chuột phải Finder):**
+  - Thêm **Nén & Giải nén đa định dạng** (`.zip`, `.tar.gz`, `.7z`, **Giải nén tại đây**) kèm phím tắt tuỳ biến **`⌃⇧Z`** (`Nén .zip mục đang chọn`).
+  - Thêm **Đổi tên hàng loạt (`Batch Rename`)**, **Tạo lối tắt ra Desktop**, và **Gửi qua AirDrop**.
+- **🧹 Quét tệp & ảnh trùng lặp (`Dọn dẹp → Trùng lặp`):** Cho phép chọn thư mục (`Downloads / Pictures / Desktop` hoặc thư mục bất kỳ), nhóm chính xác bằng kích thước + `SHA-256` và xoá hàng loạt bản thừa vào Thùng rác (bên cạnh mục **Gỡ ứng dụng tận gốc** 1 nút bấm sẵn có).
+
+---
+
 ## v1.7.1 (2026-12-10) — Khung dịch cuộn mượt & Tách riêng Độ dài Tai Thỏ / Kích thước Popup
 - **📜 Khung dịch mở rộng có thanh cuộn (`ScrollView`):** Bản dịch dài trên `SkyIsland` giờ hiển thị đầy đủ không còn bị cắt 2 dòng; hỗ trợ lăn chuột/trackpad cuộn mượt và bôi đen copy từng đoạn.
 - **🎛 Tách riêng 2 thanh chỉnh kích thước:**

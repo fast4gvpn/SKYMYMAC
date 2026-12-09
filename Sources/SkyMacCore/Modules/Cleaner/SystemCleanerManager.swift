@@ -2,6 +2,17 @@ import Foundation
 import AppKit
 import SwiftUI
 import Combine
+import CryptoKit
+
+public struct DuplicateGroupItem: Identifiable, Equatable, Sendable {
+    public let id: String // SHA-256 hex
+    public let fileSize: Int64
+    public var files: [URL]
+
+    public var wastedBytes: Int64 {
+        fileSize * Int64(max(0, files.count - 1))
+    }
+}
 
 public struct JunkCategoryItem: Identifiable, Equatable, Sendable {
     public let id: String
@@ -136,6 +147,9 @@ public final class SystemCleanerManager: ObservableObject, SkyModule {
     @Published public var customLargeFileDirectory: URL?
     @Published public private(set) var largeFileScannedCount: Int = 0
     @Published public private(set) var largeFileScanNote: String?
+    @Published public private(set) var duplicateGroups: [DuplicateGroupItem] = []
+    @Published public private(set) var isScanningDuplicates: Bool = false
+    @Published public var duplicateScanDirectory: URL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Downloads")
     public var onModalPanelStateChange: ((Bool) -> Void)?
 
     private let homeDirectory: URL
@@ -627,5 +641,141 @@ public final class SystemCleanerManager: ObservableObject, SkyModule {
             fileCount += 1
         }
         return (totalBytes, fileCount)
+    }
+
+    // MARK: - Duplicate Finder
+
+    public func pickDuplicateDirectory() {
+        onModalPanelStateChange?(true)
+        defer { onModalPanelStateChange?(false) }
+        NSApp.activate(ignoringOtherApps: true)
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.allowsMultipleSelection = false
+        panel.directoryURL = duplicateScanDirectory
+        panel.prompt = tr("Chọn thư mục quét trùng", "Select Folder")
+        if panel.runModal() == .OK, let url = panel.url {
+            duplicateScanDirectory = url
+        }
+    }
+
+    public func scanDuplicates(in directory: URL? = nil) {
+        guard !isScanningDuplicates else { return }
+        let targetDir = directory ?? duplicateScanDirectory
+        isScanningDuplicates = true
+        duplicateGroups = []
+        lastCleanMessage = nil
+
+        DispatchQueue.global(qos: .userInitiated).async {
+            let groups = Self.findDuplicateGroups(in: targetDir)
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.isScanningDuplicates = false
+                self.duplicateGroups = groups
+                let extraCount = groups.reduce(0) { $0 + max(0, $1.files.count - 1) }
+                let wasted = groups.reduce(Int64(0)) { $0 + $1.wastedBytes }
+                if extraCount > 0 {
+                    self.lastCleanMessage = tr(
+                        "Tìm thấy \(groups.count) nhóm trùng (\(extraCount) bản thừa • \(Self.formatBytes(wasted))).",
+                        "Found \(groups.count) duplicate groups (\(extraCount) extra • \(Self.formatBytes(wasted)))."
+                    )
+                } else {
+                    self.lastCleanMessage = tr("Không tìm thấy tệp/ảnh trùng lặp trong thư mục này.", "No duplicate files found in this folder.")
+                }
+            }
+        }
+    }
+
+    public func trashDuplicateFile(_ url: URL, in groupID: String) {
+        do {
+            try trashItemOperation(url)
+            if let idx = duplicateGroups.firstIndex(where: { $0.id == groupID }) {
+                duplicateGroups[idx].files.removeAll { $0 == url }
+                if duplicateGroups[idx].files.count <= 1 {
+                    duplicateGroups.remove(at: idx)
+                }
+            }
+            lastCleanMessage = tr("Đã chuyển \(url.lastPathComponent) vào Thùng rác.", "Moved \(url.lastPathComponent) to Trash.")
+        } catch {
+            lastCleanMessage = tr("Không thể xoá: ", "Delete failed: ") + error.localizedDescription
+        }
+    }
+
+    public func trashAllExtraDuplicates() {
+        var trashed = 0
+        var freed: Int64 = 0
+        for group in duplicateGroups {
+            for extra in group.files.dropFirst() {
+                if (try? trashItemOperation(extra)) != nil {
+                    trashed += 1
+                    freed += group.fileSize
+                }
+            }
+        }
+        duplicateGroups.removeAll()
+        lastCleanMessage = tr(
+            "Đã đưa \(trashed) bản trùng vào Thùng rác (giải phóng \(Self.formatBytes(freed))).",
+            "Trashed \(trashed) duplicate(s) (freed \(Self.formatBytes(freed)))."
+        )
+    }
+
+    /// Groups exact duplicate files inside `directory` by file size + SHA-256 hash.
+    public nonisolated static func findDuplicateGroups(in directory: URL, minBytes: Int64 = 1024) -> [DuplicateGroupItem] {
+        let fm = FileManager.default
+        let keys: [URLResourceKey] = [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey]
+        guard let enumerator = fm.enumerator(
+            at: directory,
+            includingPropertiesForKeys: keys,
+            options: [.skipsHiddenFiles, .skipsPackageDescendants]
+        ) else { return [] }
+
+        var bySize: [Int64: [URL]] = [:]
+        var scanned = 0
+        for case let fileURL as URL in enumerator {
+            if scanned >= 12000 { break }
+            guard let vals = try? fileURL.resourceValues(forKeys: Set(keys)),
+                  vals.isRegularFile == true,
+                  vals.isSymbolicLink != true,
+                  let sz = vals.fileSize,
+                  Int64(sz) >= minBytes else { continue }
+            scanned += 1
+            bySize[Int64(sz), default: []].append(fileURL)
+        }
+
+        var byHash: [String: (size: Int64, urls: [URL])] = [:]
+        for (sz, urls) in bySize where urls.count >= 2 {
+            for url in urls {
+                guard let digest = sha256Hex(of: url) else { continue }
+                let key = "\(sz):\(digest)"
+                if var entry = byHash[key] {
+                    entry.urls.append(url)
+                    byHash[key] = entry
+                } else {
+                    byHash[key] = (sz, [url])
+                }
+            }
+        }
+
+        return byHash.compactMap { key, val in
+            guard val.urls.count >= 2 else { return nil }
+            let sorted = val.urls.sorted { $0.path < $1.path }
+            return DuplicateGroupItem(id: key, fileSize: val.size, files: sorted)
+        }
+        .sorted { $0.wastedBytes > $1.wastedBytes }
+    }
+
+    private nonisolated static func sha256Hex(of url: URL) -> String? {
+        guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
+        defer { try? handle.close() }
+        var hasher = SHA256()
+        while autoreleasepool(invoking: {
+            let chunk = (try? handle.read(upToCount: 256 * 1024)) ?? Data()
+            if chunk.isEmpty { return false }
+            hasher.update(data: chunk)
+            return true
+        }) {}
+        let digest = hasher.finalize()
+        return digest.map { String(format: "%02x", $0) }.joined()
     }
 }
