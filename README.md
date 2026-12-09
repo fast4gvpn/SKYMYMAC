@@ -3,9 +3,9 @@
 **SkyMyMac** là hệ sinh thái công cụ hệ thống tất-cả-trong-một siêu nhẹ dành cho cả **macOS 14.0+ (Apple Silicon & Intel)** và **Windows 10/11 (x64)** — gom hơn **22 tiện ích thiết yếu** cùng cầu nối **SkyLink (Universal Clipboard 2 chiều, Handoff Web & Gửi Tệp giữa Mac ↔ Windows ↔ iPhone)** vào một ứng dụng gọn nhẹ duy nhất.
 
 <p align="center">
-  <a href="https://github.com/fast4gvpn/SKYMYMAC/releases/latest"><b>⬇️ Tải bản macOS (SkyMyMac.zip) & Windows (SkyMyMac-Windows-x64.exe)</b></a> •
-  <a href="CHANGELOG.md"><b>📜 Lịch sử phiên bản</b></a> •
-  <a href="https://zalo.me/0868326832"><b>💬 Hỗ trợ Zalo (08 6832 6832)</b></a>
+  <a href="https://github.com/fast4gvpn/SKYMYMAC/releases/latest"><b>⬇️ Tải bản macOS (SkyMyMac.zip) & Windows (SkyMyMac-Windows-x64.exe)</b></a><br/>
+  <a href="CHANGELOG.md"><b>📜 Lịch sử phiên bản</b></a><br/>
+  <a href="https://zalo.me/0868326832"><b>💬 Hỗ trợ Zalo (08 6832 6832)</b></a> • <a href="https://zalo.me/g/ds7ajncilihx3uzd1syg"><b>👥 Box Zalo Hỗ Trợ Cộng Đồng</b></a>
 </p>
 
 ---
@@ -36,8 +36,20 @@
 - **Menu Chuột Phải Finder (`MouseBoost Pro-style`):**
   - Kích hoạt bằng `⌥ + Chuột phải` (hoặc `⌃ + Chuột phải` / `Chuột giữa` / `⌃⇧F` / menu `Services` gốc của Finder).
   - Tạo nhanh tệp mới (`.txt`, `.md`, `.docx`, `.csv` chuẩn tiếng Việt Excel, `.sh`, `.py`, `.json`, `.html`), tạo nhanh cây thư mục dự án, sao chép đường dẫn POSIX/Terminal, mở thư mục bằng Terminal/VS Code/Cursor, cắt-chuyển file bằng chuột, gỡ chặn Gatekeeper (`xattr -cr`) và xóa vĩnh viễn bỏ qua Thùng rác.
-- **Studio Nhanh (OCR • Chấm Màu • Quay MP4 • Nén Ảnh):**
+  - **Nén & Giải nén đa định dạng (`.zip`, `.tar.gz`, `.7z`) & Giải nén tại đây**, kèm phím tắt tuỳ biến **`⌃⇧Z`** nén nhanh mục đang chọn.
+  - **Đổi tên hàng loạt (`Batch Rename`), Tạo lối tắt ra Desktop & Gửi qua AirDrop** ngay trong menu chuột phải.
+- **🏝️ Dynamic Island Tai Thỏ (`SkyIsland` — Liquid Glass iOS 27):**
+  - Tự đo kích thước tai thỏ phần cứng trên từng dòng MacBook (`auxiliaryTopLeftArea` / `auxiliaryTopRightArea`), tuỳ chỉnh **Độ mờ Glass (`0%–90%`)**, **Độ dài & độ dày Tai Thỏ tỉ lệ 1×3 (`75%–220%`)**, và **Kích thước Popup (`75%–170%`)**.
+  - **Đồng bộ nhạc thời gian thực (`<50ms` qua `MediaRemote` Stream):** Hiển thị ảnh bìa, tên bài hát chạy chữ vô tận (`Marquee`), thanh tiến độ (`MM:SS / MM:SS`), nút Play/Pause/Prev/Next và **Live Synced Lyrics** từ `lrclib.net` cho mọi trình phát (Spotify, Apple Music, YouTube, TikTok, trình duyệt...).
+  - **Kéo chữ thả vào Tai Thỏ để Dịch nhanh** (tự nhận diện ngôn ngữ → Tiếng Việt hoặc Việt → Anh, khung cuộn mượt) & **Đếm ngược `SkyTimer` (`5p / 15p / 25p`)** chạy từng giây ở cánh phải tai thỏ.
+  - Dải nút thao tác nhanh ngay trên đảo: `OCR`, `Dịch ảnh`, `HEX`, `Khay kéo-thả`, `Mic`, `Quay MP4`.
+- **🛡️ Chặn Quảng Cáo Toàn Máy (`System-Wide AdBlock`):**
+  - Chặn quảng cáo & tracker trên toàn hệ thống (trình duyệt & app) bằng tệp `/etc/hosts` kết hợp DNS AdGuard / Cloudflare với 3 mức lọc (*Cơ bản*, *Chuẩn ~80k+ domain*, *Mạnh*) và danh sách **Ngoại lệ (Whitelist)**.
+- **🔗 SkyLink — Đồng bộ Mac ↔ Windows ↔ iPhone (`AES-256-GCM`):**
+  - Copy–Paste 2 chiều tự động (Văn bản & Ảnh Full HD), gửi Link Handoff và gửi Tệp qua mạng Wi-Fi/LAN bằng mã PIN 6 số (hiển thị sẵn IP LAN trên máy Mac); bản Windows hỗ trợ thêm **cổng QR kết nối trực tiếp iPhone/iPad**.
+- **Studio Nhanh (OCR • OCR + Dịch • Chấm Màu • Quay MP4 • Nén Ảnh):**
   - **Bóc chữ màn hình tức thì (`Screen OCR` — `⌘⇧O`):** Quét vùng bất kỳ trên màn hình (video, PDF khóa copy, ảnh) bằng Neural Engine `Vision.framework`, nhận diện chuẩn Tiếng Việt có dấu & Tiếng Anh và chép thẳng vào Clipboard.
+  - **Quét ảnh & Dịch sang Tiếng Việt (`OCR + Dịch` — `⌥⇧O`, tuỳ biến phím tắt):** Bóc chữ đa ngôn ngữ (Việt, Anh, Trung, Nhật, Hàn), tự động dịch sang Tiếng Việt, chép vào Clipboard và hiển thị ngay trên **Tai Thỏ `SkyIsland`**.
   - **Kính lúp Chấm mã màu Pixel (`#HEX` — `⌘⇧P`):** Hút màu bất kỳ điểm ảnh nào trên màn hình (`NSColorSampler`), tự lưu lịch sử màu gần đây và chép mã `#HEX`.
   - **Quay màn hình / vùng chọn trực tiếp ra `.MP4` nhẹ (`⌘⇧R`):** Sử dụng `ScreenCaptureKit` + phần cứng Apple Silicon H.264 xuất thẳng ra `.mp4` gọn nhẹ ngoài Desktop và tự chép vào Clipboard để gửi ngay qua Zalo/Telegram.
   - **Đổi đuôi & Nén ảnh nhanh ngay trong Chuột phải Finder:** Chọn 1 hoặc hàng loạt ảnh `.heic / .webp / .png / .tiff` → nén giảm ~70% dung lượng, thu nhỏ chuẩn Full HD `1920px`, đổi sang `.jpg` / `.png` hoặc bóc chữ OCR ngay lập tức.
@@ -52,6 +64,11 @@
 - **Quét & Dọn rác an toàn:** Bộ nhớ đệm ứng dụng, Media/Render Cache, Logs, Xcode DerivedData, Thùng rác.
 - **Gỡ ứng dụng sạch (`AppCleaner-style`):** Tự quét kèm dữ liệu/cache tàn dư trong `~/Library` với nút kiểm tra trực tiếp trên Finder.
 - **Tìm tệp dung lượng lớn:** Chọn quét bất kỳ thư mục hoặc ổ cứng rời nào, lọc theo dung lượng (`≥ 50MB` đến `≥ 1GB`), quét đa luồng không gây đơ ứng dụng.
+- **Quét tệp & ảnh trùng lặp (`SHA-256`):** Chọn thư mục bất kỳ (`Downloads`, `Pictures`, `Desktop`...), nhóm chính xác các tệp giống hệt nhau và xoá hàng loạt bản thừa vào Thùng rác.
+
+### 5. 🪟 Phiên bản cho Windows 10/11 (`SkyMyMac-Windows-x64.exe`)
+- Thiết kế đồng bộ 5 tab như bản Mac (`Màn hình`, `Hệ thống`, `Tiện ích`, `Khởi động`, `Dọn dẹp`) dạng cửa sổ gọn cạnh System Tray.
+- Tự nhận biết **Máy tính bàn (Desktop PC)** vs **Laptop** trong `Pin & Nguồn`, chỉnh độ sáng, Night Light, độ phân giải/Hz, chia cửa sổ, **Lịch sử Copy đổi được phím tắt toàn cục**, OCR, Chấm màu `#HEX`, Nén ảnh, AdBlock toàn máy, Quản lý khởi động, Dọn rác & Tìm tệp lớn, và **SkyLink** đồng bộ với Mac/iPhone.
 
 ---
 
@@ -85,12 +102,14 @@
 | `⌘⇧1` | Chụp vùng màn hình & Chú thích |
 | `⌘⇧2` | Chụp vùng màn hình & Ghim nổi trên cùng |
 | `⌘⇧O` | Bóc chữ vùng chọn màn hình (OCR Tiếng Việt / Anh) |
+| `⌥⇧O` | Quét vùng chọn màn hình & Dịch sang Tiếng Việt (`OCR + Dịch`) |
 | `⌘⇧P` | Kính lúp chấm mã màu điểm ảnh (`#HEX`) |
 | `⌘⇧R` | Quay vùng chọn / toàn màn hình trực tiếp ra `.MP4` |
 | `Chuột Trái + Phải` | Mở nhanh Mission Control (như vuốt 3 ngón Trackpad) |
 | `⌃⇧D` | Mở / Ẩn Khay kéo-thả tệp tạm (Drop Shelf) |
 | `⌃⇧M` | Tắt / Bật nhanh Micro toàn cục |
 | `⌃⇧F` hoặc `⌥ + Chuột phải` | Mở Menu Chuột phải nâng cao trong Finder |
+| `⌃⇧Z` | Nén `.zip` các mục đang chọn trong Finder |
 | `⌥⌘B` | Ẩn / Hiện các biểu tượng trên Menu Bar |
 | `⌃⌥⌘L` | Khóa bàn phím & Trackpad để vệ sinh máy (`⌘⌥U` để mở) |
 | `⌥Tab` | Chuyển đổi cửa sổ trực quan |
@@ -118,4 +137,4 @@ SKYMAC_CLEAN_RELEASE=1 ./build.sh
 ## 📬 Bản quyền & Liên hệ Hỗ trợ
 
 - Phát triển & Bản quyền: **© Doanh** — Giấy phép mã nguồn mở [MIT License](LICENSE).
-- Báo lỗi / Góp ý tính năng: Bấm trực tiếp vào mục **`© Doanh • Báo lỗi`** ở góc dưới phần mềm hoặc liên hệ Zalo: [**08 6832 6832**](https://zalo.me/0868326832).
+- Báo lỗi / Góp ý tính năng: Bấm trực tiếp vào mục **`© Doanh • Báo lỗi`** ở góc dưới phần mềm, tham gia [**Box Zalo Hỗ Trợ Cộng Đồng**](https://zalo.me/g/ds7ajncilihx3uzd1syg) hoặc liên hệ Zalo: [**08 6832 6832**](https://zalo.me/0868326832).
