@@ -321,6 +321,7 @@ public final class DynamicIslandManager: ObservableObject, SkyModule {
     private var hostingView: NSHostingView<DynamicIslandRootView>?
     private var pollTimer: Timer?
     private var animTimer: Timer?
+    private var hoverExpandWork: DispatchWorkItem?
     private var hoverCollapseWork: DispatchWorkItem?
     private var lastPositionAnchorDate: Date = Date()
     private var lastArtKey: String = ""
@@ -383,22 +384,35 @@ public final class DynamicIslandManager: ObservableObject, SkyModule {
 
     public func setHovered(_ hovering: Bool) {
         hoverCollapseWork?.cancel()
+        hoverCollapseWork = nil
         if hovering {
-            if expandOnHover && !isExpanded {
-                withAnimation(.spring(response: 0.34, dampingFraction: 0.78)) {
-                    isExpanded = true
-                }
-            }
-        } else if isExpanded {
-            let work = DispatchWorkItem { [weak self] in
-                Task { @MainActor [weak self] in
-                    withAnimation(.spring(response: 0.34, dampingFraction: 0.82)) {
-                        self?.isExpanded = false
+            if expandOnHover && !isExpanded && hoverExpandWork == nil {
+                let work = DispatchWorkItem { [weak self] in
+                    Task { @MainActor [weak self] in
+                        self?.hoverExpandWork = nil
+                        guard let self, self.expandOnHover, !self.isExpanded else { return }
+                        withAnimation(.spring(response: 0.36, dampingFraction: 0.78)) {
+                            self.isExpanded = true
+                        }
                     }
                 }
+                hoverExpandWork = work
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35, execute: work)
             }
-            hoverCollapseWork = work
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.45, execute: work)
+        } else {
+            hoverExpandWork?.cancel()
+            hoverExpandWork = nil
+            if isExpanded {
+                let work = DispatchWorkItem { [weak self] in
+                    Task { @MainActor [weak self] in
+                        withAnimation(.spring(response: 0.36, dampingFraction: 0.82)) {
+                            self?.isExpanded = false
+                        }
+                    }
+                }
+                hoverCollapseWork = work
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.45, execute: work)
+            }
         }
     }
 
@@ -674,7 +688,65 @@ public final class DynamicIslandManager: ObservableObject, SkyModule {
         }
     }
 
+    private nonisolated static let mediaRemoteHandle: UnsafeMutableRawPointer? = {
+        dlopen("/System/Library/PrivateFrameworks/MediaRemote.framework/MediaRemote", RTLD_LAZY)
+    }()
+
+    private nonisolated static func queryMediaRemote() -> NowPlayingState? {
+        guard let handle = mediaRemoteHandle,
+              let sym = dlsym(handle, "MRMediaRemoteGetNowPlayingInfo") else {
+            return nil
+        }
+        typealias GetInfoFn = @convention(c) (DispatchQueue, @escaping ([String: Any]) -> Void) -> Void
+        let getInfo = unsafeBitCast(sym, to: GetInfoFn.self)
+
+        var captured: [String: Any]?
+        let sem = DispatchSemaphore(value: 0)
+        getInfo(DispatchQueue.global(qos: .utility)) { info in
+            captured = info
+            sem.signal()
+        }
+        guard sem.wait(timeout: .now() + 1.0) == .success,
+              let info = captured,
+              let rawTitle = info["kMRMediaRemoteNowPlayingInfoTitle"] as? String else {
+            return nil
+        }
+        let title = rawTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !title.isEmpty else { return nil }
+
+        let artist = (info["kMRMediaRemoteNowPlayingInfoArtist"] as? String) ?? ""
+        let album = (info["kMRMediaRemoteNowPlayingInfoAlbum"] as? String) ?? ""
+        let duration = (info["kMRMediaRemoteNowPlayingInfoDuration"] as? Double) ?? 0
+        let baseElapsed = (info["kMRMediaRemoteNowPlayingInfoElapsedTime"] as? Double) ?? 0
+        let rate = (info["kMRMediaRemoteNowPlayingInfoPlaybackRate"] as? Double) ?? 0
+        let isPlaying = rate > 0.01
+
+        var liveElapsed = baseElapsed
+        if isPlaying, let ts = info["kMRMediaRemoteNowPlayingInfoTimestamp"] as? Date {
+            liveElapsed = max(0, baseElapsed + Date().timeIntervalSince(ts) * rate)
+        }
+        let artB64 = (info["kMRMediaRemoteNowPlayingInfoArtworkData"] as? Data)?.base64EncodedString() ?? ""
+
+        return NowPlayingState(
+            hasSession: true,
+            isPlaying: isPlaying,
+            title: title,
+            artist: artist,
+            album: album,
+            appName: "Now Playing",
+            durationSecs: max(0, duration),
+            positionSecs: max(0, liveElapsed),
+            artURL: "",
+            artBase64: artB64
+        )
+    }
+
     private nonisolated static func queryActiveMediaSession() -> NowPlayingState {
+        // 0. Native macOS MediaRemote.framework (same live source as Control Center: YouTube, Spotify, Music, Safari, Edge, Chrome...)
+        if let mrState = queryMediaRemote() {
+            return mrState
+        }
+
         // 1. Try `media-control get` if user has media-control CLI installed (supports Chrome/YouTube/all players)
         for mcPath in ["/opt/homebrew/bin/media-control", "/usr/local/bin/media-control"] {
             if FileManager.default.isExecutableFile(atPath: mcPath) {

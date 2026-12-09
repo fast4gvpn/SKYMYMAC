@@ -4,6 +4,12 @@ Tài liệu này ghi nhận toàn bộ tính năng mới, bản sửa lỗi và 
 
 ---
 
+## v1.6.7 (2026-12-09) — Đồng bộ MediaRemote chuẩn Control Center & Độ trễ rê chuột 0.35s
+- **🎧 Đồng bộ trực tiếp qua `MediaRemote.framework`:** Lấy dữ liệu phát nhạc y hệt Trung tâm điều khiển macOS (YouTube, Spotify, Apple Music, trình duyệt, VLC...) kèm **ảnh thumbnail**, thời lượng, tiến độ chạy thực và trạng thái Play/Pause — không còn tình trạng chập chờn lúc nhận lúc mất.
+- **🖱 Độ trễ rê chuột mở rộng (`0.35s`):** Lướt chuột ngang qua cạnh trên sẽ không bị bung đảo nhầm; giữ chuột trên tai thỏ `0.35s` đảo mới bung mượt.
+
+---
+
 ## v1.6.6 (2026-12-09) — Sửa nhận diện YouTube trên Edge/Chrome & Hiệu ứng thu về Tai Thỏ mượt
 - **🎬 Nhận diện YouTube chuẩn trên Microsoft Edge / Chrome / Safari:** Ưu tiên quét tab đang mở của cửa sổ trước nhất, đồng thời tự loại bỏ hậu tố trình duyệt/hồ sơ (`- Cá nhân - Microsoft Edge`, `- Google Chrome`...) trong fallback `CGWindowListCopyWindowInfo` để YouTube đồng bộ ngay lập tức.
 - **✨ Hiệu ứng thu gọn về Tai Thỏ mượt mà (`isHiddenIdle`):** Thay vì biến mất đột ngột khi bỏ chuột ra ở chế độ *Khi có nhạc*, cửa sổ `NSPanel` giờ co kích thước và mờ dần theo đường cong `cubic-bezier` kết hợp hiệu ứng Spring Liquid Glass thu nhỏ về đúng tâm tai thỏ.
