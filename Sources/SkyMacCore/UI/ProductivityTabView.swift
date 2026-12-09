@@ -961,16 +961,29 @@ private struct DynamicIslandCardView: View {
                 }
 
                 HStack(spacing: 8) {
-                    Text(tr("Kích thước:", "Scale:"))
+                    Text(tr("Độ dài Tai Thỏ:", "Notch Width:"))
                         .font(.system(size: FS.caption))
                         .foregroundColor(Tone.muted)
-                        .frame(width: 82, alignment: .leading)
+                        .frame(width: 92, alignment: .leading)
+                    Slider(value: $island.collapsedWidthScale, in: 0.75...2.20, step: 0.05)
+                        .controlSize(.mini)
+                    Text("\(Int((island.collapsedWidthScale * 100).rounded()))%")
+                        .font(.system(size: FS.caption, design: .monospaced))
+                        .foregroundColor(Tone.muted)
+                        .frame(width: 38, alignment: .trailing)
+                }
+
+                HStack(spacing: 8) {
+                    Text(tr("Kích thước Popup:", "Popup Scale:"))
+                        .font(.system(size: FS.caption))
+                        .foregroundColor(Tone.muted)
+                        .frame(width: 92, alignment: .leading)
                     Slider(value: $island.islandScale, in: 0.75...1.70, step: 0.05)
                         .controlSize(.mini)
                     Text("\(Int((island.islandScale * 100).rounded()))%")
                         .font(.system(size: FS.caption, design: .monospaced))
                         .foregroundColor(Tone.muted)
-                        .frame(width: 34, alignment: .trailing)
+                        .frame(width: 38, alignment: .trailing)
                 }
 
                 HStack(spacing: 12) {

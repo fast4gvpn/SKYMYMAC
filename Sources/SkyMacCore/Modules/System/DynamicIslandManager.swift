@@ -300,6 +300,15 @@ public final class DynamicIslandManager: ObservableObject, SkyModule {
         }
     }
 
+    @Published public var collapsedWidthScale: Double {
+        didSet {
+            let clamped = max(0.75, min(2.20, collapsedWidthScale))
+            if abs(clamped - collapsedWidthScale) > 0.001 { collapsedWidthScale = clamped; return }
+            UserDefaults.standard.set(clamped, forKey: "skymymac_island_collapsed_scale")
+            updateWindowGeometry(animated: true)
+        }
+    }
+
     @Published public var isExpanded: Bool = false {
         didSet {
             updateWindowGeometry(animated: true)
@@ -376,6 +385,11 @@ public final class DynamicIslandManager: ObservableObject, SkyModule {
             self.islandScale = max(0.75, min(1.70, UserDefaults.standard.double(forKey: "skymymac_island_scale")))
         } else {
             self.islandScale = 1.0
+        }
+        if UserDefaults.standard.object(forKey: "skymymac_island_collapsed_scale") != nil {
+            self.collapsedWidthScale = max(0.75, min(2.20, UserDefaults.standard.double(forKey: "skymymac_island_collapsed_scale")))
+        } else {
+            self.collapsedWidthScale = 1.0
         }
         currentTimeLabel = Self.timeFormatter.string(from: Date())
     }
@@ -565,6 +579,7 @@ public final class DynamicIslandManager: ObservableObject, SkyModule {
         let geom = measureNotch(for: screen)
         let hasNotch = geom.hasNotch
         let s = CGFloat(islandScale)
+        let cw = CGFloat(collapsedWidthScale)
         let gapW: CGFloat = hasNotch ? (geom.notchWidth + 8) : 0
         // Keep expanded top bar flanking the physical notch instead of adding empty vertical space
         let topClearance: CGFloat = hasNotch ? max(6, (geom.topInset - 22) * 0.35) : 0
@@ -573,15 +588,15 @@ public final class DynamicIslandManager: ObservableObject, SkyModule {
         if abs(notchGapWidth - gapW) > 0.5 { notchGapWidth = gapW }
         if abs(notchTopClearance - topClearance) > 0.5 { notchTopClearance = topClearance }
 
-        let leftWingW: CGFloat = 96 * s
-        let rightWingW: CGFloat = 60 * s
-        let collapsedW: CGFloat = hasNotch ? (leftWingW + gapW + rightWingW) : (220 * s)
-        let collapsedH: CGFloat = hasNotch ? max(28, min(38, (geom.topInset - 2) * s)) : (30 * s)
+        let leftWingW: CGFloat = 96 * cw
+        let rightWingW: CGFloat = 60 * cw
+        let collapsedW: CGFloat = hasNotch ? (leftWingW + gapW + rightWingW) : (220 * cw)
+        let collapsedH: CGFloat = hasNotch ? max(28, min(38, geom.topInset - 2)) : 30
         let expandedW: CGFloat = max(410 * s, gapW + 224 * s)
         var baseExpandedH: CGFloat = 148
         if nowPlaying.hasSession && nowPlaying.durationSecs > 0 { baseExpandedH += 16 }
         if showLyrics && currentLyricText != nil { baseExpandedH += 30 }
-        if activeTranslation != nil { baseExpandedH += 56 }
+        if activeTranslation != nil { baseExpandedH += 104 }
         let expandedH: CGFloat = (baseExpandedH * s) + topClearance
 
         let shouldHide = (displayMode == .mediaOrHoverOnly && !nowPlaying.hasSession && !timerRunning && activeTranslation == nil && !isExpanded)
@@ -1402,7 +1417,7 @@ private struct DynamicIslandRootView: View {
             }
 
             collapsedRightWing
-                .frame(width: manager.hasPhysicalNotch ? CGFloat(54 * manager.islandScale) : nil, alignment: .trailing)
+                .frame(width: manager.hasPhysicalNotch ? CGFloat(56 * manager.collapsedWidthScale) : nil, alignment: .trailing)
         }
     }
 
@@ -1599,9 +1614,9 @@ private struct DynamicIslandRootView: View {
                     .background(RoundedRectangle(cornerRadius: 8).fill(Color.white.opacity(0.08)))
             }
 
-            // Drop-to-Translate / OCR+Translate Result Card
+            // Drop-to-Translate / OCR+Translate Result Card (scrollable)
             if let trans = manager.activeTranslation {
-                VStack(alignment: .leading, spacing: 3) {
+                VStack(alignment: .leading, spacing: 4) {
                     HStack {
                         Text(tr("Dịch nhanh (\(trans.detectedLang.uppercased()))", "Translated (\(trans.detectedLang.uppercased()))"))
                             .font(.system(size: 9.5, weight: .bold))
@@ -1621,13 +1636,18 @@ private struct DynamicIslandRootView: View {
                         .font(.system(size: 11, weight: .bold))
                         .foregroundColor(.white.opacity(0.7))
                     }
-                    Text(trans.translatedText)
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundColor(.white)
-                        .lineLimit(2)
+                    ScrollView(.vertical, showsIndicators: true) {
+                        Text(trans.translatedText)
+                            .font(.system(size: 11.5, weight: .medium))
+                            .foregroundColor(.white)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .textSelection(.enabled)
+                    }
+                    .frame(maxHeight: 82 * manager.islandScale)
                 }
-                .padding(.horizontal, 8)
-                .padding(.vertical, 5)
+                .padding(.horizontal, 9)
+                .padding(.vertical, 6)
                 .background(RoundedRectangle(cornerRadius: 8).fill(Color.cyan.opacity(0.14)))
             }
 

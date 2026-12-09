@@ -4,6 +4,14 @@ Tài liệu này ghi nhận toàn bộ tính năng mới, bản sửa lỗi và 
 
 ---
 
+## v1.7.1 (2026-12-10) — Khung dịch cuộn mượt & Tách riêng Độ dài Tai Thỏ / Kích thước Popup
+- **📜 Khung dịch mở rộng có thanh cuộn (`ScrollView`):** Bản dịch dài trên `SkyIsland` giờ hiển thị đầy đủ không còn bị cắt 2 dòng; hỗ trợ lăn chuột/trackpad cuộn mượt và bôi đen copy từng đoạn.
+- **🎛 Tách riêng 2 thanh chỉnh kích thước:**
+  - **Độ dài Tai Thỏ (`75%–220%`):** Kéo dài riêng thanh thu gọn dọc theo Menu Bar để hiện tên bài hát dài hơn.
+  - **Kích thước Popup (`75%–170%`):** Chỉnh riêng độ to/nhỏ của cửa sổ bung xuống phía dưới.
+
+---
+
 ## v1.7.0 (2026-12-10) — SkyIsland Đếm ngược giây, Kéo chữ để Dịch, OCR + Dịch ảnh & Thanh tiến độ nhạc
 - **🌐 Kéo chữ thả vào Tai Thỏ để Dịch & Nút `OCR + Dịch` (`⌥⇧O`):**
   - Bôi đen đoạn chữ bất kỳ và kéo thả thẳng lên `SkyIsland` để dịch tức thì sang Tiếng Việt (hoặc sang Tiếng Anh nếu chữ gốc là Tiếng Việt) kèm nút **Chép**.
