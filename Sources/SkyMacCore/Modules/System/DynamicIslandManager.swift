@@ -328,6 +328,9 @@ public final class DynamicIslandManager: ObservableObject, SkyModule {
     private var lastLyricsKey: String = ""
     private var lyricsCache: [String: [LyricLineItem]] = [:]
     private var isQueryingMedia = false
+    private var mediaStreamProcess: Process?
+    private var mediaStreamPipe: Pipe?
+    private var mediaStreamBuffer = Data()
 
     private static let timeFormatter: DateFormatter = {
         let df = DateFormatter()
@@ -515,11 +518,13 @@ public final class DynamicIslandManager: ObservableObject, SkyModule {
         }
         updateWindowGeometry(animated: false)
         panel?.orderFrontRegardless()
+        startMediaStream()
         startTimers()
         pollMediaAndClock()
     }
 
     private func hideIsland() {
+        stopMediaStream()
         pollTimer?.invalidate()
         pollTimer = nil
         animTimer?.invalidate()
@@ -662,6 +667,12 @@ public final class DynamicIslandManager: ObservableObject, SkyModule {
     private func pollMediaAndClock() {
         currentTimeLabel = Self.timeFormatter.string(from: Date())
         cpuUsagePercent = Int(SystemMonitorManager.shared.cpuUsagePercent.rounded())
+
+        // If real-time MediaRemote stream is running, we don't need periodic subprocess polling
+        if let proc = mediaStreamProcess, proc.isRunning {
+            return
+        }
+
         guard !isQueryingMedia else { return }
         isQueryingMedia = true
 
@@ -670,50 +681,102 @@ public final class DynamicIslandManager: ObservableObject, SkyModule {
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 self.isQueryingMedia = false
-                let changedTrack = fetched.trackKey != self.nowPlaying.trackKey
-                self.nowPlaying = fetched
-                self.lastPositionAnchorDate = Date()
-
-                if changedTrack {
-                    self.updateAlbumArt(for: fetched)
-                    if self.showLyrics {
-                        self.fetchLyricsIfNeeded(for: fetched)
-                    } else {
-                        self.lyricLines = []
-                        self.currentLyricText = nil
-                    }
-                    self.updateWindowGeometry(animated: true)
-                }
+                self.applyNowPlayingState(fetched)
             }
         }
     }
 
-    private nonisolated static func queryMediaRemote() -> NowPlayingState? {
-        // On macOS 15.4+, mediaremoted restricts MRMediaRemoteGetNowPlayingInfo to Apple-signed binaries.
-        // Calling our bundled dylib through /usr/bin/perl (Apple-signed on all macOS) retrieves Control Center's exact Now Playing state.
+    private func applyNowPlayingState(_ fetched: NowPlayingState) {
+        let changedTrack = fetched.trackKey != self.nowPlaying.trackKey
+        let changedPlaying = fetched.isPlaying != self.nowPlaying.isPlaying || fetched.hasSession != self.nowPlaying.hasSession
+        self.nowPlaying = fetched
+        self.lastPositionAnchorDate = Date()
+
+        // Always update album art if artKey changed (e.g. Spotify delivers artwork slightly after track title)
+        self.updateAlbumArt(for: fetched)
+
+        if changedTrack {
+            if self.showLyrics {
+                self.fetchLyricsIfNeeded(for: fetched)
+            } else {
+                self.lyricLines = []
+                self.currentLyricText = nil
+            }
+        }
+        if changedTrack || changedPlaying {
+            self.updateWindowGeometry(animated: true)
+        }
+    }
+
+    private nonisolated static func resolvedMediaRemoteDylibPath() -> String? {
         let candidates: [String] = [
             Bundle.main.url(forResource: "libSkyMediaRemote", withExtension: "dylib")?.path ?? "",
             "/Applications/SkyMyMac.app/Contents/Resources/libSkyMediaRemote.dylib"
-        ].filter { !$0.isEmpty && FileManager.default.fileExists(atPath: $0) }
+        ]
+        return candidates.first { !$0.isEmpty && FileManager.default.fileExists(atPath: $0) }
+    }
 
-        guard let dylibPath = candidates.first else { return nil }
+    private func startMediaStream() {
+        stopMediaStream()
+        guard let dylibPath = Self.resolvedMediaRemoteDylibPath() else { return }
 
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/usr/bin/perl")
         p.arguments = [
             "-MDynaLoader",
             "-e",
-            "my $l = DynaLoader::dl_load_file($ARGV[0], 0) or exit 1; my $s = DynaLoader::dl_find_symbol($l, 'sky_print_now_playing') or exit 1; DynaLoader::dl_install_xsub('main::sky_print_now_playing', $s); sky_print_now_playing();",
+            "my $l = DynaLoader::dl_load_file($ARGV[0], 0) or exit 1; my $s = DynaLoader::dl_find_symbol($l, 'sky_stream_now_playing') or exit 1; DynaLoader::dl_install_xsub('main::sky_stream_now_playing', $s); sky_stream_now_playing();",
             dylibPath
         ]
         let pipe = Pipe()
         p.standardOutput = pipe
         p.standardError = FileHandle.nullDevice
-        guard (try? p.run()) != nil else { return nil }
-        p.waitUntilExit()
-        guard p.terminationStatus == 0 else { return nil }
 
-        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        mediaStreamBuffer.removeAll(keepingCapacity: false)
+        pipe.fileHandleForReading.readabilityHandler = { [weak self] handle in
+            let chunk = handle.availableData
+            if chunk.isEmpty {
+                handle.readabilityHandler = nil
+                return
+            }
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.mediaStreamBuffer.append(chunk)
+                while let nlIndex = self.mediaStreamBuffer.firstIndex(of: 0x0A) {
+                    let lineData = self.mediaStreamBuffer.subdata(in: 0..<nlIndex)
+                    self.mediaStreamBuffer.removeSubrange(0...nlIndex)
+                    if let parsed = Self.parseMediaRemoteJSONData(lineData) {
+                        self.applyNowPlayingState(parsed)
+                    } else if !lineData.isEmpty {
+                        // Empty `{}` JSON means media stopped
+                        if let obj = try? JSONSerialization.jsonObject(with: lineData) as? [String: Any], obj.isEmpty {
+                            self.applyNowPlayingState(NowPlayingState())
+                        }
+                    }
+                }
+            }
+        }
+
+        do {
+            try p.run()
+            self.mediaStreamProcess = p
+            self.mediaStreamPipe = pipe
+        } catch {
+            pipe.fileHandleForReading.readabilityHandler = nil
+        }
+    }
+
+    private func stopMediaStream() {
+        mediaStreamPipe?.fileHandleForReading.readabilityHandler = nil
+        if let p = mediaStreamProcess, p.isRunning {
+            p.terminate()
+        }
+        mediaStreamProcess = nil
+        mediaStreamPipe = nil
+        mediaStreamBuffer.removeAll(keepingCapacity: false)
+    }
+
+    private nonisolated static func parseMediaRemoteJSONData(_ data: Data) -> NowPlayingState? {
         guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let rawTitle = json["title"] as? String else {
             return nil
@@ -749,6 +812,28 @@ public final class DynamicIslandManager: ObservableObject, SkyModule {
             artURL: "",
             artBase64: artB64
         )
+    }
+
+    private nonisolated static func queryMediaRemote() -> NowPlayingState? {
+        guard let dylibPath = resolvedMediaRemoteDylibPath() else { return nil }
+
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/usr/bin/perl")
+        p.arguments = [
+            "-MDynaLoader",
+            "-e",
+            "my $l = DynaLoader::dl_load_file($ARGV[0], 0) or exit 1; my $s = DynaLoader::dl_find_symbol($l, 'sky_print_now_playing') or exit 1; DynaLoader::dl_install_xsub('main::sky_print_now_playing', $s); sky_print_now_playing();",
+            dylibPath
+        ]
+        let pipe = Pipe()
+        p.standardOutput = pipe
+        p.standardError = FileHandle.nullDevice
+        guard (try? p.run()) != nil else { return nil }
+        p.waitUntilExit()
+        guard p.terminationStatus == 0 else { return nil }
+
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        return parseMediaRemoteJSONData(data)
     }
 
     private nonisolated static func queryActiveMediaSession() -> NowPlayingState {

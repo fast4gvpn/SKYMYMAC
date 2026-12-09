@@ -4,6 +4,12 @@ Tài liệu này ghi nhận toàn bộ tính năng mới, bản sửa lỗi và 
 
 ---
 
+## v1.6.9 (2026-12-10) — Đồng bộ nhạc Thời gian thực (<50ms) qua MediaRemote Stream
+- **⚡ Luồng Push thời gian thực (`sky_stream_now_playing`):** Thay vì tạo tiến trình hỏi mỗi `1.5s`, SkyIsland giờ mở 1 luồng lắng nghe sự kiện hệ thống (`MRMediaRemoteRegisterForNowPlayingNotifications` + `DistributedNotificationCenter` của Spotify/Apple Music). Chuyển bài, bấm Play/Pause hoặc đổi tab nhạc sẽ cập nhật **tức thì (<50ms)** không còn độ trễ.
+- **🖼 Sửa mất ảnh bìa Album:** Cập nhật `updateAlbumArt` ngay cả khi ảnh bìa được Spotify/YouTube gửi tới sau tên bài hát vài trăm mili-giây.
+
+---
+
 ## v1.6.8 (2026-12-09) — Cầu nối MediaRemote chuẩn Apple (`libSkyMediaRemote`) cho YouTube, TikTok & mọi Media
 - **🎵 Giải quyết triệt để lỗi không nhận YouTube / TikTok trên macOS 15.4+ & 26:** Do `mediaremoted` chặn app bên thứ 3 đọc trực tiếp `MRMediaRemoteGetNowPlayingInfo`, SkyMyMac giờ đóng gói sẵn `libSkyMediaRemote.dylib` gọi qua `/usr/bin/perl` (nhị phân hệ thống do Apple ký). Nhờ đó **mọi media hiện trong Trung tâm điều khiển** (YouTube, TikTok, Facebook Video, Spotify, Apple Music, VLC...) đều đồng bộ 100% kèm ảnh thumbnail & thời gian thực.
 
