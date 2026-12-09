@@ -20,6 +20,15 @@ public final class ScreenOCRManager: ObservableObject, SkyModule {
 
     /// Interactive area selection -> Vision OCR (`vi-VN` + `en-US`) -> Copy text to Clipboard (`⌘⇧O`).
     public func captureInteractiveAndRecognize() {
+        captureInteractive(translateAfter: false)
+    }
+
+    /// Interactive area selection -> Vision OCR (multi-language) -> Translate to Vietnamese -> Show on SkyIsland & Copy.
+    public func captureInteractiveAndTranslate() {
+        captureInteractive(translateAfter: true)
+    }
+
+    private func captureInteractive(translateAfter: Bool) {
         guard !isRecognizing else { return }
         let tempURL = FileManager.default.temporaryDirectory
             .appendingPathComponent("skymymac-ocr-\(UUID().uuidString).png")
@@ -45,7 +54,7 @@ public final class ScreenOCRManager: ObservableObject, SkyModule {
             }
 
             Task { @MainActor in
-                self.recognizeImageFile(at: tempURL, deleteAfterwards: true)
+                self.recognizeImageFile(at: tempURL, deleteAfterwards: true, translateAfter: translateAfter)
             }
         }
     }
@@ -65,7 +74,7 @@ public final class ScreenOCRManager: ObservableObject, SkyModule {
     }
 
     /// Runs OCR on any local image file (e.g. from Finder MouseBoost right-click).
-    public func recognizeImageFile(at url: URL, deleteAfterwards: Bool = false) {
+    public func recognizeImageFile(at url: URL, deleteAfterwards: Bool = false, translateAfter: Bool = false) {
         guard let src = CGImageSourceCreateWithURL(url as CFURL, nil),
               let cgImage = CGImageSourceCreateImageAtIndex(src, 0, nil) else {
             if deleteAfterwards { try? FileManager.default.removeItem(at: url) }
@@ -74,16 +83,18 @@ public final class ScreenOCRManager: ObservableObject, SkyModule {
             HUDToastManager.shared.show(icon: "exclamationmark.triangle.fill", title: msg, tint: Tone.bad)
             return
         }
-        runRecognition(on: cgImage) {
+        runRecognition(on: cgImage, translateAfter: translateAfter) {
             if deleteAfterwards {
                 try? FileManager.default.removeItem(at: url)
             }
         }
     }
 
-    private func runRecognition(on cgImage: CGImage, cleanup: (@Sendable () -> Void)? = nil) {
+    private func runRecognition(on cgImage: CGImage, translateAfter: Bool = false, cleanup: (@Sendable () -> Void)? = nil) {
         isRecognizing = true
-        lastStatusMessage = tr("Đang nhận diện văn bản (Tiếng Việt / Anh)...", "Recognizing text (VI / EN)...")
+        lastStatusMessage = translateAfter
+            ? tr("Đang quét & dịch văn bản từ ảnh...", "Scanning & translating text...")
+            : tr("Đang nhận diện văn bản (Tiếng Việt / Anh)...", "Recognizing text (VI / EN)...")
 
         DispatchQueue.global(qos: .userInitiated).async {
             let result = Result { try Self.recognizeText(in: cgImage) }
@@ -98,6 +109,24 @@ public final class ScreenOCRManager: ObservableObject, SkyModule {
                         let msg = tr("Không tìm thấy văn bản trong vùng đã chọn.", "No text detected in selected area.")
                         self.lastStatusMessage = msg
                         HUDToastManager.shared.show(icon: "text.viewfinder", title: msg, tint: Tone.warn)
+                    } else if translateAfter {
+                        if let trans = await QuickTranslateManager.shared.translate(trimmed, preferredTarget: "vi") {
+                            let pb = NSPasteboard.general
+                            pb.clearContents()
+                            pb.setString(trans.translatedText, forType: .string)
+                            self.lastStatusMessage = tr("Đã dịch & chép bản dịch!", "Translated & copied!")
+                            DynamicIslandManager.shared.showTranslationResult(trans)
+                            HUDToastManager.shared.show(
+                                icon: "character.bubble.fill",
+                                title: tr("Đã quét & dịch sang Tiếng Việt", "OCR Translated"),
+                                subtitle: String(trans.translatedText.prefix(48)),
+                                tint: Tone.good
+                            )
+                        } else {
+                            let msg = tr("Không thể kết nối dịch vụ dịch.", "Translation service unavailable.")
+                            self.lastStatusMessage = msg
+                            HUDToastManager.shared.show(icon: "exclamationmark.triangle.fill", title: msg, tint: Tone.warn)
+                        }
                     } else {
                         let pb = NSPasteboard.general
                         pb.clearContents()
@@ -129,7 +158,7 @@ public final class ScreenOCRManager: ObservableObject, SkyModule {
             request.recognitionLevel = level
             request.usesLanguageCorrection = true
             request.automaticallyDetectsLanguage = true
-            request.recognitionLanguages = ["vi-VN", "en-US"]
+            request.recognitionLanguages = ["vi-VN", "en-US", "zh-Hans", "ja-JP", "ko-KR"]
             if cpuOnly, let cpuDev = MLComputeDevice.allComputeDevices.first(where: {
                 if case .cpu = $0 { return true }
                 return false

@@ -2,6 +2,7 @@ import Foundation
 import AppKit
 import SwiftUI
 import Combine
+import UniformTypeIdentifiers
 
 public struct LyricLineItem: Equatable, Sendable {
     public let timeSecs: Double
@@ -284,7 +285,7 @@ public final class DynamicIslandManager: ObservableObject, SkyModule {
 
     @Published public var glassOpacity: Double {
         didSet {
-            let clamped = max(0.10, min(0.92, glassOpacity))
+            let clamped = max(0.0, min(0.90, glassOpacity))
             if abs(clamped - glassOpacity) > 0.001 { glassOpacity = clamped; return }
             UserDefaults.standard.set(clamped, forKey: "skymymac_island_glass_opacity")
         }
@@ -292,7 +293,7 @@ public final class DynamicIslandManager: ObservableObject, SkyModule {
 
     @Published public var islandScale: Double {
         didSet {
-            let clamped = max(0.80, min(1.30, islandScale))
+            let clamped = max(0.75, min(1.70, islandScale))
             if abs(clamped - islandScale) > 0.001 { islandScale = clamped; return }
             UserDefaults.standard.set(clamped, forKey: "skymymac_island_scale")
             updateWindowGeometry(animated: true)
@@ -312,6 +313,10 @@ public final class DynamicIslandManager: ObservableObject, SkyModule {
     @Published public private(set) var currentTimeLabel: String = ""
     @Published public private(set) var cpuUsagePercent: Int = 0
     @Published public private(set) var eqHeights: [CGFloat] = [0.35, 0.75, 0.55, 0.85]
+    @Published public private(set) var livePlaybackSecs: Double = 0
+    @Published public private(set) var timerRemainingSecs: Int = 0
+    @Published public private(set) var timerRunning: Bool = false
+    @Published public private(set) var activeTranslation: TranslationResult?
     @Published public private(set) var hasPhysicalNotch: Bool = false
     @Published public private(set) var notchGapWidth: CGFloat = 0
     @Published public private(set) var notchTopClearance: CGFloat = 0
@@ -363,12 +368,12 @@ public final class DynamicIslandManager: ObservableObject, SkyModule {
             self.hideInFullscreen = true
         }
         if UserDefaults.standard.object(forKey: "skymymac_island_glass_opacity") != nil {
-            self.glassOpacity = max(0.10, min(0.92, UserDefaults.standard.double(forKey: "skymymac_island_glass_opacity")))
+            self.glassOpacity = max(0.0, min(0.90, UserDefaults.standard.double(forKey: "skymymac_island_glass_opacity")))
         } else {
             self.glassOpacity = 0.42
         }
         if UserDefaults.standard.object(forKey: "skymymac_island_scale") != nil {
-            self.islandScale = max(0.80, min(1.30, UserDefaults.standard.double(forKey: "skymymac_island_scale")))
+            self.islandScale = max(0.75, min(1.70, UserDefaults.standard.double(forKey: "skymymac_island_scale")))
         } else {
             self.islandScale = 1.0
         }
@@ -572,10 +577,14 @@ public final class DynamicIslandManager: ObservableObject, SkyModule {
         let rightWingW: CGFloat = 60 * s
         let collapsedW: CGFloat = hasNotch ? (leftWingW + gapW + rightWingW) : (220 * s)
         let collapsedH: CGFloat = hasNotch ? max(28, min(38, (geom.topInset - 2) * s)) : (30 * s)
-        let expandedW: CGFloat = max(388 * s, gapW + 210 * s)
-        let expandedH: CGFloat = ((showLyrics && currentLyricText != nil ? 190 : 158) * s) + topClearance
+        let expandedW: CGFloat = max(410 * s, gapW + 224 * s)
+        var baseExpandedH: CGFloat = 148
+        if nowPlaying.hasSession && nowPlaying.durationSecs > 0 { baseExpandedH += 16 }
+        if showLyrics && currentLyricText != nil { baseExpandedH += 30 }
+        if activeTranslation != nil { baseExpandedH += 56 }
+        let expandedH: CGFloat = (baseExpandedH * s) + topClearance
 
-        let shouldHide = (displayMode == .mediaOrHoverOnly && !nowPlaying.hasSession && !isExpanded)
+        let shouldHide = (displayMode == .mediaOrHoverOnly && !nowPlaying.hasSession && !timerRunning && activeTranslation == nil && !isExpanded)
         let contentW = shouldHide ? max(120, gapW) : (isExpanded ? expandedW : collapsedW)
         let contentH = shouldHide ? max(18, collapsedH - 8) : (isExpanded ? expandedH : collapsedH)
 
@@ -604,7 +613,7 @@ public final class DynamicIslandManager: ObservableObject, SkyModule {
                 return
             }
         }
-        let shouldHideIdle = (displayMode == .mediaOrHoverOnly && !nowPlaying.hasSession && !isExpanded)
+        let shouldHideIdle = (displayMode == .mediaOrHoverOnly && !nowPlaying.hasSession && !timerRunning && activeTranslation == nil && !isExpanded)
         if isHiddenIdle != shouldHideIdle { isHiddenIdle = shouldHideIdle }
         let targetAlpha: CGFloat = shouldHideIdle ? 0.01 : 1.0
 
@@ -644,11 +653,64 @@ public final class DynamicIslandManager: ObservableObject, SkyModule {
         animTimer = aTimer
     }
 
+    private var lastTimerSecondTick: Date = Date()
+
+    public var timerLabel: String {
+        let mins = timerRemainingSecs / 60
+        let secs = timerRemainingSecs % 60
+        return String(format: "%02d:%02d", mins, secs)
+    }
+
+    public func startCountdown(minutes: Int) {
+        timerRemainingSecs = max(1, minutes * 60)
+        timerRunning = true
+        lastTimerSecondTick = Date()
+        updateWindowGeometry(animated: true)
+    }
+
+    public func stopCountdown() {
+        timerRunning = false
+        timerRemainingSecs = 0
+        updateWindowGeometry(animated: true)
+    }
+
+    public func showTranslationResult(_ res: TranslationResult) {
+        activeTranslation = res
+        isExpanded = true
+        updateWindowGeometry(animated: true)
+    }
+
+    public func dismissTranslation() {
+        activeTranslation = nil
+        updateWindowGeometry(animated: true)
+    }
+
     private func tickPlaybackAndEQ() {
         guard isEnabled else { return }
+        if timerRunning {
+            let now = Date()
+            let delta = Int(now.timeIntervalSince(lastTimerSecondTick))
+            if delta >= 1 {
+                lastTimerSecondTick = now
+                if timerRemainingSecs > delta {
+                    timerRemainingSecs -= delta
+                } else {
+                    timerRemainingSecs = 0
+                    timerRunning = false
+                    NSSound(named: "Glass")?.play()
+                    HUDToastManager.shared.show(
+                        icon: "timer",
+                        title: tr("Đã hết giờ đếm ngược!", "Countdown Finished!"),
+                        tint: Tone.good
+                    )
+                    updateWindowGeometry(animated: true)
+                }
+            }
+        }
         if nowPlaying.hasSession && nowPlaying.isPlaying {
             let elapsed = Date().timeIntervalSince(lastPositionAnchorDate)
             let estimatedPos = nowPlaying.positionSecs + elapsed
+            livePlaybackSecs = estimatedPos
             if let line = LRCLyricsParser.activeLine(in: lyricLines, at: estimatedPos) {
                 if currentLyricText != line {
                     currentLyricText = line
@@ -661,6 +723,8 @@ public final class DynamicIslandManager: ObservableObject, SkyModule {
                 CGFloat.random(in: 0.22...0.90),
                 CGFloat.random(in: 0.35...0.98)
             ]
+        } else {
+            livePlaybackSecs = nowPlaying.positionSecs
         }
     }
 
@@ -1309,6 +1373,18 @@ private struct DynamicIslandRootView: View {
         .animation(.spring(response: 0.38, dampingFraction: 0.78), value: manager.isExpanded)
         .animation(.spring(response: 0.40, dampingFraction: 0.82), value: manager.isHiddenIdle)
         .animation(.spring(response: 0.36, dampingFraction: 0.80), value: manager.nowPlaying.hasSession)
+        .onDrop(of: [UTType.utf8PlainText, UTType.plainText, UTType.text], isTargeted: nil) { providers in
+            guard let provider = providers.first else { return false }
+            _ = provider.loadDataRepresentation(forTypeIdentifier: UTType.utf8PlainText.identifier) { data, _ in
+                guard let data, let text = String(data: data, encoding: .utf8), !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+                Task { @MainActor in
+                    if let res = await QuickTranslateManager.shared.translate(text, preferredTarget: "vi") {
+                        manager.showTranslationResult(res)
+                    }
+                }
+            }
+            return true
+        }
         .onHover { manager.setHovered($0) }
         .onTapGesture { manager.toggleExpanded() }
     }
@@ -1364,7 +1440,12 @@ private struct DynamicIslandRootView: View {
 
     @ViewBuilder
     private var collapsedRightWing: some View {
-        if manager.nowPlaying.hasSession && manager.nowPlaying.isPlaying {
+        if manager.timerRunning {
+            Text(manager.timerLabel)
+                .font(.system(size: 10.5, weight: .bold, design: .monospaced))
+                .foregroundColor(.orange)
+                .lineLimit(1)
+        } else if manager.nowPlaying.hasSession && manager.nowPlaying.isPlaying {
             HStack(spacing: 2) {
                 ForEach(0..<4, id: \.self) { idx in
                     Capsule()
@@ -1381,15 +1462,43 @@ private struct DynamicIslandRootView: View {
         }
     }
 
+    private static func formatTime(_ secs: Double) -> String {
+        let total = max(0, Int(secs.rounded()))
+        return String(format: "%d:%02d", total / 60, total % 60)
+    }
+
     private var expandedContent: some View {
-        VStack(alignment: .leading, spacing: 9) {
-            // Top bar: System pills + Time (flanks the physical notch cleanly)
-            HStack(spacing: 8) {
+        VStack(alignment: .leading, spacing: 7) {
+            // Top bar: System pills + Countdown Timer + Time (flanks the physical notch cleanly)
+            HStack(spacing: 6) {
                 HStack(spacing: 4) {
                     Image(systemName: "bolt.fill").font(.system(size: 9.5)).foregroundColor(.cyan)
                     Text("SkyIsland")
                         .font(.system(size: 10.5, weight: .bold))
                         .foregroundColor(.white)
+                }
+                if manager.timerRunning {
+                    Button(action: { manager.stopCountdown() }) {
+                        Text("⏱ \(manager.timerLabel) ×")
+                            .font(.system(size: 9.5, weight: .bold, design: .monospaced))
+                            .foregroundColor(.orange)
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 1.5)
+                            .background(Capsule().fill(Color.orange.opacity(0.18)))
+                    }.buttonStyle(.plain)
+                } else {
+                    HStack(spacing: 3) {
+                        ForEach([5, 15, 25], id: \.self) { mins in
+                            Button(action: { manager.startCountdown(minutes: mins) }) {
+                                Text("\(mins)p")
+                                    .font(.system(size: 9, weight: .semibold))
+                                    .foregroundColor(.white.opacity(0.75))
+                                    .padding(.horizontal, 4)
+                                    .padding(.vertical, 1.5)
+                                    .background(Capsule().fill(Color.white.opacity(0.10)))
+                            }.buttonStyle(.plain)
+                        }
+                    }
                 }
                 Spacer()
                 Text("CPU \(manager.cpuUsagePercent)%")
@@ -1458,6 +1567,26 @@ private struct DynamicIslandRootView: View {
                 }
             }
 
+            // Music Progress Bar
+            if manager.nowPlaying.hasSession && manager.nowPlaying.durationSecs > 0 {
+                let progress = min(1.0, max(0.0, manager.livePlaybackSecs / manager.nowPlaying.durationSecs))
+                HStack(spacing: 6) {
+                    Text(Self.formatTime(min(manager.livePlaybackSecs, manager.nowPlaying.durationSecs)))
+                        .font(.system(size: 9, design: .monospaced))
+                        .foregroundColor(.white.opacity(0.60))
+                    GeometryReader { g in
+                        ZStack(alignment: .leading) {
+                            Capsule().fill(Color.white.opacity(0.16)).frame(height: 3)
+                            Capsule().fill(Color.cyan).frame(width: g.size.width * progress, height: 3)
+                        }
+                    }
+                    .frame(height: 3)
+                    Text(Self.formatTime(manager.nowPlaying.durationSecs))
+                        .font(.system(size: 9, design: .monospaced))
+                        .foregroundColor(.white.opacity(0.60))
+                }
+            }
+
             // Live Synced Lyric Line
             if manager.showLyrics, let lyric = manager.currentLyricText {
                 Text("♪ \(lyric)")
@@ -1466,14 +1595,49 @@ private struct DynamicIslandRootView: View {
                     .lineLimit(2)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 8)
-                    .padding(.vertical, 5)
+                    .padding(.vertical, 4)
                     .background(RoundedRectangle(cornerRadius: 8).fill(Color.white.opacity(0.08)))
             }
 
+            // Drop-to-Translate / OCR+Translate Result Card
+            if let trans = manager.activeTranslation {
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack {
+                        Text(tr("Dịch nhanh (\(trans.detectedLang.uppercased()))", "Translated (\(trans.detectedLang.uppercased()))"))
+                            .font(.system(size: 9.5, weight: .bold))
+                            .foregroundColor(.cyan)
+                        Spacer()
+                        Button(tr("Chép", "Copy")) {
+                            NSPasteboard.general.clearContents()
+                            NSPasteboard.general.setString(trans.translatedText, forType: .string)
+                        }
+                        .buttonStyle(.plain)
+                        .font(.system(size: 9.5, weight: .semibold))
+                        .foregroundColor(.white.opacity(0.85))
+                        Button("×") {
+                            manager.dismissTranslation()
+                        }
+                        .buttonStyle(.plain)
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundColor(.white.opacity(0.7))
+                    }
+                    Text(trans.translatedText)
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundColor(.white)
+                        .lineLimit(2)
+                }
+                .padding(.horizontal, 8)
+                .padding(.vertical, 5)
+                .background(RoundedRectangle(cornerRadius: 8).fill(Color.cyan.opacity(0.14)))
+            }
+
             // SkyMyMac Quick Action Strip
-            HStack(spacing: 6) {
+            HStack(spacing: 5) {
                 islandQuickBtn(icon: "text.viewfinder", title: "OCR") {
                     ScreenOCRManager.shared.captureInteractiveAndRecognize()
+                }
+                islandQuickBtn(icon: "character.bubble.fill", title: tr("Dịch", "Trans")) {
+                    ScreenOCRManager.shared.captureInteractiveAndTranslate()
                 }
                 islandQuickBtn(icon: "eyedropper.halffull", title: "HEX") {
                     ColorPickerManager.shared.pickScreenColor()

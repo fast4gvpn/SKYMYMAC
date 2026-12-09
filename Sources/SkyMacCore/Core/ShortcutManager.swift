@@ -62,7 +62,7 @@ public struct ShortcutBinding: Codable, Equatable, Hashable, Sendable {
 }
 
 public enum ShortcutAction: String, CaseIterable, Codable, Identifiable, Sendable {
-    case clipboard, switchWindows, screenshot, pinScreenshot, ocrCapture, colorPicker, screenRecord
+    case clipboard, switchWindows, screenshot, pinScreenshot, ocrCapture, ocrTranslate, colorPicker, screenRecord
     case dropShelf, micMute, mouseBoostMenu, cleanKeyboard
     case toggleVietnamese, menuBarHider, restorePrimaryDisplay
     case leftHalf, rightHalf, topHalf, bottomHalf, maximize, center, restoreWindow
@@ -79,6 +79,7 @@ public enum ShortcutAction: String, CaseIterable, Codable, Identifiable, Sendabl
         case .screenshot: return tr("Chụp & Chú thích", "Annotate Screenshot")
         case .pinScreenshot: return tr("Chụp & Ghim nổi màn hình", "Pin Screenshot Overlay")
         case .ocrCapture: return tr("Bóc chữ màn hình (OCR Việt/Anh)", "Screen OCR (VI/EN)")
+        case .ocrTranslate: return tr("Quét ảnh & Dịch sang Tiếng Việt", "OCR & Translate")
         case .colorPicker: return tr("Chấm mã màu màn hình (#HEX)", "Pixel Color Picker (#HEX)")
         case .screenRecord: return tr("Quay màn hình .MP4", "Record Screen .MP4")
         case .dropShelf: return tr("Mở Khay kéo-thả (Drop Shelf)", "Toggle Drop Shelf")
@@ -114,6 +115,7 @@ public enum ShortcutAction: String, CaseIterable, Codable, Identifiable, Sendabl
         case .screenshot: return [.init(18, [.maskCommand, .maskShift])] // ⌘⇧1
         case .pinScreenshot: return [.init(19, [.maskCommand, .maskShift])] // ⌘⇧2
         case .ocrCapture: return [.init(31, [.maskCommand, .maskShift])] // ⌘⇧O
+        case .ocrTranslate: return [.init(31, [.maskAlternate, .maskShift])] // ⌥⇧O
         case .colorPicker: return [.init(35, [.maskCommand, .maskShift])] // ⌘⇧P
         case .screenRecord: return [.init(15, [.maskCommand, .maskShift])] // ⌘⇧R
         case .dropShelf: return [.init(2, cs)] // ⌃⇧D

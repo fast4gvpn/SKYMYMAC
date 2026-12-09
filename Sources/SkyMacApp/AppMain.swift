@@ -362,6 +362,12 @@ final class SkyMacApp: NSObject, NSApplicationDelegate, NSPopoverDelegate {
                     ScreenOCRManager.shared.captureInteractiveAndRecognize()
                 }
                 return true
+            case .ocrTranslate:
+                DispatchQueue.main.async {
+                    self?.popover.performClose(nil)
+                    ScreenOCRManager.shared.captureInteractiveAndTranslate()
+                }
+                return true
             case .colorPicker:
                 DispatchQueue.main.async {
                     self?.popover.performClose(nil)

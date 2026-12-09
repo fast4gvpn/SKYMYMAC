@@ -343,4 +343,15 @@ struct NewFeaturesTests {
         #expect(ytEdgeWindow?.title == "Ronboogz's tracklist | Don't coi")
         #expect(ytEdgeWindow?.appName == "YouTube")
     }
+
+    @Test
+    func quickTranslateGoogleJsonParsing() throws {
+        let json = """
+        [[["Xin chào ", "Hello ", null, null, 10],["thế giới", "world", null, null, 10]], null, "en"]
+        """
+        let data = try #require(json.data(using: .utf8))
+        let parsed = QuickTranslateManager.parseGoogleTranslateResponse(data)
+        #expect(parsed?.translated == "Xin chào thế giới")
+        #expect(parsed?.detectedLang == "en")
+    }
 }

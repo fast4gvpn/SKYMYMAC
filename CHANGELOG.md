@@ -4,6 +4,15 @@ Tài liệu này ghi nhận toàn bộ tính năng mới, bản sửa lỗi và 
 
 ---
 
+## v1.7.0 (2026-12-10) — SkyIsland Đếm ngược giây, Kéo chữ để Dịch, OCR + Dịch ảnh & Thanh tiến độ nhạc
+- **🌐 Kéo chữ thả vào Tai Thỏ để Dịch & Nút `OCR + Dịch` (`⌥⇧O`):**
+  - Bôi đen đoạn chữ bất kỳ và kéo thả thẳng lên `SkyIsland` để dịch tức thì sang Tiếng Việt (hoặc sang Tiếng Anh nếu chữ gốc là Tiếng Việt) kèm nút **Chép**.
+  - Tách riêng 2 nút **`OCR` (`⌘⇧O`)** và **`OCR + Dịch` (`⌥⇧O`, tuỳ biến phím tắt)** — quét ảnh đa ngôn ngữ (Việt, Anh, Trung, Nhật, Hàn), dịch sang Tiếng Việt và hiện ngay trên Tai Thỏ.
+- **⏱ Đếm ngược SkyTimer ngay trên Tai Thỏ (`5p / 15p / 25p`):** Chạy từng giây (`MM:SS`) ở cánh phải tai thỏ và báo chuông khi hết giờ.
+- **🎚 Mở rộng Độ mờ Glass (`0%–90%`) & Kích thước đảo (`75%–170%`),** siết gọn khoảng trống thừa phía dưới và thêm **thanh tiến độ bài hát (`01:24 / 04:10`)**.
+
+---
+
 ## v1.6.9 (2026-12-10) — Đồng bộ nhạc Thời gian thực (<50ms) qua MediaRemote Stream
 - **⚡ Luồng Push thời gian thực (`sky_stream_now_playing`):** Thay vì tạo tiến trình hỏi mỗi `1.5s`, SkyIsland giờ mở 1 luồng lắng nghe sự kiện hệ thống (`MRMediaRemoteRegisterForNowPlayingNotifications` + `DistributedNotificationCenter` của Spotify/Apple Music). Chuyển bài, bấm Play/Pause hoặc đổi tab nhạc sẽ cập nhật **tức thì (<50ms)** không còn độ trễ.
 - **🖼 Sửa mất ảnh bìa Album:** Cập nhật `updateAlbumArt` ngay cả khi ảnh bìa được Spotify/YouTube gửi tới sau tên bài hát vài trăm mili-giây.

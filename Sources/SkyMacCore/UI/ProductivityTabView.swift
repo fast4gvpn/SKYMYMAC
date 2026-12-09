@@ -197,6 +197,15 @@ public struct ProductivityTabView: View {
                             ocr.captureInteractiveAndRecognize()
                         }
 
+                        let transShortcut = (shortcuts.configuration.bindings[.ocrTranslate] ?? []).map(\.title).joined(separator: ",")
+                        UniformActionButton(
+                            tr("OCR + Dịch (\(transShortcut.isEmpty ? "⌥⇧O" : transShortcut))", "OCR + Trans (\(transShortcut.isEmpty ? "⌥⇧O" : transShortcut))"),
+                            icon: "character.bubble.fill",
+                            tint: .cyan
+                        ) {
+                            ocr.captureInteractiveAndTranslate()
+                        }
+
                         UniformActionButton(
                             tr("Chấm màu #HEX (⌘⇧P)", "Pick #HEX (⌘⇧P)"),
                             icon: "eyedropper.halffull",
@@ -943,7 +952,7 @@ private struct DynamicIslandCardView: View {
                         .font(.system(size: FS.caption))
                         .foregroundColor(Tone.muted)
                         .frame(width: 82, alignment: .leading)
-                    Slider(value: $island.glassOpacity, in: 0.12...0.88)
+                    Slider(value: $island.glassOpacity, in: 0.0...0.90)
                         .controlSize(.mini)
                     Text("\(Int((island.glassOpacity * 100).rounded()))%")
                         .font(.system(size: FS.caption, design: .monospaced))
@@ -956,7 +965,7 @@ private struct DynamicIslandCardView: View {
                         .font(.system(size: FS.caption))
                         .foregroundColor(Tone.muted)
                         .frame(width: 82, alignment: .leading)
-                    Slider(value: $island.islandScale, in: 0.80...1.30, step: 0.05)
+                    Slider(value: $island.islandScale, in: 0.75...1.70, step: 0.05)
                         .controlSize(.mini)
                     Text("\(Int((island.islandScale * 100).rounded()))%")
                         .font(.system(size: FS.caption, design: .monospaced))
