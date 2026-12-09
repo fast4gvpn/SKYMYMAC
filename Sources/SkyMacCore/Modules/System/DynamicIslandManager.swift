@@ -688,44 +688,54 @@ public final class DynamicIslandManager: ObservableObject, SkyModule {
         }
     }
 
-    private nonisolated static let mediaRemoteHandle: UnsafeMutableRawPointer? = {
-        dlopen("/System/Library/PrivateFrameworks/MediaRemote.framework/MediaRemote", RTLD_LAZY)
-    }()
-
     private nonisolated static func queryMediaRemote() -> NowPlayingState? {
-        guard let handle = mediaRemoteHandle,
-              let sym = dlsym(handle, "MRMediaRemoteGetNowPlayingInfo") else {
-            return nil
-        }
-        typealias GetInfoFn = @convention(c) (DispatchQueue, @escaping ([String: Any]) -> Void) -> Void
-        let getInfo = unsafeBitCast(sym, to: GetInfoFn.self)
+        // On macOS 15.4+, mediaremoted restricts MRMediaRemoteGetNowPlayingInfo to Apple-signed binaries.
+        // Calling our bundled dylib through /usr/bin/perl (Apple-signed on all macOS) retrieves Control Center's exact Now Playing state.
+        let candidates: [String] = [
+            Bundle.main.url(forResource: "libSkyMediaRemote", withExtension: "dylib")?.path ?? "",
+            "/Applications/SkyMyMac.app/Contents/Resources/libSkyMediaRemote.dylib"
+        ].filter { !$0.isEmpty && FileManager.default.fileExists(atPath: $0) }
 
-        var captured: [String: Any]?
-        let sem = DispatchSemaphore(value: 0)
-        getInfo(DispatchQueue.global(qos: .utility)) { info in
-            captured = info
-            sem.signal()
-        }
-        guard sem.wait(timeout: .now() + 1.0) == .success,
-              let info = captured,
-              let rawTitle = info["kMRMediaRemoteNowPlayingInfoTitle"] as? String else {
+        guard let dylibPath = candidates.first else { return nil }
+
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/usr/bin/perl")
+        p.arguments = [
+            "-MDynaLoader",
+            "-e",
+            "my $l = DynaLoader::dl_load_file($ARGV[0], 0) or exit 1; my $s = DynaLoader::dl_find_symbol($l, 'sky_print_now_playing') or exit 1; DynaLoader::dl_install_xsub('main::sky_print_now_playing', $s); sky_print_now_playing();",
+            dylibPath
+        ]
+        let pipe = Pipe()
+        p.standardOutput = pipe
+        p.standardError = FileHandle.nullDevice
+        guard (try? p.run()) != nil else { return nil }
+        p.waitUntilExit()
+        guard p.terminationStatus == 0 else { return nil }
+
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let rawTitle = json["title"] as? String else {
             return nil
         }
         let title = rawTitle.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !title.isEmpty else { return nil }
 
-        let artist = (info["kMRMediaRemoteNowPlayingInfoArtist"] as? String) ?? ""
-        let album = (info["kMRMediaRemoteNowPlayingInfoAlbum"] as? String) ?? ""
-        let duration = (info["kMRMediaRemoteNowPlayingInfoDuration"] as? Double) ?? 0
-        let baseElapsed = (info["kMRMediaRemoteNowPlayingInfoElapsedTime"] as? Double) ?? 0
-        let rate = (info["kMRMediaRemoteNowPlayingInfoPlaybackRate"] as? Double) ?? 0
+        let artist = (json["artist"] as? String) ?? ""
+        let album = (json["album"] as? String) ?? ""
+        let duration = (json["duration"] as? Double) ?? 0
+        let baseElapsed = (json["elapsed"] as? Double) ?? 0
+        let rate = (json["rate"] as? Double) ?? 0
         let isPlaying = rate > 0.01
 
         var liveElapsed = baseElapsed
-        if isPlaying, let ts = info["kMRMediaRemoteNowPlayingInfoTimestamp"] as? Date {
-            liveElapsed = max(0, baseElapsed + Date().timeIntervalSince(ts) * rate)
+        if isPlaying, let tsUnix = json["timestamp"] as? Double {
+            let delta = Date().timeIntervalSince1970 - tsUnix
+            if delta >= 0 {
+                liveElapsed = max(0, baseElapsed + delta * rate)
+            }
         }
-        let artB64 = (info["kMRMediaRemoteNowPlayingInfoArtworkData"] as? Data)?.base64EncodedString() ?? ""
+        let artB64 = (json["artworkBase64"] as? String) ?? ""
 
         return NowPlayingState(
             hasSession: true,

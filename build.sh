@@ -26,6 +26,11 @@ if [ -d "Resources" ]; then
     chmod +x "${RESOURCES}/smc" "${RESOURCES}/skymac-power" "${RESOURCES}/install-helper.sh" "${RESOURCES}/ntfs/ntfs-3g" "${RESOURCES}/ntfs/ntfs-3g-macfuse" "${RESOURCES}/ntfs/ntfsfix" 2>/dev/null || true
 fi
 
+if [ -f "Sources/SkyMediaRemote/sky_mr.m" ]; then
+    clang -shared -fobjc-arc -arch arm64 -arch x86_64 -framework Foundation Sources/SkyMediaRemote/sky_mr.m -o "${RESOURCES}/libSkyMediaRemote.dylib" 2>/dev/null \
+        || clang -shared -fobjc-arc -framework Foundation Sources/SkyMediaRemote/sky_mr.m -o "${RESOURCES}/libSkyMediaRemote.dylib"
+fi
+
 cat > "${CONTENTS}/Info.plist" << 'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN"
@@ -43,9 +48,9 @@ cat > "${CONTENTS}/Info.plist" << 'PLIST'
     <key>CFBundleIconFile</key>
     <string>AppIcon</string>
     <key>CFBundleVersion</key>
-    <string>1.6.7</string>
+    <string>1.6.8</string>
     <key>CFBundleShortVersionString</key>
-    <string>1.6.7</string>
+    <string>1.6.8</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>LSMinimumSystemVersion</key>

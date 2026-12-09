@@ -4,6 +4,11 @@ Tài liệu này ghi nhận toàn bộ tính năng mới, bản sửa lỗi và 
 
 ---
 
+## v1.6.8 (2026-12-09) — Cầu nối MediaRemote chuẩn Apple (`libSkyMediaRemote`) cho YouTube, TikTok & mọi Media
+- **🎵 Giải quyết triệt để lỗi không nhận YouTube / TikTok trên macOS 15.4+ & 26:** Do `mediaremoted` chặn app bên thứ 3 đọc trực tiếp `MRMediaRemoteGetNowPlayingInfo`, SkyMyMac giờ đóng gói sẵn `libSkyMediaRemote.dylib` gọi qua `/usr/bin/perl` (nhị phân hệ thống do Apple ký). Nhờ đó **mọi media hiện trong Trung tâm điều khiển** (YouTube, TikTok, Facebook Video, Spotify, Apple Music, VLC...) đều đồng bộ 100% kèm ảnh thumbnail & thời gian thực.
+
+---
+
 ## v1.6.7 (2026-12-09) — Đồng bộ MediaRemote chuẩn Control Center & Độ trễ rê chuột 0.35s
 - **🎧 Đồng bộ trực tiếp qua `MediaRemote.framework`:** Lấy dữ liệu phát nhạc y hệt Trung tâm điều khiển macOS (YouTube, Spotify, Apple Music, trình duyệt, VLC...) kèm **ảnh thumbnail**, thời lượng, tiến độ chạy thực và trạng thái Play/Pause — không còn tình trạng chập chờn lúc nhận lúc mất.
 - **🖱 Độ trễ rê chuột mở rộng (`0.35s`):** Lướt chuột ngang qua cạnh trên sẽ không bị bung đảo nhầm; giữ chuột trên tai thỏ `0.35s` đảo mới bung mượt.
