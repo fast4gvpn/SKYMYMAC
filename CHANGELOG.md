@@ -4,6 +4,12 @@ Tài liệu này ghi nhận toàn bộ tính năng mới, bản sửa lỗi và 
 
 ---
 
+## v1.6.6 (2026-12-09) — Sửa nhận diện YouTube trên Edge/Chrome & Hiệu ứng thu về Tai Thỏ mượt
+- **🎬 Nhận diện YouTube chuẩn trên Microsoft Edge / Chrome / Safari:** Ưu tiên quét tab đang mở của cửa sổ trước nhất, đồng thời tự loại bỏ hậu tố trình duyệt/hồ sơ (`- Cá nhân - Microsoft Edge`, `- Google Chrome`...) trong fallback `CGWindowListCopyWindowInfo` để YouTube đồng bộ ngay lập tức.
+- **✨ Hiệu ứng thu gọn về Tai Thỏ mượt mà (`isHiddenIdle`):** Thay vì biến mất đột ngột khi bỏ chuột ra ở chế độ *Khi có nhạc*, cửa sổ `NSPanel` giờ co kích thước và mờ dần theo đường cong `cubic-bezier` kết hợp hiệu ứng Spring Liquid Glass thu nhỏ về đúng tâm tai thỏ.
+
+---
+
 ## v1.6.5 (2026-12-09) — Đại tu bản Windows giống hệt Mac, Đổi phím tắt Clipboard & SkyLink IP
 - **🪟 Thiết kế lại toàn bộ SkyMyMac cho Windows (`SkyMyMac-Windows-x64.exe`):**
   - Giao diện 5 tab đồng bộ 100% với bản Mac (`Màn hình`, `Hệ thống`, `Tiện ích`, `Khởi động`, `Dọn dẹp`), header gọn + footer `© Doanh` (Box Zalo Hỗ Trợ + Dịch vụ TK).

@@ -335,5 +335,12 @@ struct NewFeaturesTests {
         #expect(yt?.title == "Chúng Ta Của Tương Lai")
         #expect(yt?.artist == "Sơn Tùng M-TP")
         #expect(yt?.appName == "YouTube")
+
+        let ytEdgeWindow = BrowserMediaParser.parse(
+            tabTitle: "Ronboogz's tracklist | Don't coi - YouTube - Cá nhân - Microsoft Edge",
+            urlString: ""
+        )
+        #expect(ytEdgeWindow?.title == "Ronboogz's tracklist | Don't coi")
+        #expect(ytEdgeWindow?.appName == "YouTube")
     }
 }

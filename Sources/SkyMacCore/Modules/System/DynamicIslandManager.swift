@@ -99,7 +99,7 @@ public enum LRCLyricsParser {
 public enum BrowserMediaParser {
     /// Parses active media info from a browser tab title and URL (Spotify Web, YouTube, YouTube Music, SoundCloud, ZingMP3).
     public static func parse(tabTitle: String, urlString: String) -> NowPlayingState? {
-        let rawTitle = tabTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        let rawTitle = stripBrowserSuffix(tabTitle.trimmingCharacters(in: .whitespacesAndNewlines))
         guard !rawTitle.isEmpty else { return nil }
         let urlLower = urlString.lowercased()
 
@@ -186,6 +186,32 @@ public enum BrowserMediaParser {
         }
 
         return nil
+    }
+
+    private static func stripBrowserSuffix(_ title: String) -> String {
+        var result = title
+        let suffixes = [
+            " - Microsoft Edge",
+            " - Microsoft\u{200B} Edge",
+            " - Google Chrome",
+            " - Brave",
+            " - Arc",
+            " - Safari",
+            " - Cốc Cốc"
+        ]
+        for suffix in suffixes {
+            if let range = result.range(of: suffix, options: [.caseInsensitive, .backwards]) {
+                result = String(result[..<range.lowerBound])
+                // Also strip Edge/Chrome profile suffix like " - Personal" or " - Cá nhân"
+                for prof in [" - Personal", " - Cá nhân", " - Work", " - Profile 1", " - Profile 2"] {
+                    if result.hasSuffix(prof) {
+                        result = String(result.dropLast(prof.count))
+                    }
+                }
+                break
+            }
+        }
+        return result.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     private static func stripNotificationPrefix(_ title: String) -> String {
@@ -289,6 +315,7 @@ public final class DynamicIslandManager: ObservableObject, SkyModule {
     @Published public private(set) var hasPhysicalNotch: Bool = false
     @Published public private(set) var notchGapWidth: CGFloat = 0
     @Published public private(set) var notchTopClearance: CGFloat = 0
+    @Published public private(set) var isHiddenIdle: Bool = false
 
     private var panel: NSPanel?
     private var hostingView: NSHostingView<DynamicIslandRootView>?
@@ -531,7 +558,7 @@ public final class DynamicIslandManager: ObservableObject, SkyModule {
 
         let shouldHide = (displayMode == .mediaOrHoverOnly && !nowPlaying.hasSession && !isExpanded)
         let contentW = shouldHide ? max(120, gapW) : (isExpanded ? expandedW : collapsedW)
-        let contentH = shouldHide ? 6 : (isExpanded ? expandedH : collapsedH)
+        let contentH = shouldHide ? max(18, collapsedH - 8) : (isExpanded ? expandedH : collapsedH)
 
         let totalW = contentW + Self.shadowPadX * 2
         let totalH = contentH + Self.shadowPadBottom
@@ -547,21 +574,31 @@ public final class DynamicIslandManager: ObservableObject, SkyModule {
         if hideInFullscreen, let screen = NSScreen.main {
             let isLikelyFullscreen = (screen.visibleFrame.height >= screen.frame.height - 2) && (NSApp.isActive == false)
             if isLikelyFullscreen && !isExpanded {
-                panel.alphaValue = 0
+                if animated {
+                    NSAnimationContext.runAnimationGroup { ctx in
+                        ctx.duration = 0.25
+                        panel.animator().alphaValue = 0
+                    }
+                } else {
+                    panel.alphaValue = 0
+                }
                 return
             }
         }
         let shouldHideIdle = (displayMode == .mediaOrHoverOnly && !nowPlaying.hasSession && !isExpanded)
-        panel.alphaValue = shouldHideIdle ? 0.01 : 1.0
+        if isHiddenIdle != shouldHideIdle { isHiddenIdle = shouldHideIdle }
+        let targetAlpha: CGFloat = shouldHideIdle ? 0.01 : 1.0
 
         let rect = computeTargetRect()
         if animated {
             NSAnimationContext.runAnimationGroup { ctx in
-                ctx.duration = 0.34
+                ctx.duration = 0.40
                 ctx.timingFunction = CAMediaTimingFunction(controlPoints: 0.22, 1.0, 0.36, 1.0)
+                panel.animator().alphaValue = targetAlpha
                 panel.animator().setFrame(rect, display: true)
             }
         } else {
+            panel.alphaValue = targetAlpha
             panel.setFrame(rect, display: true)
         }
     }
@@ -759,6 +796,13 @@ public final class DynamicIslandManager: ObservableObject, SkyModule {
             let script = """
             set TAB to ASCII character 9
             tell application "\(app.name)"
+                try
+                    set ft to active tab of front window
+                    set fu to URL of ft
+                    if fu contains "open.spotify.com" or fu contains "music.youtube.com" or fu contains "youtube.com/watch" or fu contains "soundcloud.com" or fu contains "zingmp3.vn" then
+                        return (title of ft) & TAB & fu
+                    end if
+                end try
                 repeat with w in windows
                     repeat with t in tabs of w
                         set u to URL of t
@@ -1091,9 +1135,13 @@ private struct DynamicIslandRootView: View {
             }
         }
         .shadow(color: Color.black.opacity(manager.isExpanded ? 0.42 : 0.26), radius: manager.isExpanded ? 10 : 5, y: 3)
+        .scaleEffect(manager.isHiddenIdle ? 0.86 : 1.0, anchor: .top)
+        .opacity(manager.isHiddenIdle ? 0.0 : 1.0)
         .padding(.horizontal, 12)
         .padding(.bottom, 14)
-        .animation(.spring(response: 0.36, dampingFraction: 0.78), value: manager.isExpanded)
+        .animation(.spring(response: 0.38, dampingFraction: 0.78), value: manager.isExpanded)
+        .animation(.spring(response: 0.40, dampingFraction: 0.82), value: manager.isHiddenIdle)
+        .animation(.spring(response: 0.36, dampingFraction: 0.80), value: manager.nowPlaying.hasSession)
         .onHover { manager.setHovered($0) }
         .onTapGesture { manager.toggleExpanded() }
     }
