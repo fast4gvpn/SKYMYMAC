@@ -411,14 +411,17 @@ public final class NTFSManager: ObservableObject, SkyModule {
         if let activePath = ntfs3gPaths.first(where: { fm.isExecutableFile(atPath: $0) }) {
             let resolvedName = URL(fileURLWithPath: activePath).resolvingSymlinksInPath().lastPathComponent
             if resolvedName == "ntfs-3g-macfuse" {
-                if fm.fileExists(atPath: "/Library/Filesystems/macfuse.fs") {
+                if fm.fileExists(atPath: "/Library/Filesystems/macfuse.fs"),
+                   fm.fileExists(atPath: "/usr/local/lib/libfuse.2.dylib") {
                     return .macFUSE
                 }
+                return .none
             }
             if resolvedName == "ntfs-3g-fuset" {
                 if fm.fileExists(atPath: "/Library/Filesystems/fuse-t.fs") || fm.fileExists(atPath: "/Library/Application Support/fuse-t") {
                     return .fuseT
                 }
+                return .none
             }
             if fm.fileExists(atPath: "/Library/Filesystems/macfuse.fs") {
                 return .macFUSE
@@ -771,11 +774,13 @@ public final class NTFSManager: ObservableObject, SkyModule {
                 lines.append("rm -f \(shQuote(pkg))")
             case .macFUSE:
                 lines.append("MNT_DIR=\"/tmp/skymymac-macfuse-mnt\"")
+                lines.append("/usr/bin/hdiutil detach \"$MNT_DIR\" -force >/dev/null 2>&1 || true")
                 lines.append("rm -rf \"$MNT_DIR\" && mkdir -p \"$MNT_DIR\"")
-                lines.append("/usr/bin/hdiutil attach \(shQuote(pkg)) -mountpoint \"$MNT_DIR\" -nobrowse -readonly -quiet")
+                lines.append("/usr/bin/hdiutil attach \(shQuote(pkg)) -mountpoint \"$MNT_DIR\" -nobrowse -readonly -noverify -noautoopen -quiet")
                 lines.append("PKG_PATH=\"$(find \"$MNT_DIR\" -maxdepth 3 -name '*.pkg' | head -n 1)\"")
+                lines.append("[ -n \"$PKG_PATH\" ] && [ -e \"$PKG_PATH\" ]")
                 lines.append("/usr/sbin/installer -pkg \"$PKG_PATH\" -target /")
-                lines.append("/usr/bin/hdiutil detach \"$MNT_DIR\" -quiet || true")
+                lines.append("/usr/bin/hdiutil detach \"$MNT_DIR\" -force -quiet || true")
                 lines.append("rm -rf \"$MNT_DIR\" \(shQuote(pkg))")
             }
         }
