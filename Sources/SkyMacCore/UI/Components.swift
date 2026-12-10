@@ -315,8 +315,10 @@ public struct TopTabBar: View {
                             .fill(selectedTab == tab.id ? Tone.accent.opacity(0.16) : Color.clear)
                     )
                     .foregroundColor(selectedTab == tab.id ? Tone.accent : Tone.muted)
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .contentShape(Rectangle())
             }
         }
         .padding(.horizontal, 10)

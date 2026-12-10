@@ -1155,8 +1155,8 @@ private struct NTFSRWCardView: View {
                         HStack(alignment: .center, spacing: 6) {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(tr(
-                                    "Khuyên dùng: Hiện từng ổ rời bên cạnh SSD 1TB trong Finder, tốc độ gốc ổn định.",
-                                    "Recommended: Shows each drive in Finder sidebar like SSD 1TB at native speed."
+                                    "Khuyên dùng: Hiện từng ổ rời trực tiếp trong thanh bên Finder, tốc độ gốc ổn định.",
+                                    "Recommended: Shows each drive directly in the Finder sidebar at native speed."
                                 ))
                                 .font(.system(size: 10))
                                 .foregroundColor(Tone.muted)

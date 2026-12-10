@@ -45,6 +45,7 @@ public final class DiskSpeedManager: ObservableObject, SkyModule {
     private var timer: Timer?
     private var armedResetTask: Task<Void, Never>?
     private var isPopoverVisible = false
+    private var isSampling = false
     private var prevSamples: [String: (read: UInt64, write: UInt64, time: Date)] = [:]
 
     private init() {
@@ -95,47 +96,56 @@ public final class DiskSpeedManager: ObservableObject, SkyModule {
     }
 
     private func sample() {
-        let now = Date()
-        let snapshots = Self.readPerDriveCounters()
-        var nextDrives: [DriveSpeedItem] = []
-        var totalR = 0.0
-        var totalW = 0.0
+        guard !isSampling else { return }
+        isSampling = true
+        DispatchQueue.global(qos: .utility).async {
+            let snapshots = Self.readPerDriveCounters()
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.isSampling = false
+                guard self.isEnabled && self.isPopoverVisible else { return }
+                let now = Date()
+                var nextDrives: [DriveSpeedItem] = []
+                var totalR = 0.0
+                var totalW = 0.0
 
-        for snap in snapshots {
-            let prev = prevSamples[snap.bsdName]
-            prevSamples[snap.bsdName] = (snap.readBytes, snap.writeBytes, now)
+                for snap in snapshots {
+                    let prev = self.prevSamples[snap.bsdName]
+                    self.prevSamples[snap.bsdName] = (snap.readBytes, snap.writeBytes, now)
 
-            var rMB = 0.0
-            var wMB = 0.0
-            if let prev {
-                let dt = max(0.25, now.timeIntervalSince(prev.time))
-                let dr = snap.readBytes >= prev.read ? snap.readBytes - prev.read : 0
-                let dw = snap.writeBytes >= prev.write ? snap.writeBytes - prev.write : 0
-                rMB = Double(dr) / (1024 * 1024) / dt
-                wMB = Double(dw) / (1024 * 1024) / dt
+                    var rMB = 0.0
+                    var wMB = 0.0
+                    if let prev {
+                        let dt = max(0.25, now.timeIntervalSince(prev.time))
+                        let dr = snap.readBytes >= prev.read ? snap.readBytes - prev.read : 0
+                        let dw = snap.writeBytes >= prev.write ? snap.writeBytes - prev.write : 0
+                        rMB = Double(dr) / (1024 * 1024) / dt
+                        wMB = Double(dw) / (1024 * 1024) / dt
+                    }
+                    totalR += rMB
+                    totalW += wMB
+                    nextDrives.append(DriveSpeedItem(
+                        id: snap.bsdName,
+                        name: snap.displayName,
+                        isExternal: snap.isExternal,
+                        readMBps: rMB,
+                        writeMBps: wMB,
+                        mountPath: snap.mountPath,
+                        freeGB: snap.freeGB,
+                        totalGB: snap.totalGB
+                    ))
+                }
+
+                let activeIDs = Set(snapshots.map(\.bsdName))
+                self.prevSamples = self.prevSamples.filter { activeIDs.contains($0.key) }
+
+                self.readMBps = totalR
+                self.writeMBps = totalW
+                self.drives = nextDrives.sorted {
+                    if $0.isExternal != $1.isExternal { return !$0.isExternal }
+                    return $0.name.localizedStandardCompare($1.name) == .orderedAscending
+                }
             }
-            totalR += rMB
-            totalW += wMB
-            nextDrives.append(DriveSpeedItem(
-                id: snap.bsdName,
-                name: snap.displayName,
-                isExternal: snap.isExternal,
-                readMBps: rMB,
-                writeMBps: wMB,
-                mountPath: snap.mountPath,
-                freeGB: snap.freeGB,
-                totalGB: snap.totalGB
-            ))
-        }
-
-        let activeIDs = Set(snapshots.map(\.bsdName))
-        prevSamples = prevSamples.filter { activeIDs.contains($0.key) }
-
-        readMBps = totalR
-        writeMBps = totalW
-        drives = nextDrives.sorted {
-            if $0.isExternal != $1.isExternal { return !$0.isExternal }
-            return $0.name.localizedStandardCompare($1.name) == .orderedAscending
         }
     }
 
@@ -373,17 +383,27 @@ public final class DiskSpeedManager: ObservableObject, SkyModule {
             }
 
             guard let rawWhole = extractWholeDiskBSD(from: dev) else { continue }
+            let isRoot = (mnt == "/System/Volumes/Data" || mnt == "/")
+            if !isRoot {
+                if (flags & MNT_DONTBROWSE) != 0 { continue }
+                guard mnt.hasPrefix("/Volumes/") else { continue }
+            }
 
-            // Measure Finder-accurate capacity (falls back to statfs blocks)
-            let url = URL(fileURLWithPath: mnt)
-            let vals = try? url.resourceValues(forKeys: [
-                .volumeAvailableCapacityForImportantUsageKey,
-                .volumeAvailableCapacityKey,
-                .volumeTotalCapacityKey
-            ])
+            let fsType = withUnsafePointer(to: &stat.f_fstypename) {
+                $0.withMemoryRebound(to: CChar.self, capacity: Int(MFSTYPENAMELEN)) { String(cString: $0) }.lowercased()
+            }
             let blockSize = Double(stat.f_bsize)
             let fallbackFree = (Double(stat.f_bavail) * blockSize) / 1_000_000_000.0
             let fallbackTotal = (Double(stat.f_blocks) * blockSize) / 1_000_000_000.0
+            let url = URL(fileURLWithPath: mnt)
+
+            // Skip synchronous resourceValues IPC on FUSE/NTFS/NFS mounts (can block during heavy HDD copies)
+            let isUserSpaceFS = fsType.contains("fuse") || fsType.contains("ntfs") || fsType == "nfs" || fsType.contains("ufsd")
+            let vals: URLResourceValues? = isUserSpaceFS ? nil : (try? url.resourceValues(forKeys: [
+                .volumeAvailableCapacityForImportantUsageKey,
+                .volumeAvailableCapacityKey,
+                .volumeTotalCapacityKey
+            ]))
             let freeBytes = vals?.volumeAvailableCapacityForImportantUsage
                 ?? Int64(vals?.volumeAvailableCapacity ?? 0)
             let totalBytes = Int64(vals?.volumeTotalCapacity ?? 0)
@@ -391,7 +411,7 @@ public final class DiskSpeedManager: ObservableObject, SkyModule {
             let totalGB = totalBytes > 0 ? Double(totalBytes) / 1_000_000_000.0 : fallbackTotal
 
             // Internal system volume ("/" or "/System/Volumes/Data")
-            if mnt == "/System/Volumes/Data" || mnt == "/" {
+            if isRoot {
                 let targetDisk = internalDiskBSD ?? resolvePhysicalWholeDisk(forBSD: rawWhole, physicalSet: physicalDisks)
                 if mnt == "/System/Volumes/Data" || result[targetDisk] == nil {
                     result[targetDisk] = MountedVolumeInfo(
@@ -404,10 +424,6 @@ public final class DiskSpeedManager: ObservableObject, SkyModule {
                 }
                 continue
             }
-
-            // Skip hidden/system/temp DMG mounts (e.g. /private/var/folders/... or MNT_DONTBROWSE)
-            if (flags & MNT_DONTBROWSE) != 0 { continue }
-            guard mnt.hasPrefix("/Volumes/") else { continue }
 
             let physicalBSD = resolvePhysicalWholeDisk(forBSD: rawWhole, physicalSet: physicalDisks)
             let volName = url.lastPathComponent

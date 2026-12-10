@@ -4,6 +4,15 @@ Tài liệu này ghi nhận toàn bộ tính năng mới, bản sửa lỗi và 
 
 ---
 
+## v1.7.7 (2026-12-10) — Chống đơ app khi copy 30GB+ sang ổ HDD NTFS & Tối ưu click Tab
+- **⚡ Giải phóng hoàn toàn Main Thread khỏi I/O ổ đĩa:**
+  - Chuyển `DiskSpeedManager.sample()` sang luồng nền (`DispatchQueue.global(qos: .utility)`) kèm cờ chống chồng chéo `isSampling`.
+  - Lọc `MNT_DONTBROWSE` và `/Volumes/` trước khi đọc metadata; bỏ qua `url.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])` trên các ổ `ntfs / fuse / nfs / ufsd` (dùng trực tiếp `statfs` trong kernel `MNT_NOWAIT`) trong cả `DiskSpeedManager` và `NTFSManager.scanNTFSVolumes()` để app không bao giờ bị treo UI khi `ntfs-3g` đang ghi 30GB+ lên ổ HDD chậm.
+- **🖱 Click toàn vùng ô vuông Tab điều hướng:** Thêm `.contentShape(Rectangle())` cho các nút tab (`Màn hình / Hệ thống / Tiện ích / Khởi động / Dọn dẹp`) để bấm bất kỳ điểm nào trong ô đều nhận, không cần căn đúng chữ hay icon.
+- **📝 Sửa mô tả chung cho mọi máy:** Bỏ cụm từ `"SSD 1TB"` ở mô tả chế độ `macFUSE` thành mô tả chung hiển thị trực tiếp trong thanh bên Finder.
+
+---
+
 ## v1.7.6 (2026-12-10) — Sửa lỗi cài `macFUSE` 1 chạm báo thất bại sau khi nhập mật khẩu
 - **📦 Chọn đúng gói `Extras/macFUSE*.pkg` & chạy qua script `/bin/bash`:** Khi cài `macFUSE` từ `.dmg`, `find` trước đây có thể lấy nhầm `Install macFUSE.pkg` (alias ở thư mục gốc `.dmg`) và chạy chuỗi lệnh lồng qua `osascript` bị thoát im lặng. Nay ứng dụng ưu tiên `Extras/macFUSE*.pkg`, chạy qua file script tạm `/bin/bash` sạch sẽ và giữ nguyên thông báo lỗi chi tiết từ `hdiutil` / `installer`.
 

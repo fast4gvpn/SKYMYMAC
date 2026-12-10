@@ -543,17 +543,16 @@ public final class NTFSManager: ObservableObject, SkyModule {
             }
 
             let url = URL(fileURLWithPath: mnt)
-            let vals = try? url.resourceValues(forKeys: [
+            let isFuseTNFS = (fsType == "nfs" && dev.hasPrefix("fuse-t:/"))
+            let knownNTFSByFSType = isNTFSFilesystem(fsTypeName: fsType, formatDescription: nil)
+            // Only query resourceValues when fsType alone is ambiguous; never issue blocking IPC to FUSE/NTFS daemons during heavy disk I/O
+            let vals: URLResourceValues? = (isFuseTNFS || knownNTFSByFSType) ? nil : (try? url.resourceValues(forKeys: [
                 .volumeLocalizedFormatDescriptionKey,
-                .volumeAvailableCapacityForImportantUsageKey,
-                .volumeAvailableCapacityKey,
-                .volumeTotalCapacityKey,
                 .volumeIsReadOnlyKey
-            ])
+            ]))
 
             let formatDesc = vals?.volumeLocalizedFormatDescription
-            let isFuseTNFS = (fsType == "nfs" && dev.hasPrefix("fuse-t:/"))
-            let isDiskNTFS = isNTFSFilesystem(fsTypeName: fsType, formatDescription: formatDesc)
+            let isDiskNTFS = knownNTFSByFSType || isNTFSFilesystem(fsTypeName: fsType, formatDescription: formatDesc)
             guard isDiskNTFS || isFuseTNFS else { continue }
 
             let itemID: String
@@ -566,10 +565,8 @@ public final class NTFSManager: ObservableObject, SkyModule {
 
             let isRO = isFuseTNFS ? false : (((flags & MNT_RDONLY) != 0) || (vals?.volumeIsReadOnly == true))
             let blockSize = Double(stat.f_bsize)
-            let fallbackFree = (Double(stat.f_bavail) * blockSize) / 1_000_000_000.0
-            let fallbackTotal = (Double(stat.f_blocks) * blockSize) / 1_000_000_000.0
-            let freeBytes = vals?.volumeAvailableCapacityForImportantUsage ?? Int64(vals?.volumeAvailableCapacity ?? 0)
-            let totalBytes = Int64(vals?.volumeTotalCapacity ?? 0)
+            let freeGB = (Double(stat.f_bavail) * blockSize) / 1_000_000_000.0
+            let totalGB = (Double(stat.f_blocks) * blockSize) / 1_000_000_000.0
 
             items.append(NTFSVolumeItem(
                 id: itemID,
@@ -577,8 +574,8 @@ public final class NTFSManager: ObservableObject, SkyModule {
                 mountPath: mnt,
                 fsSubtype: isFuseTNFS ? "FUSE-T (NFS)" : (formatDesc ?? fsType.uppercased()),
                 isReadOnly: isRO,
-                freeGB: freeBytes > 0 ? Double(freeBytes) / 1_000_000_000.0 : fallbackFree,
-                totalGB: totalBytes > 0 ? Double(totalBytes) / 1_000_000_000.0 : fallbackTotal
+                freeGB: freeGB,
+                totalGB: totalGB
             ))
         }
 
