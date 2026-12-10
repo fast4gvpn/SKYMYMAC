@@ -776,11 +776,12 @@ public final class NTFSManager: ObservableObject, SkyModule {
                 lines.append("MNT_DIR=\"/tmp/skymymac-macfuse-mnt\"")
                 lines.append("/usr/bin/hdiutil detach \"$MNT_DIR\" -force >/dev/null 2>&1 || true")
                 lines.append("rm -rf \"$MNT_DIR\" && mkdir -p \"$MNT_DIR\"")
-                lines.append("/usr/bin/hdiutil attach \(shQuote(pkg)) -mountpoint \"$MNT_DIR\" -nobrowse -readonly -noverify -noautoopen -quiet")
-                lines.append("PKG_PATH=\"$(find \"$MNT_DIR\" -maxdepth 3 -name '*.pkg' | head -n 1)\"")
-                lines.append("[ -n \"$PKG_PATH\" ] && [ -e \"$PKG_PATH\" ]")
+                lines.append("/usr/bin/hdiutil attach \(shQuote(pkg)) -mountpoint \"$MNT_DIR\" -nobrowse -readonly -noverify -noautoopen >/dev/null")
+                lines.append("PKG_PATH=\"$(find \"$MNT_DIR/Extras\" -maxdepth 1 -name 'macFUSE*.pkg' 2>/dev/null | head -n 1)\"")
+                lines.append("if [ -z \"$PKG_PATH\" ]; then PKG_PATH=\"$(find \"$MNT_DIR\" -maxdepth 3 -name '*.pkg' 2>/dev/null | head -n 1)\"; fi")
+                lines.append("if [ -z \"$PKG_PATH\" ] || [ ! -e \"$PKG_PATH\" ]; then echo 'ERROR: Không tìm thấy file .pkg trong macFUSE.dmg'; exit 1; fi")
                 lines.append("/usr/sbin/installer -pkg \"$PKG_PATH\" -target /")
-                lines.append("/usr/bin/hdiutil detach \"$MNT_DIR\" -force -quiet || true")
+                lines.append("/usr/bin/hdiutil detach \"$MNT_DIR\" -force >/dev/null 2>&1 || true")
                 lines.append("rm -rf \"$MNT_DIR\" \(shQuote(pkg))")
             }
         }
@@ -857,10 +858,20 @@ public final class NTFSManager: ObservableObject, SkyModule {
 
                 let result: (exitCode: Int32, output: String) = await withCheckedContinuation { continuation in
                     DispatchQueue.global(qos: .userInitiated).async {
-                        let escaped = shellCmd
+                        let scriptURL = FileManager.default.temporaryDirectory
+                            .appendingPathComponent("skymymac-ntfs-install-\(UUID().uuidString).sh")
+                        let scriptBody = "#!/bin/bash\nexport PATH=/usr/bin:/bin:/usr/sbin:/sbin\n" + shellCmd + "\n"
+                        do {
+                            try scriptBody.write(to: scriptURL, atomically: true, encoding: .utf8)
+                            try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: scriptURL.path)
+                        } catch {
+                            continuation.resume(returning: (-1, error.localizedDescription))
+                            return
+                        }
+                        let escapedPath = scriptURL.path
                             .replacingOccurrences(of: "\\", with: "\\\\")
                             .replacingOccurrences(of: "\"", with: "\\\"")
-                        let appleScript = "do shell script \"\(escaped)\" with administrator privileges"
+                        let appleScript = "do shell script \"/bin/bash \\\"\(escapedPath)\\\"\" with administrator privileges"
                         let proc = Process()
                         let pipe = Pipe()
                         proc.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
@@ -870,10 +881,12 @@ public final class NTFSManager: ObservableObject, SkyModule {
                         do {
                             try proc.run()
                             proc.waitUntilExit()
+                            try? FileManager.default.removeItem(at: scriptURL)
                             let data = pipe.fileHandleForReading.readDataToEndOfFile()
                             let out = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
                             continuation.resume(returning: (proc.terminationStatus, out))
                         } catch {
+                            try? FileManager.default.removeItem(at: scriptURL)
                             continuation.resume(returning: (-1, error.localizedDescription))
                         }
                     }
