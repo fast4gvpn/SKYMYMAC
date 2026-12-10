@@ -23,7 +23,7 @@
 - **Điều khiển Quạt tản nhiệt (`Macs Fan Control-style`):** Chế độ Tự động, Trung bình, Cao hoặc chỉnh tay tốc độ quạt theo `% / RPM`.
 - **Quản lý Ổ đĩa & Đọc/Ghi Trực tiếp Ổ cứng NTFS (`Tuxera / Mounty-style`):**
   - Tự động nhận diện và mở khóa **Đọc/Ghi đồng bộ (`sync`)** ngay khi cắm ổ cứng/USB định dạng **NTFS** thông qua `DiskArbitration` (hỗ trợ driver mã nguồn mở **FUSE-T + NTFS-3G** không cần vào Recovery tắt SIP, hoặc tận dụng driver Tuxera/Paragon sẵn có).
-  - Tích hợp công cụ gỡ khóa **Windows Fast Startup / Hibernate**, tự xả bộ nhớ đệm (`/bin/sync`) trước khi tháo, chống rút nhầm khi ổ đang chép dữ liệu và báo rõ ứng dụng nào đang giữ ổ (`lsof`).
+  - Tích hợp công cụ gỡ khóa **Windows Fast Startup / Hibernate**, tự xả bộ nhớ đệm (`/bin/sync`) trước khi tháo, **tuỳ chọn tự ngắt ổ NTFS trước khi gập máy (Sleep)** để tránh treo `IOMediaBSDClient` lúc Wake, chống rút nhầm khi ổ đang chép dữ liệu và báo rõ ứng dụng nào đang giữ ổ (`lsof`).
 - **Tiện ích Thiết bị & Sức khỏe:**
   - **AirPods thông minh:** Tự hiện mức pin `L / R / Case` khi kết nối, khóa cố định chế độ **Chống ồn (ANC)** chống tự nhảy sang Xuyên âm, và **Ngắt âm 1 bên tai (`Tắt âm Trái / Phải`)** mà vẫn giữ nguyên chống ồn cả 2 tai.
   - **Chuyển nhanh Loa / Micro & Tắt Mic toàn cục (`⌃⇧M`)** bằng `CoreAudio`.

@@ -5,7 +5,7 @@ public enum PrivilegedHelper {
     public static let smcPath = "/Library/PrivilegedHelperTools/com.opensource.skymac.smc"
     public static let sudoersPath = "/etc/sudoers.d/skymac_power"
     public static let requiredVersion = 10
-    public static let ntfsMinVersion = 10
+    public static let ntfsMinVersion = 12
     public static let adBlockMinVersion = 11
 
     public static var isInstalled: Bool {

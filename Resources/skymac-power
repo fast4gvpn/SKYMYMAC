@@ -210,7 +210,7 @@ case "$1" in
         echo "MODE:" $("$SMC" -k "F${ID}Md" -r 2>/dev/null || true)
         ;;
     version)
-        echo "HELPER_VERSION:11"
+        echo "HELPER_VERSION:12"
         ;;
     ntfs-rw)
         PART="${2:-}"
@@ -266,6 +266,15 @@ case "$1" in
             # Priority 1: ntfs-3g (macFUSE native disks or FUSE-T) with sync + windows_names for crash/unplug safety
             for CANDIDATE in /usr/local/bin/ntfs-3g /usr/local/sbin/ntfs-3g; do
                 if BIN=$(trusted_executable "$CANDIDATE"); then
+                    RESOLVED_BIN=$(/usr/bin/readlink "$CANDIDATE" 2>/dev/null || echo "$CANDIDATE")
+                    case "$RESOLVED_BIN" in
+                        *ntfs-3g-macfuse)
+                            if [ ! -f /usr/local/lib/libfuse.2.dylib ]; then
+                                LAST_NTFS_ERR="Thiếu thư viện macFUSE (/usr/local/lib/libfuse.2.dylib). Hãy cài lại macFUSE hoặc chuyển sang tab 'Cài nhanh (FUSE-T)'."
+                                continue
+                            fi
+                            ;;
+                    esac
                     LAST_NTFS_ERR=$("$BIN" "/dev/$PART" "$MNT_POINT" -o "local,allow_other,auto_xattr,recover,sync,windows_names,uid=${UID_NUM},gid=${GID_NUM},volname=${SAFE_NAME}" 2>&1)
                     if [ $? -eq 0 ]; then
                         MOUNTED_OK=1
@@ -321,6 +330,15 @@ case "$1" in
         else
             rmdir "$MNT_POINT" 2>/dev/null || true
             /usr/sbin/diskutil mount "/dev/$PART" >/dev/null 2>&1 || true
+            RESOLVED_NTFS=$(/usr/bin/readlink /usr/local/bin/ntfs-3g 2>/dev/null || true)
+            case "$RESOLVED_NTFS" in
+                *ntfs-3g-macfuse)
+                    if [ ! -f /usr/local/lib/libfuse.2.dylib ]; then
+                        echo "ERROR: Thiếu /usr/local/lib/libfuse.2.dylib (chưa cài macFUSE hoặc đã bị gỡ). Hãy cài lại macFUSE hoặc chuyển sang tab 'Cài nhanh (FUSE-T)'."
+                        exit 5
+                    fi
+                    ;;
+            esac
             if [ -d "/Library/Filesystems/macfuse.fs" ] && ! /usr/sbin/kextstat 2>/dev/null | grep -qi "macfuse"; then
                 echo "ERROR: macFUSE chưa được macOS nạp (cần bấm 'Mở Bảo mật' -> Cho phép 'Benjamin Fleischer' và khởi động lại Mac 1 lần)."
                 exit 5
@@ -372,6 +390,25 @@ case "$1" in
             esac
         done
         echo "NTFS_REMOUNT_FSKIT_OK"
+        exit 0
+        ;;
+    ntfs-unmount-all)
+        /bin/sync >/dev/null 2>&1 || true
+        # Unmount fuse-t NFS shares first
+        mount | awk -F' on ' '/^fuse-t:\// && /\(nfs/ { sub(/ \(nfs.*/, "", $2); print $2 }' | while IFS= read -r MNT; do
+            [ -n "$MNT" ] && (/sbin/umount "$MNT" >/dev/null 2>&1 || /sbin/umount -f "$MNT" >/dev/null 2>&1 || true)
+        done
+        # Unmount any mounted external NTFS / ntfs-3g / tuxera / paragon partitions
+        mount | awk '/ntfs|macfuse|fuse-t|tuxera|ufsd_NTFS/ { if ($1 ~ /\/dev\/disk/) { sub(/^.*\/dev\//, "", $1); print $1 } }' | sort -u | while IFS= read -r DSK; do
+            case "$DSK" in
+                disk[24-9]s[1-9]*|disk[1-9][0-9]*s[1-9]*)
+                    /usr/sbin/diskutil unmount "/dev/$DSK" >/dev/null 2>&1 ||
+                    /usr/sbin/diskutil unmount force "/dev/$DSK" >/dev/null 2>&1 ||
+                    /sbin/umount -f "/dev/$DSK" >/dev/null 2>&1 || true
+                    ;;
+            esac
+        done
+        echo "NTFS_UNMOUNT_ALL_OK"
         exit 0
         ;;
     adblock-apply)

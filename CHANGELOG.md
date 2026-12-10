@@ -4,6 +4,12 @@ Tài liệu này ghi nhận toàn bộ tính năng mới, bản sửa lỗi và 
 
 ---
 
+## v1.7.3 (2026-12-10) — Sửa lỗi kẹt vòng lặp mở khóa NTFS & Tự ngắt ổ NTFS trước khi Sleep
+- **🛡 Tự động ngắt ổ NTFS trước khi gập máy (Sleep):** Thêm tuỳ chọn tích chọn **`Tự ngắt ổ NTFS trước khi gập máy (Sleep)`** trong mục **Đọc/Ghi Ổ NTFS**. Khi Mac chuẩn bị vào chế độ ngủ (`willSleepNotification`), SkyMyMac tự động chạy `sync` và unmount an toàn các ổ NTFS / FUSE-T để tránh treo `IOMediaBSDClient` lúc Wake (nguyên nhân gây Kernel Panic tự khởi động lại máy), sau đó tự quét lại sau khi thức dậy `3s`.
+- **🔁 Sửa dứt điểm lỗi mở khóa NTFS nhảy liên tục:** Không còn xoá `failureCounts` trong `NTFSManager.refresh()` khi phân vùng đang tạm unmount trong lúc thử mount; đồng thời phát hiện ngay trường hợp thiếu `/usr/local/lib/libfuse.2.dylib` (khi chọn chế độ `macFUSE` nhưng chưa cài thư viện) để dừng thử lại và báo hướng dẫn rõ ràng.
+
+---
+
 ## v1.7.2 (2026-12-10) — Đợt 2: Tỉ lệ 1×3 Tai Thỏ, MouseBoost Pro (Nén/Giải nén/Batch Rename/AirDrop) & Quét trùng lặp
 - **📐 Tai Thỏ `SkyIsland` tỉ lệ 1×3:** Kéo thanh kích thước Tai Thỏ giờ đồng thời tăng/giảm cả **độ dày** lẫn **chiều dài** theo tỉ lệ cân đối 1:3.
 - **🖱 Nâng cấp `MouseBoost` (Menu chuột phải Finder):**

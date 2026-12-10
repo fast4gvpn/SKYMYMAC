@@ -82,6 +82,12 @@ public final class NTFSManager: ObservableObject, SkyModule {
         }
     }
 
+    @Published public var isAutoUnmountOnSleepEnabled: Bool {
+        didSet {
+            UserDefaults.standard.set(isAutoUnmountOnSleepEnabled, forKey: "skymymac_ntfs_unmount_sleep")
+        }
+    }
+
     @Published public private(set) var detectedDriver: NTFSDriverKind = .none
     @Published public private(set) var volumes: [NTFSVolumeItem] = []
     @Published public private(set) var busyPartitionID: String?
@@ -92,18 +98,26 @@ public final class NTFSManager: ObservableObject, SkyModule {
 
     private var mountObserver: NSObjectProtocol?
     private var unmountObserver: NSObjectProtocol?
+    private var willSleepObserver: NSObjectProtocol?
+    private var didWakeObserver: NSObjectProtocol?
     private var appActiveObserver: NSObjectProtocol?
     private var daSession: DASession?
     private var remountQueue: [NTFSVolumeItem] = []
     private var failureCounts: [String: Int] = [:]
     private var suppressedWholeDisksUntil: [String: Date] = [:]
     private var pendingPassTask: Task<Void, Never>?
+    private var isUnmountingForSleep: Bool = false
 
     private init() {
         if UserDefaults.standard.object(forKey: "skymymac_ntfs_auto_rw") != nil {
             self.isAutoRemountEnabled = UserDefaults.standard.bool(forKey: "skymymac_ntfs_auto_rw")
         } else {
             self.isAutoRemountEnabled = true
+        }
+        if UserDefaults.standard.object(forKey: "skymymac_ntfs_unmount_sleep") != nil {
+            self.isAutoUnmountOnSleepEnabled = UserDefaults.standard.bool(forKey: "skymymac_ntfs_unmount_sleep")
+        } else {
+            self.isAutoUnmountOnSleepEnabled = true
         }
         refreshDriverStatus()
     }
@@ -115,12 +129,31 @@ public final class NTFSManager: ObservableObject, SkyModule {
         let nc = NSWorkspace.shared.notificationCenter
         mountObserver = nc.addObserver(forName: NSWorkspace.didMountNotification, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor [weak self] in
-                self?.scheduleAutoRemountPasses()
+                guard let self, !self.isUnmountingForSleep, self.busyPartitionID == nil else { return }
+                self.scheduleAutoRemountPasses()
             }
         }
         unmountObserver = nc.addObserver(forName: NSWorkspace.didUnmountNotification, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor [weak self] in
                 self?.refresh()
+            }
+        }
+        willSleepObserver = nc.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.handleWillSleep()
+            }
+        }
+        didWakeObserver = nc.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.isUnmountingForSleep = false
+                // Wait 3s for macOS IOMediaBSDClient & USB bus to finish waking before scanning
+                try? await Task.sleep(nanoseconds: 3_000_000_000)
+                guard !Task.isCancelled else { return }
+                self.refresh()
+                if self.isAutoRemountEnabled {
+                    self.enqueueAllReadOnlyVolumes()
+                }
             }
         }
         appActiveObserver = NotificationCenter.default.addObserver(
@@ -153,6 +186,8 @@ public final class NTFSManager: ObservableObject, SkyModule {
         let nc = NSWorkspace.shared.notificationCenter
         if let mountObserver { nc.removeObserver(mountObserver); self.mountObserver = nil }
         if let unmountObserver { nc.removeObserver(unmountObserver); self.unmountObserver = nil }
+        if let willSleepObserver { nc.removeObserver(willSleepObserver); self.willSleepObserver = nil }
+        if let didWakeObserver { nc.removeObserver(didWakeObserver); self.didWakeObserver = nil }
         if let appActiveObserver { NotificationCenter.default.removeObserver(appActiveObserver); self.appActiveObserver = nil }
     }
 
@@ -229,17 +264,73 @@ public final class NTFSManager: ObservableObject, SkyModule {
         let isLikelyNTFS = volKind.contains("ntfs") || mediaContent.contains("ntfs") || mediaContent.contains("microsoft basic data")
 
         if isLikelyNTFS {
+            guard !isUnmountingForSleep, busyPartitionID == nil else { return }
+            if let bsdCString = DADiskGetBSDName(disk) {
+                let partBSD = String(cString: bsdCString)
+                if (failureCounts[partBSD] ?? 0) >= 2 { return }
+            }
             scheduleAutoRemountPasses()
         }
     }
 
+    private func handleWillSleep() {
+        guard isAutoUnmountOnSleepEnabled else { return }
+        refresh()
+        guard !volumes.isEmpty || hasFuseTNFSMounts else { return }
+
+        isUnmountingForSleep = true
+        pendingPassTask?.cancel()
+        pendingPassTask = nil
+        remountQueue.removeAll()
+
+        for vol in volumes {
+            if let wholeDisk = Self.extractWholeDiskBSD(from: vol.id) {
+                markWholeDiskEjecting(wholeDisk)
+            }
+        }
+
+        // Run synchronously on a worker thread with a 2.5s cap so drives unmount cleanly before macOS sleeps
+        let currentVolumes = volumes
+        let sem = DispatchSemaphore(value: 0)
+        DispatchQueue.global(qos: .userInitiated).async {
+            if PrivilegedHelper.isInstalled {
+                _ = PrivilegedHelper.runPowerCommand(["ntfs-unmount-all"])
+            } else {
+                for vol in currentVolumes {
+                    let proc = Process()
+                    proc.executableURL = URL(fileURLWithPath: "/usr/sbin/diskutil")
+                    proc.arguments = ["unmount", "/dev/\(vol.id)"]
+                    try? proc.run()
+                    proc.waitUntilExit()
+                }
+            }
+            sem.signal()
+        }
+        _ = sem.wait(timeout: .now() + 2.5)
+        refresh()
+        statusIsError = false
+        statusMessage = tr(
+            "🌙 Đã tự ngắt ổ NTFS trước khi Sleep để tránh treo hệ thống.",
+            "🌙 Safely unmounted NTFS drives before Sleep."
+        )
+    }
+
+    public nonisolated static func extractWholeDiskBSD(from partitionBSD: String) -> String? {
+        guard partitionBSD.hasPrefix("disk") else { return nil }
+        let rest = partitionBSD.dropFirst(4)
+        let digits = rest.prefix(while: \.isNumber)
+        guard !digits.isEmpty else { return nil }
+        return "disk" + digits
+    }
+
     /// Runs staggered checks (0.5s, 1.6s, 3.2s) after a disk event so FSKit / Spotlight / USB spin-up delays never miss a new drive.
     private func scheduleAutoRemountPasses() {
+        guard !isUnmountingForSleep else { return }
         pendingPassTask?.cancel()
         pendingPassTask = Task { @MainActor [weak self] in
             for delayNs: UInt64 in [500_000_000, 1_100_000_000, 1_600_000_000] {
                 try? await Task.sleep(nanoseconds: delayNs)
-                guard !Task.isCancelled, let self else { return }
+                guard !Task.isCancelled, let self, !self.isUnmountingForSleep else { return }
                 self.refresh()
                 if self.isAutoRemountEnabled {
                     self.enqueueAllReadOnlyVolumes()
@@ -252,8 +343,12 @@ public final class NTFSManager: ObservableObject, SkyModule {
         refreshDriverStatus()
         volumes = Self.scanNTFSVolumes()
         hasFuseTNFSMounts = Self.detectFuseTNFSMounts()
-        let activeIDs = Set(volumes.map(\.id))
-        failureCounts = failureCounts.filter { activeIDs.contains($0.key) }
+        let writableIDs = Set(volumes.filter(\.isWritable).map(\.id))
+        // Only clear failure count when the drive succeeded (writable) or was physically unplugged (block device gone).
+        // Never wipe failureCounts during transient unmounts while ntfs-rw is running or failing!
+        failureCounts = failureCounts.filter { key, _ in
+            !writableIDs.contains(key) && Self.blockDeviceExists(key)
+        }
 
         // Auto-clear stale error messages from unplugged/old drives when all current NTFS volumes are healthy R/W
         if statusIsError, !volumes.contains(where: \.isReadOnly), detectedDriver != .none {
@@ -263,7 +358,7 @@ public final class NTFSManager: ObservableObject, SkyModule {
     }
 
     private func enqueueAllReadOnlyVolumes() {
-        guard isAutoRemountEnabled, detectedDriver != .none else { return }
+        guard isAutoRemountEnabled, !isUnmountingForSleep, busyPartitionID == nil, detectedDriver != .none else { return }
         for vol in volumes where vol.isReadOnly {
             if isSuppressed(partitionBSD: vol.id) { continue }
             if (failureCounts[vol.id] ?? 0) >= 2 { continue }

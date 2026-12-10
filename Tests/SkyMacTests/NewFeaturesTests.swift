@@ -248,8 +248,11 @@ struct NewFeaturesTests {
         timer.cancel()
         #expect(timer.isActive == false)
         #expect(timer.remainingFormatted == "00:00")
-        #expect(PrivilegedHelper.ntfsMinVersion == 10)
+        #expect(PrivilegedHelper.ntfsMinVersion == 12)
         #expect(PrivilegedHelper.adBlockMinVersion == 11)
+        #expect(NTFSManager.extractWholeDiskBSD(from: "disk4s1") == "disk4")
+        #expect(NTFSManager.extractWholeDiskBSD(from: "disk12s2") == "disk12")
+        #expect(NTFSManager.extractWholeDiskBSD(from: "invalid") == nil)
     }
 
     @Test

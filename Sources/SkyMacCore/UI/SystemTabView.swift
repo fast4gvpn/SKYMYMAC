@@ -1258,6 +1258,20 @@ private struct NTFSRWCardView: View {
             .font(.system(size: 9))
             .foregroundColor(Tone.muted.opacity(0.9))
 
+            Toggle(isOn: $ntfs.isAutoUnmountOnSleepEnabled) {
+                Text(tr(
+                    "Tự ngắt ổ NTFS trước khi gập máy (Sleep)",
+                    "Auto-unmount NTFS before Sleep"
+                ))
+                .font(.system(size: 10, weight: .medium))
+            }
+            .toggleStyle(.checkbox)
+            .controlSize(.small)
+            .help(tr(
+                "Tự động đẩy ổ NTFS an toàn khi máy ngủ để tránh lỗi treo IOMediaBSDClient gây tự khởi động lại.",
+                "Safely unmounts NTFS drives before sleep to prevent IOMediaBSDClient wake panics."
+            ))
+
             if ntfs.volumes.isEmpty {
                 Text(tr("Chưa có ổ định dạng NTFS nào đang cắm (ổ ExFAT / APFS đã đọc/ghi sẵn).", "No NTFS volume currently mounted (ExFAT / APFS drives are natively R/W)."))
                     .font(.system(size: 10))
