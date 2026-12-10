@@ -86,7 +86,14 @@ public struct HeaderBar: View {
                     .menuStyle(.borderlessButton)
                     .menuIndicator(.hidden)
                     .fixedSize()
-                    .help(tr("Bấm để tuỳ chỉnh Tự động cập nhật từ GitHub", "Click for GitHub Auto-Update options"))
+                    .help(
+                        {
+                            if case .failed(let msg) = updater.state {
+                                return tr("Lỗi cập nhật: \(msg)", "Update failed: \(msg)")
+                            }
+                            return tr("Bấm để tuỳ chỉnh Tự động cập nhật từ GitHub", "Click for GitHub Auto-Update options")
+                        }()
+                    )
                     .onHover {
                         hoveredHint = $0
                             ? tr("Phiên bản v\(updater.currentVersion) • Bấm để bật/tắt Tự động cập nhật GitHub", "Version v\(updater.currentVersion) • Click for GitHub Auto-Update")

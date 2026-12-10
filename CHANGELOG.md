@@ -4,6 +4,11 @@ Tài liệu này ghi nhận toàn bộ tính năng mới, bản sửa lỗi và 
 
 ---
 
+## v1.7.4 (2026-12-10) — Sửa lỗi Tự động cập nhật tải nhầm gói Windows `.zip`
+- **🔄 Sửa lỗi Tự động cập nhật (`AppUpdaterManager`):** GitHub Releases có cả `SkyMyMac-Windows-x64.zip` (đứng trước `SkyMyMac.zip` theo thứ tự chữ cái) khiến bộ cập nhật macOS trước đây chọn nhầm file `.zip` của Windows và báo lỗi không thấy `SkyMyMac.app`. Từ `v1.7.4`, bộ cập nhật luôn ưu tiên chọn chính xác `SkyMyMac.zip` (bỏ qua các gói `windows`) và hiển thị rõ lý do nếu cập nhật thất bại.
+
+---
+
 ## v1.7.3 (2026-12-10) — Sửa lỗi kẹt vòng lặp mở khóa NTFS & Tự ngắt ổ NTFS trước khi Sleep
 - **🛡 Tự động ngắt ổ NTFS trước khi gập máy (Sleep):** Thêm tuỳ chọn tích chọn **`Tự ngắt ổ NTFS trước khi gập máy (Sleep)`** trong mục **Đọc/Ghi Ổ NTFS**. Khi Mac chuẩn bị vào chế độ ngủ (`willSleepNotification`), SkyMyMac tự động chạy `sync` và unmount an toàn các ổ NTFS / FUSE-T để tránh treo `IOMediaBSDClient` lúc Wake (nguyên nhân gây Kernel Panic tự khởi động lại máy), sau đó tự quét lại sau khi thức dậy `3s`.
 - **🔁 Sửa dứt điểm lỗi mở khóa NTFS nhảy liên tục:** Không còn xoá `failureCounts` trong `NTFSManager.refresh()` khi phân vùng đang tạm unmount trong lúc thử mount; đồng thời phát hiện ngay trường hợp thiếu `/usr/local/lib/libfuse.2.dylib` (khi chọn chế độ `macFUSE` nhưng chưa cài thư viện) để dừng thử lại và báo hướng dẫn rõ ràng.

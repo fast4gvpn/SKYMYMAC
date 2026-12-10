@@ -65,6 +65,20 @@ public final class AppUpdaterManager: ObservableObject, SkyModule {
 
     public func stop() {}
 
+    /// Selects the macOS `SkyMyMac.zip` asset from GitHub Releases, ignoring Windows `.zip` assets.
+    public nonisolated static func selectMacOSZipAssetURL(from assets: [[String: Any]]) -> URL? {
+        if let exact = assets.first(where: { ($0["name"] as? String ?? "").lowercased() == "skymymac.zip" }),
+           let raw = exact["browser_download_url"] as? String,
+           let url = URL(string: raw) {
+            return url
+        }
+        let fallback = assets.first { asset in
+            let name = (asset["name"] as? String ?? "").lowercased()
+            return name.hasSuffix(".zip") && !name.contains("windows") && !name.contains("win64") && !name.contains("win32")
+        }
+        return (fallback?["browser_download_url"] as? String).flatMap(URL.init(string:))
+    }
+
     /// Pure semantic version comparison (`"v1.3.2"` > `"1.3.1"` -> `true`).
     public nonisolated static func isRemoteNewer(remote: String, local: String) -> Bool {
         let parse: (String) -> [Int] = { raw in
@@ -143,11 +157,7 @@ public final class AppUpdaterManager: ObservableObject, SkyModule {
             }
 
             let assets = (json["assets"] as? [[String: Any]]) ?? []
-            let zipAsset = assets.first { asset in
-                let name = (asset["name"] as? String ?? "").lowercased()
-                return name.hasSuffix(".zip")
-            }
-            let downloadURL = (zipAsset?["browser_download_url"] as? String).flatMap(URL.init(string:))
+            let downloadURL = Self.selectMacOSZipAssetURL(from: assets)
 
             let cleanVer = tagName.trimmingCharacters(in: CharacterSet(charactersIn: "vV"))
             latestVersionTag = cleanVer

@@ -88,6 +88,13 @@ struct NewFeaturesTests {
         #expect(AppUpdaterManager.isRemoteNewer(remote: "1.4.0", local: "1.3.9") == true)
         #expect(AppUpdaterManager.isRemoteNewer(remote: "v1.3.1", local: "1.3.1") == false)
         #expect(AppUpdaterManager.isRemoteNewer(remote: "v1.2.9", local: "1.3.1") == false)
+
+        let assets: [[String: Any]] = [
+            ["name": "SkyMyMac-Windows-x64.exe", "browser_download_url": "https://example.com/win.exe"],
+            ["name": "SkyMyMac-Windows-x64.zip", "browser_download_url": "https://example.com/win.zip"],
+            ["name": "SkyMyMac.zip", "browser_download_url": "https://example.com/mac.zip"]
+        ]
+        #expect(AppUpdaterManager.selectMacOSZipAssetURL(from: assets)?.absoluteString == "https://example.com/mac.zip")
     }
 
     @Test
