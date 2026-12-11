@@ -77,6 +77,22 @@ public enum LRCLyricsParser {
         return max(0, mins * 60.0 + secs)
     }
 
+    /// Converts plain (unsynced) lyrics into evenly spaced `LyricLineItem`s across the track duration.
+    public static func parsePlainLyrics(_ plain: String, durationSecs: Double) -> [LyricLineItem] {
+        let lines = plain
+            .split(whereSeparator: \.isNewline)
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        guard !lines.isEmpty else { return [] }
+        let total = max(30.0, durationSecs)
+        let startOffset = min(4.0, total * 0.04)
+        let usable = max(10.0, total - startOffset * 2.0)
+        let step = usable / Double(lines.count)
+        return lines.enumerated().map { idx, text in
+            LyricLineItem(timeSecs: startOffset + Double(idx) * step, text: text)
+        }
+    }
+
     public static func activeLine(in lines: [LyricLineItem], at positionSecs: Double) -> String? {
         guard !lines.isEmpty else { return nil }
         var lo = 0
@@ -319,6 +335,7 @@ public final class DynamicIslandManager: ObservableObject, SkyModule {
     @Published public private(set) var albumArtImage: NSImage?
     @Published public private(set) var lyricLines: [LyricLineItem] = []
     @Published public private(set) var currentLyricText: String?
+    @Published public var lyricOffsetSecs: Double = 0.0
     @Published public private(set) var currentTimeLabel: String = ""
     @Published public private(set) var cpuUsagePercent: Int = 0
     @Published public private(set) var eqHeights: [CGFloat] = [0.35, 0.75, 0.55, 0.85]
@@ -472,6 +489,46 @@ public final class DynamicIslandManager: ObservableObject, SkyModule {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
             self?.pollMediaAndClock()
         }
+    }
+
+    public func seek(to seconds: Double) {
+        guard nowPlaying.hasSession, nowPlaying.durationSecs > 0 else { return }
+        let clamped = max(0, min(seconds, nowPlaying.durationSecs))
+
+        // Optimistically update local clock & lyric immediately for zero-lag UI
+        nowPlaying.positionSecs = clamped
+        livePlaybackSecs = clamped
+        lastPositionAnchorDate = Date()
+        if showLyrics, let line = LRCLyricsParser.activeLine(in: lyricLines, at: max(0, clamped + lyricOffsetSecs)) {
+            currentLyricText = line
+        }
+
+        let appName = nowPlaying.appName
+        if appName == "Spotify" || appName == "Apple Music" {
+            let targetApp = (appName == "Apple Music") ? "Music" : "Spotify"
+            let secStr = String(format: "%.2f", clamped)
+            let script = "tell application \"\(targetApp)\" to set player position to \(secStr)"
+            DispatchQueue.global(qos: .userInitiated).async {
+                let p = Process()
+                p.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+                p.arguments = ["-e", script]
+                try? p.run()
+            }
+        } else {
+            Self.setMediaRemoteElapsedTime(clamped)
+        }
+
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
+            self?.pollMediaAndClock()
+        }
+    }
+
+    private nonisolated static func setMediaRemoteElapsedTime(_ seconds: Double) {
+        typealias SetElapsedFn = @convention(c) (Double) -> Void
+        guard let handle = dlopen("/System/Library/PrivateFrameworks/MediaRemote.framework/MediaRemote", RTLD_LAZY),
+              let sym = dlsym(handle, "MRMediaRemoteSetElapsedTime") else { return }
+        let fn = unsafeBitCast(sym, to: SetElapsedFn.self)
+        fn(seconds)
     }
 
     private func sendAppleScriptMediaCommand(_ cmd: String) -> Bool {
@@ -702,6 +759,14 @@ public final class DynamicIslandManager: ObservableObject, SkyModule {
         updateWindowGeometry(animated: true)
     }
 
+    public func nudgeLyricOffset(by delta: Double) {
+        let updated = max(-10.0, min(10.0, ((lyricOffsetSecs + delta) * 10.0).rounded() / 10.0))
+        lyricOffsetSecs = updated
+        if showLyrics, let line = LRCLyricsParser.activeLine(in: lyricLines, at: max(0, livePlaybackSecs + lyricOffsetSecs)) {
+            currentLyricText = line
+        }
+    }
+
     private func tickPlaybackAndEQ() {
         guard isEnabled else { return }
         if timerRunning {
@@ -728,7 +793,7 @@ public final class DynamicIslandManager: ObservableObject, SkyModule {
             let elapsed = Date().timeIntervalSince(lastPositionAnchorDate)
             let estimatedPos = nowPlaying.positionSecs + elapsed
             livePlaybackSecs = estimatedPos
-            if let line = LRCLyricsParser.activeLine(in: lyricLines, at: estimatedPos) {
+            if let line = LRCLyricsParser.activeLine(in: lyricLines, at: max(0, estimatedPos + lyricOffsetSecs)) {
                 if currentLyricText != line {
                     currentLyricText = line
                     if isExpanded { updateWindowGeometry(animated: true) }
@@ -749,8 +814,37 @@ public final class DynamicIslandManager: ObservableObject, SkyModule {
         currentTimeLabel = Self.timeFormatter.string(from: Date())
         cpuUsagePercent = Int(SystemMonitorManager.shared.cpuUsagePercent.rounded())
 
-        // If real-time MediaRemote stream is running, we don't need periodic subprocess polling
+        // If real-time MediaRemote stream is running, still sync exact player position from Spotify/Apple Music every 1.5s
         if let proc = mediaStreamProcess, proc.isRunning {
+            guard nowPlaying.hasSession, !isQueryingMedia else { return }
+            let runningIDs = Set(NSWorkspace.shared.runningApplications.compactMap(\.bundleIdentifier))
+            guard runningIDs.contains("com.spotify.client") || runningIDs.contains("com.apple.Music") else { return }
+            isQueryingMedia = true
+            DispatchQueue.global(qos: .utility).async {
+                let native = Self.querySpotifyOrAppleMusic()
+                Task { @MainActor [weak self] in
+                    guard let self else { return }
+                    self.isQueryingMedia = false
+                    guard let native,
+                          native.title.caseInsensitiveCompare(self.nowPlaying.title) == .orderedSame else { return }
+                    if self.nowPlaying.appName == "Now Playing" {
+                        self.nowPlaying.appName = native.appName
+                    }
+                    if native.durationSecs > 0 {
+                        self.nowPlaying.durationSecs = native.durationSecs
+                    }
+                    self.nowPlaying.isPlaying = native.isPlaying
+                    if abs(native.positionSecs - self.livePlaybackSecs) > 0.7 {
+                        self.nowPlaying.positionSecs = native.positionSecs
+                        self.livePlaybackSecs = native.positionSecs
+                        self.lastPositionAnchorDate = Date()
+                        if self.showLyrics,
+                           let line = LRCLyricsParser.activeLine(in: self.lyricLines, at: max(0, native.positionSecs + self.lyricOffsetSecs)) {
+                            self.currentLyricText = line
+                        }
+                    }
+                }
+            }
             return
         }
 
@@ -770,15 +864,22 @@ public final class DynamicIslandManager: ObservableObject, SkyModule {
     private func applyNowPlayingState(_ fetched: NowPlayingState) {
         let changedTrack = fetched.trackKey != self.nowPlaying.trackKey
         let changedPlaying = fetched.isPlaying != self.nowPlaying.isPlaying || fetched.hasSession != self.nowPlaying.hasSession
-        self.nowPlaying = fetched
+        var merged = fetched
+        if !changedTrack,
+           merged.appName == "Now Playing",
+           self.nowPlaying.appName == "Spotify" || self.nowPlaying.appName == "Apple Music" {
+            merged.appName = self.nowPlaying.appName
+        }
+        self.nowPlaying = merged
         self.lastPositionAnchorDate = Date()
 
         // Always update album art if artKey changed (e.g. Spotify delivers artwork slightly after track title)
-        self.updateAlbumArt(for: fetched)
+        self.updateAlbumArt(for: merged)
 
         if changedTrack {
+            self.lyricOffsetSecs = 0.0
             if self.showLyrics {
-                self.fetchLyricsIfNeeded(for: fetched)
+                self.fetchLyricsIfNeeded(for: merged)
             } else {
                 self.lyricLines = []
                 self.currentLyricText = nil
@@ -964,71 +1065,77 @@ public final class DynamicIslandManager: ObservableObject, SkyModule {
         }
 
         // 2. Native zero-dependency batched AppleScript checking ONLY already-running Spotify / Music
-        let runningBundleIDs = Set(NSWorkspace.shared.runningApplications.compactMap(\.bundleIdentifier))
-        let spotifyRunning = runningBundleIDs.contains("com.spotify.client")
-        let musicRunning = runningBundleIDs.contains("com.apple.Music")
-
-        if spotifyRunning || musicRunning {
-            let script = #"""
-            set TAB to ASCII character 9
-            if application "Spotify" is running then
-                try
-                    tell application "Spotify"
-                        set st to player state as string
-                        if st is "playing" or st is "paused" then
-                            return "Spotify" & TAB & st & TAB & (name of current track) & TAB & (artist of current track) & TAB & (album of current track) & TAB & ((duration of current track) / 1000) & TAB & (player position) & TAB & (artwork url of current track)
-                        end if
-                    end tell
-                end try
-            end if
-            if application "Music" is running then
-                try
-                    tell application "Music"
-                        set st to player state as string
-                        if st is "playing" or st is "paused" then
-                            return "Apple Music" & TAB & st & TAB & (name of current track) & TAB & (artist of current track) & TAB & (album of current track) & TAB & (duration of current track) & TAB & (player position) & TAB & ""
-                        end if
-                    end tell
-                end try
-            end if
-            return ""
-            """#
-            let p = Process()
-            p.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
-            p.arguments = ["-e", script]
-            let pipe = Pipe()
-            p.standardOutput = pipe
-            p.standardError = FileHandle.nullDevice
-            if (try? p.run()) != nil {
-                p.waitUntilExit()
-                let out = String(data: pipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8)?
-                    .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-                let parts = out.split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
-                if parts.count >= 7, !parts[2].isEmpty {
-                    let dur = Double(parts[5].replacingOccurrences(of: ",", with: ".")) ?? 0
-                    let pos = Double(parts[6].replacingOccurrences(of: ",", with: ".")) ?? 0
-                    return NowPlayingState(
-                        hasSession: true,
-                        isPlaying: parts[1] == "playing",
-                        title: parts[2],
-                        artist: parts[3],
-                        album: parts[4],
-                        appName: parts[0],
-                        durationSecs: max(0, dur),
-                        positionSecs: max(0, pos),
-                        artURL: parts.count >= 8 ? parts[7] : "",
-                        artBase64: ""
-                    )
-                }
-            }
+        if let native = querySpotifyOrAppleMusic() {
+            return native
         }
 
         // 3. Browser media tab detection (Spotify Web, YouTube, YouTube Music, SoundCloud, ZingMP3)
+        let runningBundleIDs = Set(NSWorkspace.shared.runningApplications.compactMap(\.bundleIdentifier))
         if let browserMedia = queryBrowserMedia(runningBundleIDs: runningBundleIDs) {
             return browserMedia
         }
 
         return NowPlayingState()
+    }
+
+    private nonisolated static func querySpotifyOrAppleMusic() -> NowPlayingState? {
+        let runningBundleIDs = Set(NSWorkspace.shared.runningApplications.compactMap(\.bundleIdentifier))
+        let spotifyRunning = runningBundleIDs.contains("com.spotify.client")
+        let musicRunning = runningBundleIDs.contains("com.apple.Music")
+        guard spotifyRunning || musicRunning else { return nil }
+
+        let script = #"""
+        set TAB to ASCII character 9
+        if application "Spotify" is running then
+            try
+                tell application "Spotify"
+                    set st to player state as string
+                    if st is "playing" or st is "paused" then
+                        return "Spotify" & TAB & st & TAB & (name of current track) & TAB & (artist of current track) & TAB & (album of current track) & TAB & ((duration of current track) / 1000) & TAB & (player position) & TAB & (artwork url of current track)
+                    end if
+                end tell
+            end try
+        end if
+        if application "Music" is running then
+            try
+                tell application "Music"
+                    set st to player state as string
+                    if st is "playing" or st is "paused" then
+                        return "Apple Music" & TAB & st & TAB & (name of current track) & TAB & (artist of current track) & TAB & (album of current track) & TAB & (duration of current track) & TAB & (player position) & TAB & ""
+                    end if
+                end tell
+            end try
+        end if
+        return ""
+        """#
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+        p.arguments = ["-e", script]
+        let pipe = Pipe()
+        p.standardOutput = pipe
+        p.standardError = FileHandle.nullDevice
+        guard (try? p.run()) != nil else { return nil }
+        p.waitUntilExit()
+        let out = String(data: pipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8)?
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let parts = out.split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
+        if parts.count >= 7, !parts[2].isEmpty {
+            let dur = Double(parts[5].replacingOccurrences(of: ",", with: ".")) ?? 0
+            let pos = Double(parts[6].replacingOccurrences(of: ",", with: ".")) ?? 0
+            return NowPlayingState(
+                hasSession: true,
+                isPlaying: parts[1] == "playing",
+                title: parts[2],
+                artist: parts[3],
+                album: parts[4],
+                appName: parts[0],
+                durationSecs: max(0, dur),
+                positionSecs: max(0, pos),
+                artURL: parts.count >= 8 ? parts[7] : "",
+                artBase64: ""
+            )
+        }
+        return nil
     }
 
     private nonisolated static func queryBrowserMedia(runningBundleIDs: Set<String>) -> NowPlayingState? {
@@ -1159,39 +1266,106 @@ public final class DynamicIslandManager: ObservableObject, SkyModule {
         lyricLines = []
         currentLyricText = nil
 
-        let title = state.title
-        let artist = state.artist
-        let album = state.album
+        let title = Self.cleanTrackMetadata(state.title)
+        let artist = Self.cleanTrackMetadata(state.artist)
         let duration = state.durationSecs
 
         Task {
-            var comps = URLComponents(string: "https://lrclib.net/api/get")!
-            var items = [
-                URLQueryItem(name: "track_name", value: title),
-                URLQueryItem(name: "artist_name", value: artist)
-            ]
-            if !album.isEmpty { items.append(URLQueryItem(name: "album_name", value: album)) }
-            if duration >= 15 { items.append(URLQueryItem(name: "duration", value: String(Int(duration.rounded())))) }
-            comps.queryItems = items
-
-            guard let url = comps.url,
-                  let (data, resp) = try? await URLSession.shared.data(from: url),
-                  let http = resp as? HTTPURLResponse,
-                  (200...299).contains(http.statusCode),
-                  let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                  let synced = json["syncedLyrics"] as? String,
-                  !synced.isEmpty else {
-                return
-            }
-            let parsed = LRCLyricsParser.parse(synced)
-            await MainActor.run {
-                self.lyricsCache[key] = parsed
-                if self.nowPlaying.trackKey == key {
-                    self.lyricLines = parsed
-                    self.currentLyricText = LRCLyricsParser.activeLine(in: parsed, at: self.nowPlaying.positionSecs)
+            do {
+                let parsed = try await Self.lookupLyrics(title: title, artist: artist, durationSecs: duration)
+                await MainActor.run {
+                    self.lyricsCache[key] = parsed
+                    if self.nowPlaying.trackKey == key {
+                        self.lyricLines = parsed
+                        self.currentLyricText = LRCLyricsParser.activeLine(in: parsed, at: self.nowPlaying.positionSecs)
+                    }
+                }
+            } catch {
+                await MainActor.run {
+                    if self.lastLyricsKey == key {
+                        self.lastLyricsKey = ""
+                    }
                 }
             }
         }
+    }
+
+    private nonisolated static func cleanTrackMetadata(_ raw: String) -> String {
+        var s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        let patterns = [
+            #"\s*\((?:feat\.|ft\.|official|lyric|audio|video|mv|remaster|live|ver\.|version)[^)]*\)"#,
+            #"\s*\[(?:feat\.|ft\.|official|lyric|audio|video|mv|remaster|live)[^\]]*\]"#
+        ]
+        for pat in patterns {
+            if let regex = try? NSRegularExpression(pattern: pat, options: [.caseInsensitive]) {
+                s = regex.stringByReplacingMatches(in: s, range: NSRange(s.startIndex..., in: s), withTemplate: "")
+            }
+        }
+        return s.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private nonisolated static func lookupLyrics(title: String, artist: String, durationSecs: Double) async throws -> [LyricLineItem] {
+        // 1. Try /api/get without strict album_name (avoids Single vs Album mismatch)
+        var getComps = URLComponents(string: "https://lrclib.net/api/get")!
+        var getItems = [URLQueryItem(name: "track_name", value: title)]
+        if !artist.isEmpty { getItems.append(URLQueryItem(name: "artist_name", value: artist)) }
+        if durationSecs >= 15 { getItems.append(URLQueryItem(name: "duration", value: String(Int(durationSecs.rounded())))) }
+        getComps.queryItems = getItems
+
+        var plainFallback: String?
+        if let getURL = getComps.url {
+            let (data, resp) = try await URLSession.shared.data(from: getURL)
+            if let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode),
+               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+                if let synced = json["syncedLyrics"] as? String, !synced.isEmpty {
+                    let lines = LRCLyricsParser.parse(synced)
+                    if !lines.isEmpty { return lines }
+                }
+                if let plain = json["plainLyrics"] as? String, !plain.isEmpty {
+                    plainFallback = plain
+                }
+            }
+        }
+
+        // 2. Fallback to /api/search (handles slight duration/title/artist differences across editions)
+        let queries: [[URLQueryItem]] = [
+            artist.isEmpty
+                ? [URLQueryItem(name: "q", value: title)]
+                : [URLQueryItem(name: "track_name", value: title), URLQueryItem(name: "artist_name", value: artist)],
+            [URLQueryItem(name: "q", value: artist.isEmpty ? title : "\(title) \(artist)")]
+        ]
+        for qItems in queries {
+            var searchComps = URLComponents(string: "https://lrclib.net/api/search")!
+            searchComps.queryItems = qItems
+            guard let searchURL = searchComps.url else { continue }
+            let (data, resp) = try await URLSession.shared.data(from: searchURL)
+            guard let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode),
+                  let arr = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]],
+                  !arr.isEmpty else { continue }
+
+            // Prefer closest duration match with syncedLyrics
+            let sorted = arr.sorted { a, b in
+                let da = abs(((a["duration"] as? Double) ?? durationSecs) - durationSecs)
+                let db = abs(((b["duration"] as? Double) ?? durationSecs) - durationSecs)
+                return da < db
+            }
+            if let syncedMatch = sorted.first(where: { ($0["syncedLyrics"] as? String)?.isEmpty == false }),
+               let synced = syncedMatch["syncedLyrics"] as? String {
+                let lines = LRCLyricsParser.parse(synced)
+                if !lines.isEmpty { return lines }
+            }
+            if plainFallback == nil,
+               let plainMatch = sorted.first(where: { ($0["plainLyrics"] as? String)?.isEmpty == false }),
+               let plain = plainMatch["plainLyrics"] as? String {
+                plainFallback = plain
+            }
+        }
+
+        // 3. Fallback to plainLyrics distributed across track duration when synced LRC isn't available
+        if let plainFallback {
+            return LRCLyricsParser.parsePlainLyrics(plainFallback, durationSecs: durationSecs)
+        }
+        return []
     }
 }
 
@@ -1329,6 +1503,7 @@ private struct DynamicIslandRootView: View {
     @ObservedObject var manager: DynamicIslandManager
     @ObservedObject var battery: BatteryManager = .shared
     @ObservedObject var audio: AudioDeviceManager = .shared
+    @State private var dragSeekProgress: Double? = nil
 
     var body: some View {
         let radius: CGFloat = manager.isExpanded ? 26 : 18
@@ -1584,36 +1759,91 @@ private struct DynamicIslandRootView: View {
                 }
             }
 
-            // Music Progress Bar
+            // Interactive Music Progress Bar (tap or drag to seek)
             if manager.nowPlaying.hasSession && manager.nowPlaying.durationSecs > 0 {
-                let progress = min(1.0, max(0.0, manager.livePlaybackSecs / manager.nowPlaying.durationSecs))
+                let liveProgress = min(1.0, max(0.0, manager.livePlaybackSecs / manager.nowPlaying.durationSecs))
+                let shownProgress = dragSeekProgress ?? liveProgress
+                let shownSecs = shownProgress * manager.nowPlaying.durationSecs
                 HStack(spacing: 6) {
-                    Text(Self.formatTime(min(manager.livePlaybackSecs, manager.nowPlaying.durationSecs)))
+                    Text(Self.formatTime(min(shownSecs, manager.nowPlaying.durationSecs)))
                         .font(.system(size: 9, design: .monospaced))
-                        .foregroundColor(.white.opacity(0.60))
+                        .foregroundColor(dragSeekProgress != nil ? .cyan : .white.opacity(0.60))
                     GeometryReader { g in
+                        let w = max(1, g.size.width)
                         ZStack(alignment: .leading) {
-                            Capsule().fill(Color.white.opacity(0.16)).frame(height: 3)
-                            Capsule().fill(Color.cyan).frame(width: g.size.width * progress, height: 3)
+                            Color.clear
+                            Capsule()
+                                .fill(Color.white.opacity(0.18))
+                                .frame(height: dragSeekProgress != nil ? 5 : 3.5)
+                            Capsule()
+                                .fill(Color.cyan)
+                                .frame(width: w * shownProgress, height: dragSeekProgress != nil ? 5 : 3.5)
+                            Circle()
+                                .fill(Color.white)
+                                .frame(width: dragSeekProgress != nil ? 10 : 7, height: dragSeekProgress != nil ? 10 : 7)
+                                .shadow(color: .black.opacity(0.35), radius: 2)
+                                .offset(x: max(0, min(w - (dragSeekProgress != nil ? 10 : 7), w * shownProgress - (dragSeekProgress != nil ? 5 : 3.5))))
                         }
+                        .frame(height: 14)
+                        .contentShape(Rectangle())
+                        .gesture(
+                            DragGesture(minimumDistance: 0)
+                                .onChanged { val in
+                                    let ratio = min(1.0, max(0.0, val.location.x / w))
+                                    dragSeekProgress = ratio
+                                }
+                                .onEnded { val in
+                                    let ratio = min(1.0, max(0.0, val.location.x / w))
+                                    let target = ratio * manager.nowPlaying.durationSecs
+                                    dragSeekProgress = nil
+                                    manager.seek(to: target)
+                                }
+                        )
                     }
-                    .frame(height: 3)
+                    .frame(height: 14)
                     Text(Self.formatTime(manager.nowPlaying.durationSecs))
                         .font(.system(size: 9, design: .monospaced))
                         .foregroundColor(.white.opacity(0.60))
                 }
             }
 
-            // Live Synced Lyric Line
+            // Live Synced Lyric Line with subtle -0.5s / +0.5s sync nudge
             if manager.showLyrics, let lyric = manager.currentLyricText {
-                Text("♪ \(lyric)")
-                    .font(.system(size: 11.5, weight: .semibold))
-                    .foregroundColor(Color(red: 0.48, green: 0.92, blue: 1.0))
-                    .lineLimit(2)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
-                    .background(RoundedRectangle(cornerRadius: 8).fill(Color.white.opacity(0.08)))
+                HStack(spacing: 6) {
+                    Text("♪ \(lyric)")
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .foregroundColor(Color(red: 0.48, green: 0.92, blue: 1.0))
+                        .lineLimit(2)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    HStack(spacing: 3) {
+                        Button(action: { manager.nudgeLyricOffset(by: -0.5) }) {
+                            Text("-0.5s")
+                                .font(.system(size: 8.5, weight: .medium, design: .monospaced))
+                                .foregroundColor(.white.opacity(0.65))
+                                .padding(.horizontal, 4)
+                                .padding(.vertical, 2)
+                                .background(Capsule().fill(Color.white.opacity(0.10)))
+                        }
+                        .buttonStyle(.plain)
+                        if abs(manager.lyricOffsetSecs) >= 0.05 {
+                            Text(String(format: "%+.1fs", manager.lyricOffsetSecs))
+                                .font(.system(size: 8.5, weight: .bold, design: .monospaced))
+                                .foregroundColor(.cyan)
+                        }
+                        Button(action: { manager.nudgeLyricOffset(by: 0.5) }) {
+                            Text("+0.5s")
+                                .font(.system(size: 8.5, weight: .medium, design: .monospaced))
+                                .foregroundColor(.white.opacity(0.65))
+                                .padding(.horizontal, 4)
+                                .padding(.vertical, 2)
+                                .background(Capsule().fill(Color.white.opacity(0.10)))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+                .background(RoundedRectangle(cornerRadius: 8).fill(Color.white.opacity(0.08)))
             }
 
             // Drop-to-Translate / OCR+Translate Result Card (scrollable)

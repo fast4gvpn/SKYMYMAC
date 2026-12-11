@@ -40,7 +40,7 @@
   - **Đổi tên hàng loạt (`Batch Rename`), Tạo lối tắt ra Desktop & Gửi qua AirDrop** ngay trong menu chuột phải.
 - **🏝️ Dynamic Island Tai Thỏ (`SkyIsland` — Liquid Glass iOS 27):**
   - Tự đo kích thước tai thỏ phần cứng trên từng dòng MacBook (`auxiliaryTopLeftArea` / `auxiliaryTopRightArea`), tuỳ chỉnh **Độ mờ Glass (`0%–90%`)**, **Độ dài & độ dày Tai Thỏ tỉ lệ 1×3 (`75%–220%`)**, và **Kích thước Popup (`75%–170%`)**.
-  - **Đồng bộ nhạc thời gian thực (`<50ms` qua `MediaRemote` Stream):** Hiển thị ảnh bìa, tên bài hát chạy chữ vô tận (`Marquee`), thanh tiến độ (`MM:SS / MM:SS`), nút Play/Pause/Prev/Next và **Live Synced Lyrics** từ `lrclib.net` cho mọi trình phát (Spotify, Apple Music, YouTube, TikTok, trình duyệt...).
+  - **Đồng bộ nhạc thời gian thực (`<50ms` qua `MediaRemote` Stream + đồng bộ 1:1 Spotify/Apple Music):** Hiển thị ảnh bìa, tên bài hát chạy chữ vô tận (`Marquee`), **thanh tiến độ hỗ trợ bấm/kéo tua trực tiếp (`MM:SS / MM:SS`)**, nút Play/Pause/Prev/Next và **Live Synced Lyrics** từ `lrclib.net` (hỗ trợ cả `plainLyrics` dự phòng và nút bù trễ **`-0.5s / +0.5s`**) cho mọi trình phát (Spotify, Apple Music, YouTube, TikTok, trình duyệt...).
   - **Kéo chữ thả vào Tai Thỏ để Dịch nhanh** (tự nhận diện ngôn ngữ → Tiếng Việt hoặc Việt → Anh, khung cuộn mượt) & **Đếm ngược `SkyTimer` (`5p / 15p / 25p`)** chạy từng giây ở cánh phải tai thỏ.
   - Dải nút thao tác nhanh ngay trên đảo: `OCR`, `Dịch ảnh`, `HEX`, `Khay kéo-thả`, `Mic`, `Quay MP4`.
 - **🛡️ Chặn Quảng Cáo Toàn Máy (`System-Wide AdBlock`):**

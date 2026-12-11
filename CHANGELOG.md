@@ -4,6 +4,13 @@ Tài liệu này ghi nhận toàn bộ tính năng mới, bản sửa lỗi và 
 
 ---
 
+## v1.7.8 (2026-12-10) — Tua nhạc trực tiếp, Đồng bộ vị trí Spotify/Music 1:1 & Bù trễ lời bài hát
+- **⏱ Đồng bộ tốc độ & vị trí phát 1:1 với Spotify / Apple Music:** Giữ nguyên luồng `MediaRemote` bắt đổi bài tức thì (`<50ms`), kết hợp tự động nhận diện đúng app (`Spotify` / `Apple Music`) và hiệu chỉnh `player position` mỗi `1.5s` nếu lệch `> 0.7s` — giúp thanh tua và lời bài hát không còn bị lệch giây.
+- **⏩ Tua nhạc trực tiếp trên `SkyIsland`:** Thanh tiến độ bài hát hỗ trợ bấm hoặc kéo thả để tua tới bất kỳ vị trí nào (AppleScript chuẩn cho Spotify/Apple Music và `MRMediaRemoteSetElapsedTime` cho trình duyệt/app khác).
+- **🎵 Sửa lỗi lúc nhận lúc không lời bài hát + Bù trễ `-0.5s / +0.5s`:** Bỏ ràng buộc `album_name` khi tra `lrclib.net/api/get`, thêm tìm kiếm dự phòng `/api/search` + `plainLyrics`, và thêm 2 nút nhỏ **`-0.5s / +0.5s`** ngay trên dòng lời để chỉnh nhịp nếu file LRC bị sớm/trễ.
+
+---
+
 ## v1.7.7 (2026-12-10) — Chống đơ app khi copy 30GB+ sang ổ HDD NTFS & Tối ưu click Tab
 - **⚡ Giải phóng hoàn toàn Main Thread khỏi I/O ổ đĩa:**
   - Chuyển `DiskSpeedManager.sample()` sang luồng nền (`DispatchQueue.global(qos: .utility)`) kèm cờ chống chồng chéo `isSampling`.
