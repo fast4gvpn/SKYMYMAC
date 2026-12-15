@@ -1051,7 +1051,7 @@ public final class DynamicIslandManager: ObservableObject, SkyModule {
         pollTimer = pTimer
 
         animTimer?.invalidate()
-        let aTimer = Timer(timeInterval: 0.06, repeats: true) { [weak self] _ in
+        let aTimer = Timer(timeInterval: 0.10, repeats: true) { [weak self] _ in
             Task { @MainActor [weak self] in
                 self?.tickPlaybackAndEQ()
             }
@@ -1159,7 +1159,9 @@ public final class DynamicIslandManager: ObservableObject, SkyModule {
         if nowPlaying.hasSession && nowPlaying.isPlaying {
             let elapsed = Date().timeIntervalSince(lastPositionAnchorDate)
             let estimatedPos = nowPlaying.positionSecs + elapsed
-            livePlaybackSecs = estimatedPos
+            if abs(livePlaybackSecs - estimatedPos) >= 0.08 {
+                livePlaybackSecs = estimatedPos
+            }
             let adjPos = max(0, estimatedPos + lyricOffsetSecs)
             if let line = LRCLyricsParser.activeLine(in: lyricLines, at: adjPos) {
                 if currentLyricText != line {
@@ -1170,27 +1172,35 @@ public final class DynamicIslandManager: ObservableObject, SkyModule {
                     karaokeProgress = min(1.0, karaokeProgress + 0.045)
                 }
             }
-            // Harmonic bass/drop reactive visualizer wave
-            beatPhase += 0.42
-            let bass = 0.5 + 0.5 * sin(beatPhase * 1.45)
-            let drop = 0.5 + 0.5 * sin(beatPhase * 0.65 + 1.1)
-            beatEnergy = min(1.0, max(0.15, bass * 0.65 + drop * 0.35))
-            eqHeights = [
-                CGFloat(max(0.22, min(1.0, 0.25 + bass * 0.55 + Double.random(in: -0.10...0.15)))),
-                CGFloat(max(0.28, min(1.0, 0.35 + drop * 0.60 + Double.random(in: -0.10...0.12)))),
-                CGFloat(max(0.32, min(1.0, 0.40 + beatEnergy * 0.58 + Double.random(in: -0.08...0.12)))),
-                CGFloat(max(0.26, min(1.0, 0.32 + bass * 0.58 + Double.random(in: -0.10...0.14)))),
-                CGFloat(max(0.20, min(1.0, 0.24 + drop * 0.50 + Double.random(in: -0.10...0.14))))
-            ]
+            if !AppThemeManager.shared.reduceEffectsMode {
+                beatPhase += 0.48
+                let bass = 0.5 + 0.5 * sin(beatPhase * 1.45)
+                let drop = 0.5 + 0.5 * sin(beatPhase * 0.65 + 1.1)
+                beatEnergy = min(1.0, max(0.15, bass * 0.65 + drop * 0.35))
+                eqHeights = [
+                    CGFloat(max(0.22, min(1.0, 0.25 + bass * 0.55 + Double.random(in: -0.10...0.15)))),
+                    CGFloat(max(0.28, min(1.0, 0.35 + drop * 0.60 + Double.random(in: -0.10...0.12)))),
+                    CGFloat(max(0.32, min(1.0, 0.40 + beatEnergy * 0.58 + Double.random(in: -0.08...0.12)))),
+                    CGFloat(max(0.26, min(1.0, 0.32 + bass * 0.58 + Double.random(in: -0.10...0.14)))),
+                    CGFloat(max(0.20, min(1.0, 0.24 + drop * 0.50 + Double.random(in: -0.10...0.14))))
+                ]
+            } else if beatEnergy != 0.0 {
+                beatEnergy = 0.0
+            }
         } else {
-            beatEnergy = 0.0
-            livePlaybackSecs = nowPlaying.positionSecs
+            // Avoid firing objectWillChange 10x/sec when idle!
+            if beatEnergy != 0.0 { beatEnergy = 0.0 }
+            if abs(livePlaybackSecs - nowPlaying.positionSecs) > 0.05 {
+                livePlaybackSecs = nowPlaying.positionSecs
+            }
         }
     }
 
     private func pollMediaAndClock() {
-        currentTimeLabel = Self.timeFormatter.string(from: Date())
-        cpuUsagePercent = Int(SystemMonitorManager.shared.cpuUsagePercent.rounded())
+        let nextTime = Self.timeFormatter.string(from: Date())
+        if currentTimeLabel != nextTime { currentTimeLabel = nextTime }
+        let nextCPU = Int(SystemMonitorManager.shared.cpuUsagePercent.rounded())
+        if cpuUsagePercent != nextCPU { cpuUsagePercent = nextCPU }
 
         // If real-time MediaRemote stream is running, still sync exact player position from Spotify/Apple Music every 1.5s
         if let proc = mediaStreamProcess, proc.isRunning {

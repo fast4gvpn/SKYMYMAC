@@ -167,7 +167,8 @@ public enum IslandVisualTheme: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
-/// Animated 45fps neon rim + ambient glass orbs + specular caustic sheen for SkyIsland.
+/// Animated 30fps neon rim + ambient glass orbs + specular caustic sheen for SkyIsland.
+/// Automatically drops to zero-overhead static glass when Reduce Effects Mode is enabled.
 struct IslandAnimatedVisualShell: View {
     let theme: IslandVisualTheme
     let effect: IslandBorderEffect
@@ -176,12 +177,35 @@ struct IslandAnimatedVisualShell: View {
     let isPlaying: Bool
     let isExpanded: Bool
     let beatEnergy: Double
+    @ObservedObject private var appTheme: AppThemeManager = .shared
 
     var body: some View {
-        let shouldAnimate = (effect == .neonOrbit || effect == .auroraFlow || isPlaying || isExpanded)
-        TimelineView(.animation(minimumInterval: shouldAnimate ? (1.0 / 45.0) : 0.5, paused: !shouldAnimate)) { timeline in
-            shellContent(at: timeline.date.timeIntervalSinceReferenceDate)
+        if appTheme.reduceEffectsMode {
+            staticClassicGlassShell
+        } else {
+            let shouldAnimate = (effect == .neonOrbit || effect == .auroraFlow || isPlaying)
+            TimelineView(.animation(minimumInterval: shouldAnimate ? (1.0 / 30.0) : 1.0, paused: !shouldAnimate)) { timeline in
+                shellContent(at: timeline.date.timeIntervalSinceReferenceDate)
+            }
         }
+    }
+
+    private var staticClassicGlassShell: some View {
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        return VisualEffectGlassView(cornerRadius: radius)
+            .overlay(baseTintLayer(shape: shape))
+            .overlay(specularSheenLayer(shape: shape))
+            .clipShape(shape)
+            .overlay(
+                shape.strokeBorder(
+                    LinearGradient(
+                        colors: [Color.white.opacity(0.24), theme.accentColor.opacity(0.28)],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    ),
+                    lineWidth: 1.0
+                )
+            )
     }
 
     @ViewBuilder

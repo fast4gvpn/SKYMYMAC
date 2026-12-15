@@ -20,9 +20,6 @@ public struct ProductivityTabView: View {
     @ObservedObject var imageTools: ImageToolsManager = .shared
     @ObservedObject var screenRecorder: ScreenRecorderManager = .shared
     @ObservedObject var hudToast: HUDToastManager = .shared
-    @ObservedObject var adBlock: AdBlockManager = .shared
-    @ObservedObject var skyLink: SkyLinkManager = .shared
-    @ObservedObject var dynamicIsland: DynamicIslandManager = .shared
 
     @State private var showShortcutEditor = false
     @State private var showSnippets = false
@@ -56,7 +53,7 @@ public struct ProductivityTabView: View {
 
     public var body: some View {
         ScrollView {
-            VStack(spacing: 10) {
+            LazyVStack(spacing: 10) {
                 // Gõ Nhanh Vietnamese Input + Snippets Card
                 VStack(alignment: .leading, spacing: 8) {
                     HStack {
@@ -300,11 +297,11 @@ public struct ProductivityTabView: View {
                 .padding(10)
                 .cardBackground()
 
-                AdBlockCardView(adBlock: adBlock)
+                AdBlockCardView(adBlock: .shared)
 
-                DynamicIslandCardView(island: dynamicIsland)
+                DynamicIslandCardView(island: .shared)
 
-                SkyLinkCardView(skyLink: skyLink)
+                SkyLinkCardView(skyLink: .shared)
 
                 // MouseBoost Pro Finder Right-Click Card
                 VStack(alignment: .leading, spacing: 8) {

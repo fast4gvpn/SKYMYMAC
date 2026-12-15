@@ -90,6 +90,7 @@ public partial class DynamicIslandWindow : Window
     private string[] _droppedFiles = Array.Empty<string>();
     private int _themeIndex;
     private int _borderEffectIndex; // 0: Neon Orbit, 1: Bass Pulse, 2: Aurora, 3: Liquid Minimal
+    private bool _reduceEffectsMode;
     private bool _isExpanded;
     private bool _isPinned;
     private bool _hasMedia;
@@ -209,6 +210,26 @@ public partial class DynamicIslandWindow : Window
         PulseShellPop();
     }
 
+    public void SetReduceEffects(bool reduce)
+    {
+        _reduceEffectsMode = reduce;
+        if (reduce)
+        {
+            BorderSpinTransform.BeginAnimation(RotateTransform.AngleProperty, null);
+            BorderSpinTransform.Angle = 35;
+            ShellGlow.Opacity = 0;
+            ShellGlow.BlurRadius = 0;
+            _animTimer.Stop();
+            DiscSpinTransform.Angle = 0;
+        }
+        else
+        {
+            ApplyTheme(_themeIndex);
+            StartNeonBorderSpinAnimation();
+            _animTimer.Start();
+        }
+    }
+
     private void PulseShellPop()
     {
         var anim = new DoubleAnimation(1.035, 1.0, TimeSpan.FromMilliseconds(260))
@@ -312,6 +333,20 @@ public partial class DynamicIslandWindow : Window
         _isExpanded = expand;
 
         double targetWidth = expand ? 452 : 320;
+        OuterShell.CornerRadius = new CornerRadius(expand ? 24 : 20);
+
+        if (_reduceEffectsMode)
+        {
+            OuterShell.BeginAnimation(WidthProperty, null);
+            OuterShell.Width = targetWidth;
+            ExpandedPanel.BeginAnimation(OpacityProperty, null);
+            ExpandedSlide.BeginAnimation(TranslateTransform.YProperty, null);
+            ExpandedPanel.Opacity = expand ? 1 : 0;
+            ExpandedSlide.Y = 0;
+            ExpandedPanel.Visibility = expand ? Visibility.Visible : Visibility.Collapsed;
+            return;
+        }
+
         var widthAnim = new DoubleAnimation
         {
             To = targetWidth,

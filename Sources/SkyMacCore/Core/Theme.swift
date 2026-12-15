@@ -138,6 +138,13 @@ public final class AppThemeManager: ObservableObject {
         }
     }
 
+    /// Disables heavy visual effects (aurora glow, rotating neon rims, tab animations) for classic ultra-light speed.
+    @Published public var reduceEffectsMode: Bool {
+        didSet {
+            UserDefaults.standard.set(reduceEffectsMode, forKey: "skymymac_reduce_effects")
+        }
+    }
+
     private init() {
         let rawColor = UserDefaults.standard.string(forKey: "skymymac_app_color_theme") ?? ""
         let parsedColor = AppColorTheme(rawValue: rawColor) ?? .oceanBlue
@@ -149,6 +156,8 @@ public final class AppThemeManager: ObservableObject {
 
         let rawIcon = UserDefaults.standard.string(forKey: "skymymac_app_icon_style") ?? ""
         self.iconStyle = AppIconStyle(rawValue: rawIcon) ?? .classicBlue
+
+        self.reduceEffectsMode = UserDefaults.standard.bool(forKey: "skymymac_reduce_effects")
     }
 
     public func applyAppIcon() {
@@ -271,7 +280,7 @@ public struct FlowLayout: Layout {
     }
 }
 
-/// Tactile spring micro-interaction button style for smooth hover lift & press feedback.
+/// Ultra-lightweight press feedback button style (zero NSTrackingArea / zero offscreen shadow passes).
 public struct TactileScaleButtonStyle: ButtonStyle {
     public var hoverGlow: Color = .clear
     public init(hoverGlow: Color = .clear) {
@@ -279,70 +288,39 @@ public struct TactileScaleButtonStyle: ButtonStyle {
     }
 
     public func makeBody(configuration: Configuration) -> some View {
-        TactileBody(configuration: configuration, hoverGlow: hoverGlow)
-    }
-
-    private struct TactileBody: View {
-        let configuration: Configuration
-        let hoverGlow: Color
-        @State private var isHovered = false
-
-        var body: some View {
-            configuration.label
-                .scaleEffect(configuration.isPressed ? 0.95 : (isHovered ? 1.02 : 1.0))
-                .brightness(isHovered ? 0.04 : 0)
-                .shadow(color: isHovered ? hoverGlow.opacity(0.32) : .clear, radius: isHovered ? 6 : 0, y: 1)
-                .animation(.spring(response: 0.24, dampingFraction: 0.72), value: isHovered)
-                .animation(.spring(response: 0.18, dampingFraction: 0.68), value: configuration.isPressed)
-                .onHover { isHovered = $0 }
-        }
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 0.96 : 1.0)
+            .opacity(configuration.isPressed ? 0.88 : 1.0)
     }
 }
 
-private struct InteractiveGlassCardModifier: ViewModifier {
-    @State private var isHovered = false
-
+private struct LightweightGlassCardModifier: ViewModifier {
     func body(content: Content) -> some View {
-        let shape = RoundedRectangle(cornerRadius: Rad.md + 2, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: Rad.md + 1, style: .continuous)
+        let minimal = AppThemeManager.shared.reduceEffectsMode
         content
             .background(
-                ZStack {
-                    shape.fill(Color(nsColor: .controlBackgroundColor).opacity(0.84))
-                    // Subtle top specular glass sheen
-                    shape.fill(
-                        LinearGradient(
-                            colors: [Color.white.opacity(0.08), Color.clear],
-                            startPoint: .top,
-                            endPoint: .center
+                shape
+                    .fill(Color(nsColor: .controlBackgroundColor).opacity(minimal ? 1.0 : 0.88))
+                    .overlay(
+                        shape.strokeBorder(
+                            minimal
+                                ? AnyShapeStyle(Color.primary.opacity(0.06))
+                                : AnyShapeStyle(LinearGradient(
+                                    colors: [Color.white.opacity(0.14), Tone.accent.opacity(0.16), Color.primary.opacity(0.05)],
+                                    startPoint: .topLeading,
+                                    endPoint: .bottomTrailing
+                                )),
+                            lineWidth: minimal ? 0.8 : 0.9
                         )
                     )
-                }
-                .overlay(
-                    shape.strokeBorder(
-                        LinearGradient(
-                            colors: isHovered
-                                ? [Tone.accent.opacity(0.55), Tone.gradientEnd.opacity(0.35)]
-                                : [Color.white.opacity(0.14), Color.primary.opacity(0.05)],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        ),
-                        lineWidth: isHovered ? 1.15 : 0.85
-                    )
-                )
-                .shadow(
-                    color: isHovered ? Tone.accent.opacity(0.14) : Color.black.opacity(0.12),
-                    radius: isHovered ? 8 : 3,
-                    y: 2
-                )
             )
-            .animation(.easeOut(duration: 0.20), value: isHovered)
-            .onHover { isHovered = $0 }
     }
 }
 
 public extension View {
     func cardBackground() -> some View {
-        modifier(InteractiveGlassCardModifier())
+        modifier(LightweightGlassCardModifier())
     }
 }
 
@@ -374,15 +352,13 @@ public struct SelectableChipButton: View {
                                 : AnyShapeStyle(Color.primary.opacity(0.08))
                         )
                 )
-                .shadow(color: isSelected ? activeColor.opacity(0.38) : .clear, radius: 5, y: 1)
                 .foregroundColor(isSelected ? .white : .primary)
         }
-        .buttonStyle(TactileScaleButtonStyle(hoverGlow: activeColor))
-        .animation(.spring(response: 0.28, dampingFraction: 0.76), value: isSelected)
+        .buttonStyle(TactileScaleButtonStyle())
     }
 }
 
-/// Clean, equal-width segmented pill bar with liquid matchedGeometryEffect sliding indicator.
+/// Clean, equal-width segmented pill bar with optional smooth sliding indicator.
 public struct UniformSegmentedBar<Value: Hashable>: View {
     public let items: [(value: Value, title: String)]
     @Binding public var selection: Value
@@ -394,12 +370,17 @@ public struct UniformSegmentedBar<Value: Hashable>: View {
     }
 
     public var body: some View {
+        let minimal = AppThemeManager.shared.reduceEffectsMode
         HStack(spacing: 3) {
             ForEach(Array(items.enumerated()), id: \.offset) { _, item in
                 let isSelected = selection == item.value
                 Button(action: {
-                    withAnimation(.spring(response: 0.34, dampingFraction: 0.76)) {
+                    if minimal {
                         selection = item.value
+                    } else {
+                        withAnimation(.easeOut(duration: 0.20)) {
+                            selection = item.value
+                        }
                     }
                 }) {
                     Text(item.title)
@@ -412,8 +393,7 @@ public struct UniformSegmentedBar<Value: Hashable>: View {
                         .background {
                             if isSelected {
                                 RoundedRectangle(cornerRadius: Rad.sm + 1, style: .continuous)
-                                    .fill(Tone.accentGradient)
-                                    .shadow(color: Tone.accent.opacity(0.42), radius: 5, y: 1)
+                                    .fill(minimal ? AnyShapeStyle(Tone.accent) : AnyShapeStyle(Tone.accentGradient))
                                     .matchedGeometryEffect(id: "segActivePill", in: segNS)
                             }
                         }
@@ -426,10 +406,6 @@ public struct UniformSegmentedBar<Value: Hashable>: View {
         .background(
             RoundedRectangle(cornerRadius: Rad.sm + 3, style: .continuous)
                 .fill(Color.primary.opacity(0.07))
-                .overlay(
-                    RoundedRectangle(cornerRadius: Rad.sm + 3, style: .continuous)
-                        .stroke(Color.white.opacity(0.08), lineWidth: 0.7)
-                )
         )
     }
 }
@@ -481,14 +457,12 @@ public struct UniformChoiceTile: View {
             )
             .overlay(
                 RoundedRectangle(cornerRadius: Rad.sm + 1, style: .continuous)
-                    .stroke(isSelected ? Color.white.opacity(0.24) : Color.primary.opacity(0.07), lineWidth: 0.8)
+                    .stroke(isSelected ? Color.white.opacity(0.20) : Color.primary.opacity(0.07), lineWidth: 0.8)
             )
-            .shadow(color: isSelected ? activeColor.opacity(0.35) : .clear, radius: 5, y: 1)
             .foregroundColor(isSelected ? .white : .primary)
             .contentShape(Rectangle())
         }
-        .buttonStyle(TactileScaleButtonStyle(hoverGlow: activeColor))
-        .animation(.spring(response: 0.28, dampingFraction: 0.76), value: isSelected)
+        .buttonStyle(TactileScaleButtonStyle())
     }
 }
 
@@ -542,12 +516,11 @@ public struct UniformActionButton: View {
             )
             .overlay(
                 RoundedRectangle(cornerRadius: Rad.sm + 1, style: .continuous)
-                    .stroke(isPrimary ? Color.white.opacity(0.24) : tint.opacity(0.24), lineWidth: 0.9)
+                    .stroke(isPrimary ? Color.white.opacity(0.20) : tint.opacity(0.24), lineWidth: 0.9)
             )
-            .shadow(color: isPrimary ? tint.opacity(0.36) : .clear, radius: 5, y: 1)
             .foregroundColor(isPrimary ? .white : (tint == .primary ? .primary : tint))
             .contentShape(Rectangle())
         }
-        .buttonStyle(TactileScaleButtonStyle(hoverGlow: tint))
+        .buttonStyle(TactileScaleButtonStyle())
     }
 }

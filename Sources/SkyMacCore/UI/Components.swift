@@ -131,6 +131,11 @@ public struct HeaderBar: View {
                 .onHover { hoveredHint = $0 ? tr("Đổi ngôn ngữ giao diện (VI / EN)", "Switch UI language (VI / EN)") : nil }
 
                 Menu {
+                    Section(tr("Hiệu ứng giao diện", "Visual Performance")) {
+                        Toggle(isOn: $theme.reduceEffectsMode) {
+                            Text(tr("Tắt hiệu ứng (Chế độ Siêu Mượt)", "Reduce Effects (Ultra-Fast Mode)"))
+                        }
+                    }
                     Section(tr("Màu chủ đạo (Theme)", "Accent Color Theme")) {
                         ForEach(AppColorTheme.allCases) { item in
                             Button {
@@ -174,8 +179,27 @@ public struct HeaderBar: View {
                 .menuStyle(.borderlessButton)
                 .menuIndicator(.hidden)
                 .fixedSize()
-                .help(tr("Tuỳ biến màu giao diện, Sáng/Tối & Icon App", "Customize App Theme, Dark/Light & App Icon"))
+                .help(tr("Tuỳ biến màu giao diện, Sáng/Tối, Tắt hiệu ứng & Icon App", "Customize App Theme, Dark/Light, Reduce Effects & App Icon"))
                 .onHover { hoveredHint = $0 ? tr("Tuỳ biến màu sắc, giao diện & Icon App", "Customize Theme & App Icon") : nil }
+
+                // 1-Click Reduce Effects (Classic Ultra-Fast Mode) Toggle
+                Button(action: { theme.reduceEffectsMode.toggle() }) {
+                    Image(systemName: theme.reduceEffectsMode ? "bolt.fill" : "sparkles")
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .foregroundColor(theme.reduceEffectsMode ? Tone.warn : Tone.accent)
+                        .padding(4)
+                        .background(Circle().fill((theme.reduceEffectsMode ? Tone.warn : Tone.accent).opacity(0.14)))
+                }
+                .buttonStyle(.plain)
+                .help(theme.reduceEffectsMode
+                    ? tr("Đang bật Chế độ Siêu Mượt (Tắt hiệu ứng) — bấm để bật lại hiệu ứng", "Ultra-Fast Mode ON (Effects Off) — click to re-enable effects")
+                    : tr("Đang bật Hiệu ứng đẹp — bấm để tắt hiệu ứng về chế độ siêu mượt", "Visual Effects ON — click to switch to Ultra-Fast Mode"))
+                .onHover { hoveredHint = $0
+                    ? (theme.reduceEffectsMode
+                        ? tr("Chế độ Siêu Mượt (đã tắt hiệu ứng) — bấm để bật lại", "Ultra-Fast Mode ON — click to restore visual effects")
+                        : tr("Bấm để tắt hiệu ứng (chế độ tối giản siêu mượt như bản cũ)", "Click to turn off visual effects for classic snappy mode"))
+                    : nil
+                }
 
                 Spacer()
 
@@ -360,19 +384,22 @@ public struct TopTabBar: View {
     }
 
     public var body: some View {
+        let minimal = AppThemeManager.shared.reduceEffectsMode
         HStack(spacing: 4) {
             ForEach(tabs, id: \.id) { tab in
                 let isSelected = selectedTab == tab.id
-                let isHovered = hoveredTab == tab.id
                 Button(action: {
-                    withAnimation(.spring(response: 0.34, dampingFraction: 0.74)) {
+                    if minimal {
                         selectedTab = tab.id
+                    } else {
+                        withAnimation(.easeOut(duration: 0.20)) {
+                            selectedTab = tab.id
+                        }
                     }
                 }) {
                     VStack(spacing: 3) {
                         Image(systemName: tab.icon)
                             .font(.system(size: FS.body, weight: isSelected ? .bold : .medium))
-                            .scaleEffect(isSelected ? 1.06 : 1.0)
                         Text(tab.title)
                             .font(.system(size: FS.caption, weight: isSelected ? .semibold : .medium))
                             .lineLimit(1)
@@ -383,36 +410,28 @@ public struct TopTabBar: View {
                         if isSelected {
                             RoundedRectangle(cornerRadius: Rad.sm + 2, style: .continuous)
                                 .fill(
-                                    LinearGradient(
-                                        colors: [Tone.accent.opacity(0.24), Tone.gradientEnd.opacity(0.14)],
-                                        startPoint: .topLeading,
-                                        endPoint: .bottomTrailing
-                                    )
+                                    minimal
+                                        ? AnyShapeStyle(Tone.accent.opacity(0.16))
+                                        : AnyShapeStyle(LinearGradient(
+                                            colors: [Tone.accent.opacity(0.24), Tone.gradientEnd.opacity(0.14)],
+                                            startPoint: .topLeading,
+                                            endPoint: .bottomTrailing
+                                        ))
                                 )
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: Rad.sm + 2, style: .continuous)
-                                        .stroke(
-                                            LinearGradient(
-                                                colors: [Tone.accent.opacity(0.55), Tone.gradientEnd.opacity(0.30)],
-                                                startPoint: .topLeading,
-                                                endPoint: .bottomTrailing
-                                            ),
-                                            lineWidth: 1.0
-                                        )
-                                )
-                                .shadow(color: Tone.accent.opacity(0.28), radius: 6, y: 1)
+                                .overlay {
+                                    if !minimal {
+                                        RoundedRectangle(cornerRadius: Rad.sm + 2, style: .continuous)
+                                            .stroke(Tone.accent.opacity(0.45), lineWidth: 0.9)
+                                    }
+                                }
                                 .matchedGeometryEffect(id: "mainActiveTabPill", in: tabNS)
-                        } else if isHovered {
-                            RoundedRectangle(cornerRadius: Rad.sm + 2, style: .continuous)
-                                .fill(Color.primary.opacity(0.06))
                         }
                     }
-                    .foregroundColor(isSelected ? Tone.accent : (isHovered ? .primary : Tone.muted))
+                    .foregroundColor(isSelected ? Tone.accent : Tone.muted)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .contentShape(Rectangle())
-                .onHover { hoveredTab = $0 ? tab.id : (hoveredTab == tab.id ? nil : hoveredTab) }
             }
         }
         .fixedSize(horizontal: false, vertical: true)

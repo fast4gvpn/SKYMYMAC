@@ -150,16 +150,17 @@
                 <Image Source="Assets/app.ico" Width="26" Height="26" Margin="0,0,8,0"/>
                 <StackPanel VerticalAlignment="Center">
                     <TextBlock Text="SkyMyMac" FontSize="13.5" FontWeight="Bold" Foreground="#F2F4F7"/>
-                    <TextBlock Text="Windows v2.1.0" FontSize="10" Foreground="#98A2B3"/>
+                    <TextBlock Text="Windows v2.1.1" FontSize="10" Foreground="#98A2B3"/>
                 </StackPanel>
             </StackPanel>
 
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-                <Button x:Name="BtnHeaderTheme" Content="🎨" ToolTip="Đổi màu giao diện (6 chủ đề)" Style="{StaticResource SecondaryBtn}" Padding="7,4" Margin="0,0,4,0" Click="BtnHeaderTheme_Click"/>
-                <Button x:Name="BtnHeaderIsland" Content="🏝" ToolTip="Bật / Tắt Dynamic Island (SkyIsland)" Style="{StaticResource PrimaryBtn}" Padding="7,4" Margin="0,0,4,0" Click="BtnToggleIsland_Click"/>
-                <Button x:Name="BtnHeaderClipboard" Content="📋" ToolTip="Mở nhanh Lịch sử Copy" Style="{StaticResource SecondaryBtn}" Padding="7,4" Margin="0,0,4,0" Click="BtnHeaderClipboard_Click"/>
-                <Button x:Name="BtnHeaderMic" Content="🎙" ToolTip="Tắt/Bật âm lượng hệ thống" Style="{StaticResource SecondaryBtn}" Padding="7,4" Margin="0,0,4,0" Click="BtnHeaderMic_Click"/>
-                <Button x:Name="BtnCaffeinate" Content="☕" ToolTip="Giữ màn hình không ngủ" Style="{StaticResource SecondaryBtn}" Padding="7,4" Click="BtnCaffeinate_Click"/>
+                <Button x:Name="BtnReduceEffects" Content="✨" ToolTip="Tắt/Bật hiệu ứng (Chế độ Siêu Mượt)" Style="{StaticResource SecondaryBtn}" Padding="6,4" Margin="0,0,4,0" Click="BtnReduceEffects_Click"/>
+                <Button x:Name="BtnHeaderTheme" Content="🎨" ToolTip="Đổi màu giao diện (6 chủ đề)" Style="{StaticResource SecondaryBtn}" Padding="6,4" Margin="0,0,4,0" Click="BtnHeaderTheme_Click"/>
+                <Button x:Name="BtnHeaderIsland" Content="🏝" ToolTip="Bật / Tắt Dynamic Island (SkyIsland)" Style="{StaticResource PrimaryBtn}" Padding="6,4" Margin="0,0,4,0" Click="BtnToggleIsland_Click"/>
+                <Button x:Name="BtnHeaderClipboard" Content="📋" ToolTip="Mở nhanh Lịch sử Copy" Style="{StaticResource SecondaryBtn}" Padding="6,4" Margin="0,0,4,0" Click="BtnHeaderClipboard_Click"/>
+                <Button x:Name="BtnHeaderMic" Content="🎙" ToolTip="Tắt/Bật âm lượng hệ thống" Style="{StaticResource SecondaryBtn}" Padding="6,4" Margin="0,0,4,0" Click="BtnHeaderMic_Click"/>
+                <Button x:Name="BtnCaffeinate" Content="☕" ToolTip="Giữ màn hình không ngủ" Style="{StaticResource SecondaryBtn}" Padding="6,4" Click="BtnCaffeinate_Click"/>
             </StackPanel>
         </DockPanel>
 

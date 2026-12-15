@@ -4,6 +4,7 @@ public struct MainView: View {
     @ObservedObject var displayManager: DisplayManager = .shared
     @ObservedObject var language: LanguageManager = .shared
     @ObservedObject var theme: AppThemeManager = .shared
+    @State private var mountedTabs: Set<Int> = [0]
     public let isExpandedWindow: Bool
     public let onExpandWindow: (() -> Void)?
 
@@ -13,43 +14,47 @@ public struct MainView: View {
     }
 
     public var body: some View {
+        let activeTab = displayManager.selectedMainTab
         ZStack {
-            // Layered ambient theme aurora backdrop (subtle, rich, smooth on theme change)
             Color(nsColor: .windowBackgroundColor)
                 .ignoresSafeArea()
 
-            VStack(spacing: 0) {
-                ZStack {
-                    RadialGradient(
-                        colors: [theme.colorTheme.color.opacity(0.22), .clear],
-                        center: .topLeading,
-                        startRadius: 10,
-                        endRadius: 230
-                    )
-                    RadialGradient(
-                        colors: [theme.colorTheme.gradientEnd.opacity(0.16), .clear],
-                        center: .topTrailing,
-                        startRadius: 10,
-                        endRadius: 210
-                    )
+            if !theme.reduceEffectsMode {
+                VStack(spacing: 0) {
+                    ZStack {
+                        RadialGradient(
+                            colors: [theme.colorTheme.color.opacity(0.20), .clear],
+                            center: .topLeading,
+                            startRadius: 10,
+                            endRadius: 220
+                        )
+                        RadialGradient(
+                            colors: [theme.colorTheme.gradientEnd.opacity(0.14), .clear],
+                            center: .topTrailing,
+                            startRadius: 10,
+                            endRadius: 200
+                        )
+                    }
+                    .frame(height: 150)
+                    Spacer()
                 }
-                .frame(height: 170)
-                Spacer()
+                .allowsHitTesting(false)
             }
-            .allowsHitTesting(false)
-            .animation(.easeInOut(duration: 0.45), value: theme.colorTheme)
 
             VStack(spacing: 0) {
                 HeaderBar(caffeinate: .shared, language: language)
                 TopTabBar(selectedTab: $displayManager.selectedMainTab)
                 Divider().opacity(0.55).padding(.horizontal, 10)
 
+                // Lazily-mounted cached tabs: instant 0ms switching after first visit without recreating view trees
                 ZStack {
-                    switch displayManager.selectedMainTab {
-                    case 0:
+                    if mountedTabs.contains(0) || activeTab == 0 {
                         DisplaysTabView(displayManager: displayManager, modeManager: .shared, permissions: .shared)
-                            .transition(.opacity.combined(with: .scale(scale: 0.985)))
-                    case 1:
+                            .opacity(activeTab == 0 ? 1 : 0)
+                            .allowsHitTesting(activeTab == 0)
+                            .zIndex(activeTab == 0 ? 1 : 0)
+                    }
+                    if mountedTabs.contains(1) || activeTab == 1 {
                         SystemTabView(
                             monitor: .shared,
                             battery: .shared,
@@ -61,8 +66,11 @@ public struct MainView: View {
                             eyeCare: .shared,
                             airpods: .shared
                         )
-                        .transition(.opacity.combined(with: .scale(scale: 0.985)))
-                    case 2:
+                        .opacity(activeTab == 1 ? 1 : 0)
+                        .allowsHitTesting(activeTab == 1)
+                        .zIndex(activeTab == 1 ? 1 : 0)
+                    }
+                    if mountedTabs.contains(2) || activeTab == 2 {
                         ProductivityTabView(
                             clipboard: .shared,
                             snap: .shared,
@@ -75,23 +83,37 @@ public struct MainView: View {
                             launchAtLogin: .shared,
                             shortcuts: .shared
                         )
-                        .transition(.opacity.combined(with: .scale(scale: 0.985)))
-                    case 3:
+                        .opacity(activeTab == 2 ? 1 : 0)
+                        .allowsHitTesting(activeTab == 2)
+                        .zIndex(activeTab == 2 ? 1 : 0)
+                    }
+                    if mountedTabs.contains(3) || activeTab == 3 {
                         StartupTabView(startup: .shared, launchAtLogin: .shared)
-                            .transition(.opacity.combined(with: .scale(scale: 0.985)))
-                    default:
+                            .opacity(activeTab == 3 ? 1 : 0)
+                            .allowsHitTesting(activeTab == 3)
+                            .zIndex(activeTab == 3 ? 1 : 0)
+                    }
+                    if mountedTabs.contains(4) || activeTab == 4 {
                         CleanerTabView(cleaner: .shared)
-                            .transition(.opacity.combined(with: .scale(scale: 0.985)))
+                            .opacity(activeTab == 4 ? 1 : 0)
+                            .allowsHitTesting(activeTab == 4)
+                            .zIndex(activeTab == 4 ? 1 : 0)
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .animation(.spring(response: 0.30, dampingFraction: 0.84), value: displayManager.selectedMainTab)
+                .onAppear {
+                    mountedTabs.insert(activeTab)
+                }
+                .onChange(of: displayManager.selectedMainTab) { _, newTab in
+                    mountedTabs.insert(newTab)
+                    ProcessMonitorManager.shared.setTaskViewActive(newTab == 1 && displayManager.selectedSystemSection == 3)
+                }
 
                 Divider().opacity(0.55).padding(.horizontal, 10)
                 FooterView(isExpandedWindow: isExpandedWindow, onExpandWindow: onExpandWindow)
             }
         }
-        .id("\(language.currentLanguage.rawValue)_\(theme.colorTheme.rawValue)")
+        .id("\(language.currentLanguage.rawValue)_\(theme.colorTheme.rawValue)_\(theme.reduceEffectsMode)")
         .tint(theme.colorTheme.color)
         .preferredColorScheme(theme.appearanceMode.colorScheme)
         .modifier(MainContainerFrameModifier(isExpandedWindow: isExpandedWindow))

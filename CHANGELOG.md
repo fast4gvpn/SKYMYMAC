@@ -4,6 +4,15 @@ Tài liệu này ghi nhận toàn bộ tính năng mới, bản sửa lỗi và 
 
 ---
 
+## v2.1.1 (2026-12-16) — Tối Ưu Tốc Độ Chuyển Tab Tức Thì (`0ms`) & Nút Chế Độ Siêu Mượt (Tắt Hiệu Ứng) ⚡
+- **⚡ Khắc phục triệt để độ trễ khi chuyển giữa các Tab (macOS):**
+  - Sửa lỗi `DynamicIslandManager` ghi lặp `beatEnergy` & `livePlaybackSecs` **16 lần/giây ngay cả khi không phát nhạc** (trước đó làm toàn bộ tab *Tiện ích* bị ép render lại liên tục) và tách riêng `@ObservedObject` khỏi gốc `ProductivityTabView`.
+  - **Cache Tab lười (Lazy Tab Caching):** Giữ lại trạng thái các tab đã mở thay vì hủy và dựng lại hàng nghìn dòng giao diện mỗi lần bấm chuyển tab, đồng thời chuyển *Tiện ích* và *Màn hình* sang `LazyVStack` để mở tức thì.
+  - **Loại bỏ 100+ `NSTrackingArea` & bóng đổ offscreen thừa** trên từng thẻ/nút giúp khung hình ổn định tuyệt đối ở 120 FPS.
+- **⚡ Thêm nút 1 chạm *Chế độ Siêu Mượt / Tắt hiệu ứng* (`✨` ↔ `⚡`) ngay trên thanh tiêu đề (cả macOS & Windows):** Bấm 1 chạm để tắt toàn bộ nền Aurora, viền Neon xoay và hiệu ứng động, đưa ứng dụng về tốc độ tối giản siêu nhẹ giống các phiên bản trước bất cứ lúc nào.
+
+---
+
 ## v2.1.0 (2026-12-16) — Đại Tu Hiệu Ứng Animation 120 FPS, Viền Neon Xoay & Giao Diện Kính Lỏng (macOS & Windows) ✨
 ### 🏝️ Dynamic Island `SkyIsland` Siêu Mượt & Viền Neon Xoay 360° (macOS)
 - **Cơ chế Canvas cố định 60–120 FPS ProMotion:** Loại bỏ việc resize khung `NSWindow` gây giật khi bung/thu gọn — mọi thao tác mở rộng, thu gọn về tai thỏ, mở ghi chú, thả tệp hay hiện banner đều morph trực tiếp bằng Spring Physics mượt mà, hào quang tỏa viền không bao giờ bị cắt cạnh.

@@ -46,6 +46,7 @@ public partial class MainWindow : Window
     private int _accentThemeIndex;
     private int _currentMainTabIdx;
     private bool _islandEnabled = true;
+    private bool _reduceEffectsMode;
 
     private bool _isExpandedWindow;
     private bool _suppressBrightnessEvent;
@@ -158,7 +159,7 @@ public partial class MainWindow : Window
         _trayIcon = new System.Windows.Forms.NotifyIcon
         {
             Icon = icon ?? System.Drawing.SystemIcons.Application,
-            Text = "SkyMyMac for Windows v2.1.0",
+            Text = "SkyMyMac for Windows v2.1.1",
             Visible = true
         };
 
@@ -179,6 +180,12 @@ public partial class MainWindow : Window
 
     private void AnimatePopupOpen()
     {
+        if (_reduceEffectsMode)
+        {
+            RootGrid.Opacity = 1;
+            RootSlide.Y = 0;
+            return;
+        }
         RootGrid.Opacity = 0;
         RootSlide.Y = 18;
         var ease = new BackEase { EasingMode = EasingMode.EaseOut, Amplitude = 0.24 };
@@ -188,6 +195,11 @@ public partial class MainWindow : Window
 
     private void HideAnimated()
     {
+        if (_reduceEffectsMode)
+        {
+            Hide();
+            return;
+        }
         var ease = new CubicEase { EasingMode = EasingMode.EaseIn };
         var fade = new DoubleAnimation(0, TimeSpan.FromMilliseconds(150));
         fade.Completed += (_, _) =>
@@ -200,8 +212,14 @@ public partial class MainWindow : Window
         RootSlide.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(0, 12, TimeSpan.FromMilliseconds(150)) { EasingFunction = ease });
     }
 
-    private static void AnimateTabReveal(UIElement panel)
+    private void AnimateTabReveal(UIElement panel)
     {
+        if (_reduceEffectsMode)
+        {
+            panel.Opacity = 1.0;
+            if (panel.RenderTransform is TranslateTransform existing) existing.Y = 0;
+            return;
+        }
         if (panel.RenderTransform is not TranslateTransform tt)
         {
             tt = new TranslateTransform();
@@ -342,6 +360,18 @@ public partial class MainWindow : Window
         BtnHeaderTheme.ToolTip = $"Chủ đề hiện tại: {name}";
         TxtBrightnessVal.Foreground = new SolidColorBrush(ac);
         TxtCpuStat.Foreground = new SolidColorBrush(ac);
+    }
+
+    private void BtnReduceEffects_Click(object sender, RoutedEventArgs e)
+    {
+        _reduceEffectsMode = !_reduceEffectsMode;
+        BtnReduceEffects.Content = _reduceEffectsMode ? "⚡" : "✨";
+        BtnReduceEffects.ToolTip = _reduceEffectsMode
+            ? "Đang bật Chế độ Siêu Mượt (Tắt hiệu ứng) — bấm để bật lại"
+            : "Đang bật Hiệu ứng đẹp — bấm để tắt hiệu ứng về chế độ siêu mượt";
+        AmbientStopLeft.Color = _reduceEffectsMode ? System.Windows.Media.Colors.Transparent : System.Windows.Media.Color.FromArgb(72, AppAccentThemes[_accentThemeIndex].Accent.R, AppAccentThemes[_accentThemeIndex].Accent.G, AppAccentThemes[_accentThemeIndex].Accent.B);
+        AmbientStopRight.Color = _reduceEffectsMode ? System.Windows.Media.Colors.Transparent : System.Windows.Media.Color.FromArgb(54, AppAccentThemes[_accentThemeIndex].Secondary.R, AppAccentThemes[_accentThemeIndex].Secondary.G, AppAccentThemes[_accentThemeIndex].Secondary.B);
+        _islandWindow?.SetReduceEffects(_reduceEffectsMode);
     }
 
     private void BtnHeaderTheme_Click(object sender, RoutedEventArgs e)
@@ -934,7 +964,7 @@ public partial class MainWindow : Window
     private void BtnServicesInfo_Click(object sender, RoutedEventArgs e)
     {
         System.Windows.MessageBox.Show(
-            "SkyMyMac for Windows v2.1.0 — Motion & Neon Glass Overhaul\nTác giả: Doanh\n\n• Box Zalo Hỗ Trợ: https://zalo.me/g/ds7ajncilihx3uzd1syg\n• Zalo Tư Vấn: 08 6832 6832\n• Chuyên: Tài khoản AI, Đồ họa, Cloud, Phần mềm bản quyền.",
+            "SkyMyMac for Windows v2.1.1 — Ultra-Smooth Performance & Motion\nTác giả: Doanh\n\n• Box Zalo Hỗ Trợ: https://zalo.me/g/ds7ajncilihx3uzd1syg\n• Zalo Tư Vấn: 08 6832 6832\n• Chuyên: Tài khoản AI, Đồ họa, Cloud, Phần mềm bản quyền.",
             "Giới thiệu & Dịch vụ TK",
             MessageBoxButton.OK,
             MessageBoxImage.Information);

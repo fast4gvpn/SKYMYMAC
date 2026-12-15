@@ -18,7 +18,7 @@ public struct DisplaysTabView: View {
 
     public var body: some View {
         ScrollView {
-            VStack(spacing: 10) {
+            LazyVStack(spacing: 10) {
                 PermissionsCard(permissions: permissions)
 
                 if let alert = displayManager.statusAlert {
