@@ -121,7 +121,7 @@ public final class AppThemeManager: ObservableObject {
     @Published public var colorTheme: AppColorTheme {
         didSet {
             UserDefaults.standard.set(colorTheme.rawValue, forKey: "skymymac_app_color_theme")
-            Tone.setAccent(colorTheme.color)
+            Tone.setAccent(colorTheme.color, gradientEnd: colorTheme.gradientEnd)
         }
     }
 
@@ -142,7 +142,7 @@ public final class AppThemeManager: ObservableObject {
         let rawColor = UserDefaults.standard.string(forKey: "skymymac_app_color_theme") ?? ""
         let parsedColor = AppColorTheme(rawValue: rawColor) ?? .oceanBlue
         self.colorTheme = parsedColor
-        Tone.setAccent(parsedColor.color)
+        Tone.setAccent(parsedColor.color, gradientEnd: parsedColor.gradientEnd)
 
         let rawApp = UserDefaults.standard.string(forKey: "skymymac_app_appearance") ?? ""
         self.appearanceMode = AppAppearanceMode(rawValue: rawApp) ?? .system
@@ -213,8 +213,13 @@ public enum Rad {
 
 public enum Tone {
     public private(set) static var accent: Color = Color(red: 0.14, green: 0.52, blue: 1.0)
-    public static func setAccent(_ color: Color) {
+    public private(set) static var gradientEnd: Color = Color.cyan
+    public static func setAccent(_ color: Color, gradientEnd: Color = Color.cyan) {
         accent = color
+        self.gradientEnd = gradientEnd
+    }
+    public static var accentGradient: LinearGradient {
+        LinearGradient(colors: [accent, gradientEnd], startPoint: .topLeading, endPoint: .bottomTrailing)
     }
     public static let good = Color(nsColor: NSColor(name: nil) { appearance in
         appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
@@ -266,16 +271,78 @@ public struct FlowLayout: Layout {
     }
 }
 
+/// Tactile spring micro-interaction button style for smooth hover lift & press feedback.
+public struct TactileScaleButtonStyle: ButtonStyle {
+    public var hoverGlow: Color = .clear
+    public init(hoverGlow: Color = .clear) {
+        self.hoverGlow = hoverGlow
+    }
+
+    public func makeBody(configuration: Configuration) -> some View {
+        TactileBody(configuration: configuration, hoverGlow: hoverGlow)
+    }
+
+    private struct TactileBody: View {
+        let configuration: Configuration
+        let hoverGlow: Color
+        @State private var isHovered = false
+
+        var body: some View {
+            configuration.label
+                .scaleEffect(configuration.isPressed ? 0.95 : (isHovered ? 1.02 : 1.0))
+                .brightness(isHovered ? 0.04 : 0)
+                .shadow(color: isHovered ? hoverGlow.opacity(0.32) : .clear, radius: isHovered ? 6 : 0, y: 1)
+                .animation(.spring(response: 0.24, dampingFraction: 0.72), value: isHovered)
+                .animation(.spring(response: 0.18, dampingFraction: 0.68), value: configuration.isPressed)
+                .onHover { isHovered = $0 }
+        }
+    }
+}
+
+private struct InteractiveGlassCardModifier: ViewModifier {
+    @State private var isHovered = false
+
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: Rad.md + 2, style: .continuous)
+        content
+            .background(
+                ZStack {
+                    shape.fill(Color(nsColor: .controlBackgroundColor).opacity(0.84))
+                    // Subtle top specular glass sheen
+                    shape.fill(
+                        LinearGradient(
+                            colors: [Color.white.opacity(0.08), Color.clear],
+                            startPoint: .top,
+                            endPoint: .center
+                        )
+                    )
+                }
+                .overlay(
+                    shape.strokeBorder(
+                        LinearGradient(
+                            colors: isHovered
+                                ? [Tone.accent.opacity(0.55), Tone.gradientEnd.opacity(0.35)]
+                                : [Color.white.opacity(0.14), Color.primary.opacity(0.05)],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        ),
+                        lineWidth: isHovered ? 1.15 : 0.85
+                    )
+                )
+                .shadow(
+                    color: isHovered ? Tone.accent.opacity(0.14) : Color.black.opacity(0.12),
+                    radius: isHovered ? 8 : 3,
+                    y: 2
+                )
+            )
+            .animation(.easeOut(duration: 0.20), value: isHovered)
+            .onHover { isHovered = $0 }
+    }
+}
+
 public extension View {
     func cardBackground() -> some View {
-        background(
-            RoundedRectangle(cornerRadius: Rad.md, style: .continuous)
-                .fill(Color(nsColor: .controlBackgroundColor))
-                .overlay(
-                    RoundedRectangle(cornerRadius: Rad.md, style: .continuous)
-                        .stroke(Color.primary.opacity(0.06), lineWidth: 1)
-                )
-        )
+        modifier(InteractiveGlassCardModifier())
     }
 }
 
@@ -297,22 +364,29 @@ public struct SelectableChipButton: View {
             Text(title)
                 .font(.system(size: FS.label, weight: isSelected ? .semibold : .medium))
                 .lineLimit(1)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 4)
+                .padding(.horizontal, 9)
+                .padding(.vertical, 4.5)
                 .background(
-                    RoundedRectangle(cornerRadius: Rad.sm, style: .continuous)
-                        .fill(isSelected ? activeColor : Color.primary.opacity(0.08))
+                    RoundedRectangle(cornerRadius: Rad.sm + 1, style: .continuous)
+                        .fill(
+                            isSelected
+                                ? AnyShapeStyle(LinearGradient(colors: [activeColor, activeColor == Tone.accent ? Tone.gradientEnd : activeColor.opacity(0.75)], startPoint: .topLeading, endPoint: .bottomTrailing))
+                                : AnyShapeStyle(Color.primary.opacity(0.08))
+                        )
                 )
+                .shadow(color: isSelected ? activeColor.opacity(0.38) : .clear, radius: 5, y: 1)
                 .foregroundColor(isSelected ? .white : .primary)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(TactileScaleButtonStyle(hoverGlow: activeColor))
+        .animation(.spring(response: 0.28, dampingFraction: 0.76), value: isSelected)
     }
 }
 
-/// Clean, equal-width segmented pill bar used for sub-sections (System, Cleaner).
+/// Clean, equal-width segmented pill bar with liquid matchedGeometryEffect sliding indicator.
 public struct UniformSegmentedBar<Value: Hashable>: View {
     public let items: [(value: Value, title: String)]
     @Binding public var selection: Value
+    @Namespace private var segNS
 
     public init(items: [(value: Value, title: String)], selection: Binding<Value>) {
         self.items = items
@@ -323,27 +397,39 @@ public struct UniformSegmentedBar<Value: Hashable>: View {
         HStack(spacing: 3) {
             ForEach(Array(items.enumerated()), id: \.offset) { _, item in
                 let isSelected = selection == item.value
-                Button(action: { selection = item.value }) {
-                    Text(item.title)
-                        .font(.system(size: FS.label, weight: isSelected ? .semibold : .medium))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.85)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 25)
-                        .background(
-                            RoundedRectangle(cornerRadius: Rad.sm, style: .continuous)
-                                .fill(isSelected ? Tone.accent : Color.clear)
-                        )
-                        .foregroundColor(isSelected ? .white : Tone.muted)
-                        .contentShape(Rectangle())
+                Button(action: {
+                    withAnimation(.spring(response: 0.34, dampingFraction: 0.76)) {
+                        selection = item.value
+                    }
+                }) {
+                    ZStack {
+                        if isSelected {
+                            RoundedRectangle(cornerRadius: Rad.sm + 1, style: .continuous)
+                                .fill(Tone.accentGradient)
+                                .shadow(color: Tone.accent.opacity(0.42), radius: 5, y: 1)
+                                .matchedGeometryEffect(id: "segActivePill", in: segNS)
+                        }
+                        Text(item.title)
+                            .font(.system(size: FS.label, weight: isSelected ? .bold : .medium))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.85)
+                            .foregroundColor(isSelected ? .white : Tone.muted)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 26)
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
             }
         }
         .padding(3)
         .background(
-            RoundedRectangle(cornerRadius: Rad.sm + 2, style: .continuous)
-                .fill(Color.primary.opacity(0.06))
+            RoundedRectangle(cornerRadius: Rad.sm + 3, style: .continuous)
+                .fill(Color.primary.opacity(0.07))
+                .overlay(
+                    RoundedRectangle(cornerRadius: Rad.sm + 3, style: .continuous)
+                        .stroke(Color.white.opacity(0.08), lineWidth: 0.7)
+                )
         )
     }
 }
@@ -383,20 +469,26 @@ public struct UniformChoiceTile: View {
                     .minimumScaleFactor(0.82)
             }
             .frame(maxWidth: .infinity)
-            .frame(height: 26)
+            .frame(height: 27)
             .padding(.horizontal, 4)
             .background(
-                RoundedRectangle(cornerRadius: Rad.sm, style: .continuous)
-                    .fill(isSelected ? activeColor : Color.primary.opacity(0.07))
+                RoundedRectangle(cornerRadius: Rad.sm + 1, style: .continuous)
+                    .fill(
+                        isSelected
+                            ? AnyShapeStyle(LinearGradient(colors: [activeColor, activeColor == Tone.accent ? Tone.gradientEnd : activeColor.opacity(0.75)], startPoint: .topLeading, endPoint: .bottomTrailing))
+                            : AnyShapeStyle(Color.primary.opacity(0.07))
+                    )
             )
             .overlay(
-                RoundedRectangle(cornerRadius: Rad.sm, style: .continuous)
-                    .stroke(isSelected ? activeColor : Color.primary.opacity(0.06), lineWidth: 1)
+                RoundedRectangle(cornerRadius: Rad.sm + 1, style: .continuous)
+                    .stroke(isSelected ? Color.white.opacity(0.24) : Color.primary.opacity(0.07), lineWidth: 0.8)
             )
+            .shadow(color: isSelected ? activeColor.opacity(0.35) : .clear, radius: 5, y: 1)
             .foregroundColor(isSelected ? .white : .primary)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(TactileScaleButtonStyle(hoverGlow: activeColor))
+        .animation(.spring(response: 0.28, dampingFraction: 0.76), value: isSelected)
     }
 }
 
@@ -438,19 +530,24 @@ public struct UniformActionButton: View {
                     .minimumScaleFactor(0.85)
             }
             .frame(maxWidth: expandWidth ? .infinity : nil)
-            .frame(height: 26)
+            .frame(height: 27)
             .padding(.horizontal, expandWidth ? 6 : 10)
             .background(
-                RoundedRectangle(cornerRadius: Rad.sm, style: .continuous)
-                    .fill(isPrimary ? tint : tint.opacity(0.12))
+                RoundedRectangle(cornerRadius: Rad.sm + 1, style: .continuous)
+                    .fill(
+                        isPrimary
+                            ? AnyShapeStyle(LinearGradient(colors: [tint, tint == Tone.accent ? Tone.gradientEnd : tint.opacity(0.78)], startPoint: .topLeading, endPoint: .bottomTrailing))
+                            : AnyShapeStyle(tint.opacity(0.13))
+                    )
             )
             .overlay(
-                RoundedRectangle(cornerRadius: Rad.sm, style: .continuous)
-                    .stroke(isPrimary ? tint : tint.opacity(0.22), lineWidth: 1)
+                RoundedRectangle(cornerRadius: Rad.sm + 1, style: .continuous)
+                    .stroke(isPrimary ? Color.white.opacity(0.24) : tint.opacity(0.24), lineWidth: 0.9)
             )
+            .shadow(color: isPrimary ? tint.opacity(0.36) : .clear, radius: 5, y: 1)
             .foregroundColor(isPrimary ? .white : (tint == .primary ? .primary : tint))
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(TactileScaleButtonStyle(hoverGlow: tint))
     }
 }

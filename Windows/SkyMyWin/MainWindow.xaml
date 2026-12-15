@@ -6,45 +6,64 @@
         Width="420" Height="640"
         MinWidth="400" MinHeight="560"
         WindowStartupLocation="Manual"
-        Background="#14161A"
+        Background="#0E1117"
         Foreground="#F2F4F7"
         FontFamily="Segoe UI">
     <Window.Resources>
+        <LinearGradientBrush x:Key="AccentGradBrush" StartPoint="0,0" EndPoint="1,1">
+            <GradientStop Color="#0A84FF" Offset="0"/>
+            <GradientStop Color="#38BDF8" Offset="1"/>
+        </LinearGradientBrush>
         <Style x:Key="CardBorder" TargetType="Border">
-            <Setter Property="Background" Value="#1D2027"/>
-            <Setter Property="BorderBrush" Value="#2D323D"/>
+            <Setter Property="Background">
+                <Setter.Value>
+                    <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                        <GradientStop Color="#202531" Offset="0"/>
+                        <GradientStop Color="#161A23" Offset="1"/>
+                    </LinearGradientBrush>
+                </Setter.Value>
+            </Setter>
+            <Setter Property="BorderBrush" Value="#2D3546"/>
             <Setter Property="BorderThickness" Value="1"/>
-            <Setter Property="CornerRadius" Value="10"/>
+            <Setter Property="CornerRadius" Value="12"/>
             <Setter Property="Padding" Value="11"/>
             <Setter Property="Margin" Value="0,0,0,9"/>
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="BorderBrush" Value="#6638BDF8"/>
+                </Trigger>
+            </Style.Triggers>
         </Style>
         <Style x:Key="PrimaryBtn" TargetType="Button">
-            <Setter Property="Background" Value="#0A84FF"/>
+            <Setter Property="Background" Value="{DynamicResource AccentGradBrush}"/>
             <Setter Property="Foreground" Value="White"/>
             <Setter Property="BorderThickness" Value="0"/>
-            <Setter Property="Padding" Value="10,5"/>
+            <Setter Property="Padding" Value="10,5.5"/>
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="FontWeight" Value="SemiBold"/>
             <Setter Property="FontSize" Value="11.5"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Border Background="{TemplateBinding Background}" CornerRadius="7" Padding="{TemplateBinding Padding}">
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="8" Padding="{TemplateBinding Padding}">
                             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Opacity" Value="0.92"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bd" Property="Opacity" Value="0.78"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>
-            <Style.Triggers>
-                <Trigger Property="IsMouseOver" Value="True">
-                    <Setter Property="Background" Value="#2A95FF"/>
-                </Trigger>
-            </Style.Triggers>
         </Style>
         <Style x:Key="SecondaryBtn" TargetType="Button">
-            <Setter Property="Background" Value="#272B34"/>
+            <Setter Property="Background" Value="#232836"/>
             <Setter Property="Foreground" Value="#E4E7EC"/>
-            <Setter Property="BorderBrush" Value="#363C49"/>
+            <Setter Property="BorderBrush" Value="#343D52"/>
             <Setter Property="BorderThickness" Value="1"/>
             <Setter Property="Padding" Value="9,5"/>
             <Setter Property="Cursor" Value="Hand"/>
@@ -52,17 +71,21 @@
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="7" Padding="{TemplateBinding Padding}">
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="8" Padding="{TemplateBinding Padding}">
                             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#2D3446"/>
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="#506080"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bd" Property="Opacity" Value="0.82"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>
-            <Style.Triggers>
-                <Trigger Property="IsMouseOver" Value="True">
-                    <Setter Property="Background" Value="#323744"/>
-                </Trigger>
-            </Style.Triggers>
         </Style>
         <Style x:Key="TopTabBtn" TargetType="Button">
             <Setter Property="Background" Value="Transparent"/>
@@ -75,16 +98,45 @@
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="8" Padding="{TemplateBinding Padding}">
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="9" Padding="{TemplateBinding Padding}">
                             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Opacity" Value="0.92"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>
         </Style>
     </Window.Resources>
 
-    <Grid Margin="10,8,10,8">
+    <Grid>
+        <!-- Layered Ambient Theme Aurora Header Glow -->
+        <Grid IsHitTestVisible="False" VerticalAlignment="Top" Height="165">
+            <Border>
+                <Border.Background>
+                    <RadialGradientBrush Center="0.18,0.0" RadiusX="0.72" RadiusY="0.95">
+                        <GradientStop x:Name="AmbientStopLeft" Color="#440A84FF" Offset="0"/>
+                        <GradientStop Color="#000E1117" Offset="1"/>
+                    </RadialGradientBrush>
+                </Border.Background>
+            </Border>
+            <Border>
+                <Border.Background>
+                    <RadialGradientBrush Center="0.86,0.05" RadiusX="0.65" RadiusY="0.85">
+                        <GradientStop x:Name="AmbientStopRight" Color="#3438BDF8" Offset="0"/>
+                        <GradientStop Color="#000E1117" Offset="1"/>
+                    </RadialGradientBrush>
+                </Border.Background>
+            </Border>
+        </Grid>
+
+        <Grid x:Name="RootGrid" Margin="10,8,10,8">
+            <Grid.RenderTransform>
+                <TranslateTransform x:Name="RootSlide" Y="0"/>
+            </Grid.RenderTransform>
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
@@ -98,7 +150,7 @@
                 <Image Source="Assets/app.ico" Width="26" Height="26" Margin="0,0,8,0"/>
                 <StackPanel VerticalAlignment="Center">
                     <TextBlock Text="SkyMyMac" FontSize="13.5" FontWeight="Bold" Foreground="#F2F4F7"/>
-                    <TextBlock Text="Windows v2.0.0" FontSize="10" Foreground="#98A2B3"/>
+                    <TextBlock Text="Windows v2.1.0" FontSize="10" Foreground="#98A2B3"/>
                 </StackPanel>
             </StackPanel>
 
@@ -346,9 +398,13 @@
                             </StackPanel>
                             <Button x:Name="BtnToggleIsland" Content="Đang Bật" Style="{StaticResource PrimaryBtn}" HorizontalAlignment="Right" Click="BtnToggleIsland_Click"/>
                         </DockPanel>
-                        <DockPanel>
-                            <TextBlock Text="Chủ đề hiệu ứng:" VerticalAlignment="Center" FontSize="11" Foreground="#98A2B3" Margin="0,0,8,0"/>
+                        <DockPanel Margin="0,0,0,5">
+                            <TextBlock Text="Chủ đề màu (12):" VerticalAlignment="Center" FontSize="11" Foreground="#98A2B3" Margin="0,0,8,0"/>
                             <ComboBox x:Name="ComboIslandTheme" Background="#14161A" Foreground="Black" FontSize="11.5" SelectionChanged="ComboIslandTheme_SelectionChanged"/>
+                        </DockPanel>
+                        <DockPanel>
+                            <TextBlock Text="Hiệu ứng viền:" VerticalAlignment="Center" FontSize="11" Foreground="#98A2B3" Margin="0,0,8,0"/>
+                            <ComboBox x:Name="ComboIslandBorder" Background="#14161A" Foreground="Black" FontSize="11.5" SelectionChanged="ComboIslandBorder_SelectionChanged"/>
                         </DockPanel>
                     </StackPanel>
                 </Border>
@@ -592,5 +648,6 @@
                 </StackPanel>
             </DockPanel>
         </Border>
+        </Grid>
     </Grid>
 </Window>

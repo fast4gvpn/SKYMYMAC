@@ -965,18 +965,72 @@ private struct DynamicIslandCardView: View {
                         .controlSize(.mini)
                 }
 
-                HStack(spacing: 8) {
-                    Text(tr("12 Hiệu ứng & Skin:", "12 Themes & Skins:"))
-                        .font(.system(size: FS.caption))
+                // 4 Animated Border / Neon Glow Effect Selector
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(tr("Hiệu ứng viền & ánh sáng Neon:", "Neon Border & Glow Effect:"))
+                        .font(.system(size: FS.caption, weight: .semibold))
                         .foregroundColor(Tone.muted)
-                    Picker("", selection: $island.visualTheme) {
-                        ForEach(IslandVisualTheme.allCases) { theme in
-                            Text(theme.displayName).tag(theme)
+                    LazyVGrid(columns: [GridItem(.flexible(), spacing: 5), GridItem(.flexible(), spacing: 5)], spacing: 5) {
+                        ForEach(IslandBorderEffect.allCases) { eff in
+                            UniformChoiceTile(
+                                eff.displayName,
+                                icon: eff.icon,
+                                isSelected: island.borderEffect == eff,
+                                activeColor: island.visualTheme.accentColor
+                            ) {
+                                withAnimation(.spring(response: 0.34, dampingFraction: 0.76)) {
+                                    island.borderEffect = eff
+                                }
+                            }
                         }
                     }
-                    .labelsHidden()
-                    .pickerStyle(.menu)
-                    .controlSize(.mini)
+                }
+
+                // Visual 12-Theme & Skin Swatch Gallery
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(tr("12 Chủ đề & Skin phong cảnh:", "12 Visual Themes & Skins:"))
+                        .font(.system(size: FS.caption, weight: .semibold))
+                        .foregroundColor(Tone.muted)
+                    LazyVGrid(columns: [GridItem(.flexible(), spacing: 5), GridItem(.flexible(), spacing: 5), GridItem(.flexible(), spacing: 5)], spacing: 5) {
+                        ForEach(IslandVisualTheme.allCases) { t in
+                            let selected = island.visualTheme == t
+                            Button {
+                                withAnimation(.spring(response: 0.36, dampingFraction: 0.76)) {
+                                    island.visualTheme = t
+                                }
+                            } label: {
+                                HStack(spacing: 4) {
+                                    Circle()
+                                        .fill(LinearGradient(colors: [t.accentColor, t.secondaryGlow], startPoint: .topLeading, endPoint: .bottomTrailing))
+                                        .frame(width: 9, height: 9)
+                                        .shadow(color: t.accentColor.opacity(0.8), radius: 3)
+                                    Text(t.displayName)
+                                        .font(.system(size: 9.5, weight: selected ? .bold : .medium))
+                                        .foregroundColor(.white.opacity(selected ? 1.0 : 0.84))
+                                        .lineLimit(1)
+                                        .minimumScaleFactor(0.75)
+                                    Spacer(minLength: 0)
+                                }
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 5)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                        .fill(LinearGradient(colors: t.backgroundTint, startPoint: .topLeading, endPoint: .bottomTrailing))
+                                )
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                        .stroke(
+                                            selected
+                                                ? LinearGradient(colors: [t.accentColor, t.secondaryGlow], startPoint: .leading, endPoint: .trailing)
+                                                : LinearGradient(colors: [Color.white.opacity(0.14), Color.white.opacity(0.06)], startPoint: .leading, endPoint: .trailing),
+                                            lineWidth: selected ? 1.5 : 0.7
+                                        )
+                                )
+                                .shadow(color: selected ? t.accentColor.opacity(0.45) : .clear, radius: 5, y: 1)
+                            }
+                            .buttonStyle(TactileScaleButtonStyle(hoverGlow: t.accentColor))
+                        }
+                    }
                 }
 
                 HStack(spacing: 8) {

@@ -9,150 +9,239 @@
         ShowInTaskbar="False"
         ResizeMode="NoResize"
         SizeToContent="Height"
-        Width="448"
+        Width="500"
         AllowDrop="True"
         DragEnter="Island_DragEnter"
         DragLeave="Island_DragLeave"
         Drop="Island_Drop"
         MouseEnter="Island_MouseEnter"
         MouseLeave="Island_MouseLeave">
-    <Grid HorizontalAlignment="Center" Margin="6,4,6,8">
+    <Window.Resources>
+        <Style x:Key="IslandPillBtn" TargetType="Button">
+            <Setter Property="Background" Value="#20FFFFFF"/>
+            <Setter Property="Foreground" Value="#F2F4F7"/>
+            <Setter Property="BorderBrush" Value="#26FFFFFF"/>
+            <Setter Property="BorderThickness" Value="0.8"/>
+            <Setter Property="Padding" Value="7,3"/>
+            <Setter Property="FontSize" Value="10.5"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="RenderTransformOrigin" Value="0.5,0.5"/>
+            <Setter Property="RenderTransform">
+                <Setter.Value>
+                    <ScaleTransform ScaleX="1" ScaleY="1"/>
+                </Setter.Value>
+            </Setter>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="9" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#38FFFFFF"/>
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="#55FFFFFF"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bd" Property="Opacity" Value="0.82"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+
+    <Grid HorizontalAlignment="Center" Margin="20,6,20,22">
         <Border x:Name="OuterShell"
-                Width="316"
+                Width="320"
                 CornerRadius="20"
-                Background="#E8101319"
-                BorderBrush="#440A84FF"
-                BorderThickness="1.2"
-                Padding="12,6">
+                BorderThickness="1.7"
+                Padding="12,6"
+                RenderTransformOrigin="0.5,0">
+            <Border.RenderTransform>
+                <ScaleTransform x:Name="ShellScale" ScaleX="1" ScaleY="1"/>
+            </Border.RenderTransform>
+            <Border.Background>
+                <LinearGradientBrush x:Name="ShellBgBrush" StartPoint="0,0" EndPoint="1,1">
+                    <GradientStop x:Name="BgStop1" Color="#EA10141E" Offset="0"/>
+                    <GradientStop x:Name="BgStop2" Color="#E6151C2B" Offset="1"/>
+                </LinearGradientBrush>
+            </Border.Background>
+            <Border.BorderBrush>
+                <LinearGradientBrush x:Name="NeonBorderBrush" StartPoint="0,0" EndPoint="1,1">
+                    <LinearGradientBrush.RelativeTransform>
+                        <RotateTransform x:Name="BorderSpinTransform" CenterX="0.5" CenterY="0.5" Angle="0"/>
+                    </LinearGradientBrush.RelativeTransform>
+                    <GradientStop x:Name="RimStop1" Color="#FF0A84FF" Offset="0.0"/>
+                    <GradientStop x:Name="RimStop2" Color="#FF7CD4FD" Offset="0.33"/>
+                    <GradientStop x:Name="RimStop3" Color="#FFA855F7" Offset="0.66"/>
+                    <GradientStop x:Name="RimStop4" Color="#FF0A84FF" Offset="1.0"/>
+                </LinearGradientBrush>
+            </Border.BorderBrush>
             <Border.Effect>
-                <DropShadowEffect x:Name="ShellGlow" Color="#0A84FF" BlurRadius="16" ShadowDepth="0" Opacity="0.45"/>
+                <DropShadowEffect x:Name="ShellGlow" Color="#0A84FF" BlurRadius="22" ShadowDepth="0" Opacity="0.60"/>
             </Border.Effect>
 
-            <StackPanel>
-                <!-- COMPACT ROW (Always visible) -->
-                <Grid Height="24">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="Auto"/>
-                        <ColumnDefinition Width="*"/>
-                        <ColumnDefinition Width="Auto"/>
-                    </Grid.ColumnDefinitions>
-
-                    <!-- Left symmetric beat visualizer -->
-                    <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,8,0">
-                        <Border x:Name="EqL1" Width="2.5" Height="6" CornerRadius="1.2" Background="#0A84FF" Margin="1,0"/>
-                        <Border x:Name="EqL2" Width="2.5" Height="11" CornerRadius="1.2" Background="#7CD4FD" Margin="1,0"/>
-                        <Border x:Name="EqL3" Width="2.5" Height="8" CornerRadius="1.2" Background="#0A84FF" Margin="1,0"/>
-                        <Border x:Name="EqL4" Width="2.5" Height="5" CornerRadius="1.2" Background="#7CD4FD" Margin="1,0"/>
-                    </StackPanel>
-
-                    <!-- Center status / track / timer -->
-                    <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
-                        <TextBlock x:Name="TxtCompactIcon" Text="🎵" FontSize="11.5" Margin="0,0,5,0" VerticalAlignment="Center"/>
-                        <TextBlock x:Name="TxtCompactTitle" Text="SkyIsland • Sẵn sàng" FontSize="11.5" FontWeight="SemiBold" Foreground="#F2F4F7" TextTrimming="CharacterEllipsis" MaxWidth="195" VerticalAlignment="Center"/>
-                    </StackPanel>
-
-                    <!-- Right symmetric beat visualizer + clock/battery -->
-                    <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Margin="8,0,0,0">
-                        <TextBlock x:Name="TxtCompactRight" Text="12:00" FontSize="10.5" Foreground="#98A2B3" FontFamily="Consolas" Margin="0,0,6,0" VerticalAlignment="Center"/>
-                        <Border x:Name="EqR1" Width="2.5" Height="5" CornerRadius="1.2" Background="#7CD4FD" Margin="1,0"/>
-                        <Border x:Name="EqR2" Width="2.5" Height="8" CornerRadius="1.2" Background="#0A84FF" Margin="1,0"/>
-                        <Border x:Name="EqR3" Width="2.5" Height="11" CornerRadius="1.2" Background="#7CD4FD" Margin="1,0"/>
-                        <Border x:Name="EqR4" Width="2.5" Height="6" CornerRadius="1.2" Background="#0A84FF" Margin="1,0"/>
-                    </StackPanel>
-                </Grid>
-
-                <!-- LIVE EVENT BANNER (Charging / Drop / Pomodoro Done) -->
-                <Border x:Name="BannerBar" Visibility="Collapsed" Background="#2432D583" BorderBrush="#6632D583" BorderThickness="1" CornerRadius="9" Padding="8,4" Margin="0,6,0,0">
-                    <TextBlock x:Name="TxtBanner" Text="" Foreground="#D1FADF" FontSize="11" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+            <Grid>
+                <!-- Specular Glass Top Sheen & Subtle Ambient Orbs -->
+                <Border IsHitTestVisible="False" CornerRadius="18" Margin="-10,-4,-10,0" Height="22" VerticalAlignment="Top">
+                    <Border.Background>
+                        <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                            <GradientStop Color="#2CFFFFFF" Offset="0"/>
+                            <GradientStop Color="#00FFFFFF" Offset="1"/>
+                        </LinearGradientBrush>
+                    </Border.Background>
                 </Border>
 
-                <!-- EXPANDED PANEL -->
-                <StackPanel x:Name="ExpandedPanel" Visibility="Collapsed" Margin="0,8,0,2">
-                    <!-- Top utility strip: Theme name + Pomodoro + Telemetry -->
-                    <DockPanel Margin="0,0,0,7">
-                        <StackPanel Orientation="Horizontal" DockPanel.Dock="Left" VerticalAlignment="Center">
-                            <Button x:Name="BtnCycleTheme" Content="🎨 Neon Pulse" Click="BtnCycleTheme_Click"
-                                    Background="#24FFFFFF" Foreground="#F2F4F7" BorderThickness="0" Padding="7,2" FontSize="10.5" Cursor="Hand"/>
-                            <Button Content="5p" Tag="5" Click="BtnStartTimer_Click" Background="#1AFFFFFF" Foreground="#D0D5DD" BorderThickness="0" Padding="5,2" Margin="4,0,0,0" FontSize="10" Cursor="Hand"/>
-                            <Button Content="15p" Tag="15" Click="BtnStartTimer_Click" Background="#1AFFFFFF" Foreground="#D0D5DD" BorderThickness="0" Padding="5,2" Margin="3,0,0,0" FontSize="10" Cursor="Hand"/>
-                            <Button Content="25p" Tag="25" Click="BtnStartTimer_Click" Background="#1AFFFFFF" Foreground="#D0D5DD" BorderThickness="0" Padding="5,2" Margin="3,0,0,0" FontSize="10" Cursor="Hand"/>
-                            <Button x:Name="BtnResetTimer" Content="✕" Visibility="Collapsed" Click="BtnResetTimer_Click" Background="#33F97066" Foreground="#FDA29B" BorderThickness="0" Padding="5,2" Margin="3,0,0,0" FontSize="10" Cursor="Hand"/>
-                        </StackPanel>
-                        <TextBlock x:Name="TxtExpandedStats" HorizontalAlignment="Right" VerticalAlignment="Center"
-                                   Text="CPU 0% • RAM 0%" FontSize="10.5" Foreground="#98A2B3" FontFamily="Consolas"/>
-                    </DockPanel>
+                <StackPanel>
+                    <!-- COMPACT ROW (Always visible) -->
+                    <Grid Height="24">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
 
-                    <!-- Media Controller Card -->
-                    <Border x:Name="MediaCard" Background="#18FFFFFF" CornerRadius="12" Padding="10,8" Margin="0,0,0,7">
-                        <StackPanel>
-                            <DockPanel>
-                                <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
-                                    <Button Content="⏮" Click="BtnMediaPrev_Click" Background="#22FFFFFF" Foreground="White" BorderThickness="0" Width="28" Height="26" Margin="0,0,4,0" Cursor="Hand"/>
-                                    <Button x:Name="BtnMediaPlayPause" Content="⏯" Click="BtnMediaPlayPause_Click" Background="#0A84FF" Foreground="White" BorderThickness="0" Width="32" Height="26" Margin="0,0,4,0" Cursor="Hand"/>
-                                    <Button Content="⏭" Click="BtnMediaNext_Click" Background="#22FFFFFF" Foreground="White" BorderThickness="0" Width="28" Height="26" Cursor="Hand"/>
-                                </StackPanel>
-                                <StackPanel VerticalAlignment="Center" Margin="0,0,8,0">
-                                    <TextBlock x:Name="TxtMediaTitle" Text="Chưa phát nhạc" FontSize="12.5" FontWeight="Bold" Foreground="White" TextTrimming="CharacterEllipsis"/>
-                                    <TextBlock x:Name="TxtMediaArtist" Text="Spotify • YouTube • Edge • Chrome" FontSize="10.5" Foreground="#A6B0C0" TextTrimming="CharacterEllipsis"/>
-                                </StackPanel>
-                            </DockPanel>
-
-                            <!-- Synced / Plain Lyrics line -->
-                            <Border x:Name="LyricsBox" Visibility="Collapsed" Background="#160A84FF" CornerRadius="7" Padding="7,4" Margin="0,6,0,0">
-                                <TextBlock x:Name="TxtLyricLine" Text="" FontSize="10.5" Foreground="#7CD4FD" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
-                            </Border>
+                        <!-- Left symmetric neon beat visualizer -->
+                        <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,8,0">
+                            <Border x:Name="EqL1" Width="2.8" Height="6" CornerRadius="1.4" Background="#0A84FF" Margin="1.2,0"/>
+                            <Border x:Name="EqL2" Width="2.8" Height="11" CornerRadius="1.4" Background="#7CD4FD" Margin="1.2,0"/>
+                            <Border x:Name="EqL3" Width="2.8" Height="8" CornerRadius="1.4" Background="#0A84FF" Margin="1.2,0"/>
+                            <Border x:Name="EqL4" Width="2.8" Height="5" CornerRadius="1.4" Background="#7CD4FD" Margin="1.2,0"/>
                         </StackPanel>
+
+                        <!-- Center status / track / spinning emblem -->
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
+                            <TextBlock x:Name="TxtCompactIcon" Text="✨" FontSize="12" Margin="0,0,5,0" VerticalAlignment="Center" RenderTransformOrigin="0.5,0.5">
+                                <TextBlock.RenderTransform>
+                                    <RotateTransform x:Name="DiscSpinTransform" Angle="0"/>
+                                </TextBlock.RenderTransform>
+                            </TextBlock>
+                            <TextBlock x:Name="TxtCompactTitle" Text="SkyIsland • Windows" FontSize="11.5" FontWeight="SemiBold" Foreground="#F8FAFC" TextTrimming="CharacterEllipsis" MaxWidth="205" VerticalAlignment="Center"/>
+                        </StackPanel>
+
+                        <!-- Right clock/timer + symmetric beat visualizer -->
+                        <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Margin="8,0,0,0">
+                            <TextBlock x:Name="TxtCompactRight" Text="12:00" FontSize="10.5" Foreground="#CBD5E1" FontFamily="Consolas" Margin="0,0,6,0" VerticalAlignment="Center"/>
+                            <Border x:Name="EqR1" Width="2.8" Height="5" CornerRadius="1.4" Background="#7CD4FD" Margin="1.2,0"/>
+                            <Border x:Name="EqR2" Width="2.8" Height="8" CornerRadius="1.4" Background="#0A84FF" Margin="1.2,0"/>
+                            <Border x:Name="EqR3" Width="2.8" Height="11" CornerRadius="1.4" Background="#7CD4FD" Margin="1.2,0"/>
+                            <Border x:Name="EqR4" Width="2.8" Height="6" CornerRadius="1.4" Background="#0A84FF" Margin="1.2,0"/>
+                        </StackPanel>
+                    </Grid>
+
+                    <!-- LIVE EVENT BANNER (Charging / Drop / Pomodoro Done) -->
+                    <Border x:Name="BannerBar" Visibility="Collapsed" Opacity="0" Background="#2832D583" BorderBrush="#7732D583" BorderThickness="1" CornerRadius="10" Padding="9,5" Margin="0,6,0,0">
+                        <Border.RenderTransform>
+                            <TranslateTransform x:Name="BannerSlide" Y="-6"/>
+                        </Border.RenderTransform>
+                        <TextBlock x:Name="TxtBanner" Text="" Foreground="#D1FADF" FontSize="11" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
                     </Border>
 
-                    <!-- Dropped Files Convert & Compress Bar -->
-                    <Border x:Name="DropActionBar" Visibility="Collapsed" Background="#260A84FF" BorderBrush="#660A84FF" BorderThickness="1" CornerRadius="10" Padding="8,6" Margin="0,0,0,7">
-                        <StackPanel>
-                            <DockPanel Margin="0,0,0,5">
-                                <Button DockPanel.Dock="Right" Content="✕" Click="BtnClearDrop_Click" Background="Transparent" Foreground="#D0D5DD" BorderThickness="0" Cursor="Hand"/>
-                                <TextBlock x:Name="TxtDropCount" Text="Đã thả 1 tệp" FontSize="11" FontWeight="SemiBold" Foreground="White" VerticalAlignment="Center"/>
-                            </DockPanel>
-                            <UniformGrid Columns="4">
-                                <Button Content="→ JPG" Tag="jpg" Click="BtnDropAction_Click" Background="#30FFFFFF" Foreground="White" BorderThickness="0" Padding="4,4" Margin="0,0,3,0" FontSize="10.5" Cursor="Hand"/>
-                                <Button Content="→ PNG" Tag="png" Click="BtnDropAction_Click" Background="#30FFFFFF" Foreground="White" BorderThickness="0" Padding="4,4" Margin="2,0,2,0" FontSize="10.5" Cursor="Hand"/>
-                                <Button Content="Nén 70%" Tag="compress" Click="BtnDropAction_Click" Background="#30FFFFFF" Foreground="White" BorderThickness="0" Padding="4,4" Margin="2,0,2,0" FontSize="10.5" Cursor="Hand"/>
-                                <Button Content="Nén .ZIP" Tag="zip" Click="BtnDropAction_Click" Background="#0A84FF" Foreground="White" BorderThickness="0" Padding="4,4" Margin="3,0,0,0" FontSize="10.5" FontWeight="SemiBold" Cursor="Hand"/>
-                            </UniformGrid>
-                        </StackPanel>
-                    </Border>
+                    <!-- EXPANDED PANEL (Smooth fade + slide-in morph) -->
+                    <StackPanel x:Name="ExpandedPanel" Visibility="Collapsed" Opacity="0" Margin="0,8,0,2">
+                        <StackPanel.RenderTransform>
+                            <TranslateTransform x:Name="ExpandedSlide" Y="-8"/>
+                        </StackPanel.RenderTransform>
 
-                    <!-- Quick Notes & To-Do Scratchpad -->
-                    <Border x:Name="NotesPanel" Visibility="Collapsed" Background="#1AFFFFFF" CornerRadius="10" Padding="8" Margin="0,0,0,7">
-                        <StackPanel>
-                            <TextBlock Text="📝 Ghi chú nhanh &amp; Việc cần làm" FontSize="11" FontWeight="SemiBold" Foreground="#E4E7EC" Margin="0,0,0,4"/>
-                            <TextBox x:Name="TxtQuickNotes" Height="56" AcceptsReturn="True" TextWrapping="Wrap"
-                                     Background="#14161A" Foreground="White" BorderBrush="#363C49" Padding="6,4" FontSize="11"
-                                     TextChanged="TxtQuickNotes_TextChanged"/>
-                            <DockPanel Margin="0,5,0,4">
-                                <Button DockPanel.Dock="Right" Content="+ Thêm" Click="BtnAddTodo_Click" Background="#0A84FF" Foreground="White" BorderThickness="0" Padding="8,3" Margin="5,0,0,0" FontSize="10.5" Cursor="Hand"/>
-                                <TextBox x:Name="TxtNewTodo" Background="#14161A" Foreground="White" BorderBrush="#363C49" Padding="5,3" FontSize="11" KeyDown="TxtNewTodo_KeyDown"/>
-                            </DockPanel>
-                            <ListBox x:Name="ListTodos" MaxHeight="74" Background="Transparent" BorderThickness="0" Foreground="#F2F4F7">
-                                <ListBox.ItemTemplate>
-                                    <DataTemplate>
-                                        <DockPanel Margin="0,1">
-                                            <Button DockPanel.Dock="Right" Content="✕" Tag="{Binding}" Click="BtnRemoveTodo_Click" Background="Transparent" Foreground="#98A2B3" BorderThickness="0" Padding="4,0" Cursor="Hand"/>
-                                            <CheckBox IsChecked="{Binding IsDone, Mode=TwoWay}" Content="{Binding Text}" Foreground="#E4E7EC" FontSize="10.5" Checked="TodoCheck_Changed" Unchecked="TodoCheck_Changed"/>
-                                        </DockPanel>
-                                    </DataTemplate>
-                                </ListBox.ItemTemplate>
-                            </ListBox>
-                        </StackPanel>
-                    </Border>
+                        <!-- Top utility strip: Theme + Border Effect + Pomodoro + Telemetry -->
+                        <DockPanel Margin="0,0,0,7">
+                            <StackPanel Orientation="Horizontal" DockPanel.Dock="Left" VerticalAlignment="Center">
+                                <Button x:Name="BtnCycleTheme" Content="🎨 Neon Pulse" Click="BtnCycleTheme_Click" Style="{StaticResource IslandPillBtn}" Padding="7,2.5" FontSize="10"/>
+                                <Button x:Name="BtnCycleBorder" Content="◎ Neon" ToolTip="Đổi hiệu ứng viền (Neon Xoay / Nhịp Bass / Cực Quang / Kính Lỏng)" Click="BtnCycleBorder_Click" Style="{StaticResource IslandPillBtn}" Padding="6,2.5" Margin="4,0,0,0" FontSize="10"/>
+                                <Button Content="5p" Tag="5" Click="BtnStartTimer_Click" Style="{StaticResource IslandPillBtn}" Padding="5,2.5" Margin="4,0,0,0" FontSize="9.5"/>
+                                <Button Content="15p" Tag="15" Click="BtnStartTimer_Click" Style="{StaticResource IslandPillBtn}" Padding="5,2.5" Margin="3,0,0,0" FontSize="9.5"/>
+                                <Button Content="25p" Tag="25" Click="BtnStartTimer_Click" Style="{StaticResource IslandPillBtn}" Padding="5,2.5" Margin="3,0,0,0" FontSize="9.5"/>
+                                <Button x:Name="BtnResetTimer" Content="✕" Visibility="Collapsed" Click="BtnResetTimer_Click" Background="#38F97066" Foreground="#FDA29B" BorderThickness="0" Padding="5,2" Margin="3,0,0,0" FontSize="9.5" Cursor="Hand"/>
+                            </StackPanel>
+                            <TextBlock x:Name="TxtExpandedStats" HorizontalAlignment="Right" VerticalAlignment="Center"
+                                       Text="CPU 0% • RAM 0%" FontSize="10" Foreground="#CBD5E1" FontFamily="Consolas"/>
+                        </DockPanel>
 
-                    <!-- Quick Action Bar -->
-                    <UniformGrid Columns="4">
-                        <Button Content="📸 Chụp &amp; Vẽ" Click="BtnQuickAnnotate_Click" Background="#1EFFFFFF" Foreground="#E4E7EC" BorderThickness="0" Padding="4,5" Margin="0,0,3,0" FontSize="10.5" Cursor="Hand"/>
-                        <Button Content="🔍 OCR" Click="BtnQuickOcr_Click" Background="#1EFFFFFF" Foreground="#E4E7EC" BorderThickness="0" Padding="4,5" Margin="2,0,2,0" FontSize="10.5" Cursor="Hand"/>
-                        <Button x:Name="BtnToggleNotes" Content="📝 Ghi chú" Click="BtnToggleNotes_Click" Background="#1EFFFFFF" Foreground="#E4E7EC" BorderThickness="0" Padding="4,5" Margin="2,0,2,0" FontSize="10.5" Cursor="Hand"/>
-                        <Button x:Name="BtnTogglePin" Content="📌 Ghim" Click="BtnTogglePin_Click" Background="#1EFFFFFF" Foreground="#E4E7EC" BorderThickness="0" Padding="4,5" Margin="3,0,0,0" FontSize="10.5" Cursor="Hand"/>
-                    </UniformGrid>
+                        <!-- Media Controller Card with Glass Inner Rim -->
+                        <Border x:Name="MediaCard" Background="#1AFFFFFF" BorderBrush="#24FFFFFF" BorderThickness="0.8" CornerRadius="13" Padding="10,8" Margin="0,0,0,7">
+                            <StackPanel>
+                                <DockPanel>
+                                    <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
+                                        <Button Content="⏮" Click="BtnMediaPrev_Click" Style="{StaticResource IslandPillBtn}" Width="30" Height="28" Padding="0" Margin="0,0,4,0"/>
+                                        <Button x:Name="BtnMediaPlayPause" Content="⏯" Click="BtnMediaPlayPause_Click" Background="#0A84FF" Foreground="White" BorderThickness="0" Width="34" Height="28" Margin="0,0,4,0" Cursor="Hand">
+                                            <Button.Template>
+                                                <ControlTemplate TargetType="Button">
+                                                    <Border Background="{TemplateBinding Background}" CornerRadius="14">
+                                                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                                    </Border>
+                                                </ControlTemplate>
+                                            </Button.Template>
+                                        </Button>
+                                        <Button Content="⏭" Click="BtnMediaNext_Click" Style="{StaticResource IslandPillBtn}" Width="30" Height="28" Padding="0"/>
+                                    </StackPanel>
+                                    <StackPanel VerticalAlignment="Center" Margin="0,0,8,0">
+                                        <TextBlock x:Name="TxtMediaTitle" Text="Chưa phát nhạc" FontSize="12.5" FontWeight="Bold" Foreground="White" TextTrimming="CharacterEllipsis"/>
+                                        <TextBlock x:Name="TxtMediaArtist" Text="Spotify • YouTube • Edge • Chrome" FontSize="10.5" Foreground="#B4C0D0" TextTrimming="CharacterEllipsis"/>
+                                    </StackPanel>
+                                </DockPanel>
+
+                                <!-- Synced / Plain Lyrics line -->
+                                <Border x:Name="LyricsBox" Visibility="Collapsed" Background="#1F0A84FF" BorderBrush="#400A84FF" BorderThickness="0.8" CornerRadius="8" Padding="8,4" Margin="0,6,0,0">
+                                    <TextBlock x:Name="TxtLyricLine" Text="" FontSize="10.5" Foreground="#93E5FF" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                                </Border>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- Dropped Files Convert & Compress Bar -->
+                        <Border x:Name="DropActionBar" Visibility="Collapsed" Background="#280A84FF" BorderBrush="#770A84FF" BorderThickness="1" CornerRadius="11" Padding="8,6" Margin="0,0,0,7">
+                            <StackPanel>
+                                <DockPanel Margin="0,0,0,5">
+                                    <Button DockPanel.Dock="Right" Content="✕" Click="BtnClearDrop_Click" Background="Transparent" Foreground="#D0D5DD" BorderThickness="0" Cursor="Hand"/>
+                                    <TextBlock x:Name="TxtDropCount" Text="Đã thả 1 tệp" FontSize="11" FontWeight="SemiBold" Foreground="White" VerticalAlignment="Center"/>
+                                </DockPanel>
+                                <UniformGrid Columns="4">
+                                    <Button Content="→ JPG" Tag="jpg" Click="BtnDropAction_Click" Style="{StaticResource IslandPillBtn}" Padding="4,4" Margin="0,0,3,0"/>
+                                    <Button Content="→ PNG" Tag="png" Click="BtnDropAction_Click" Style="{StaticResource IslandPillBtn}" Padding="4,4" Margin="2,0,2,0"/>
+                                    <Button Content="Nén 70%" Tag="compress" Click="BtnDropAction_Click" Style="{StaticResource IslandPillBtn}" Padding="4,4" Margin="2,0,2,0"/>
+                                    <Button Content="Nén .ZIP" Tag="zip" Click="BtnDropAction_Click" Style="{StaticResource IslandPillBtn}" Background="#CC0A84FF" Padding="4,4" Margin="3,0,0,0" FontWeight="SemiBold"/>
+                                </UniformGrid>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- Quick Notes & To-Do Scratchpad -->
+                        <Border x:Name="NotesPanel" Visibility="Collapsed" Background="#1CFFFFFF" BorderBrush="#26FFFFFF" BorderThickness="0.8" CornerRadius="11" Padding="8" Margin="0,0,0,7">
+                            <StackPanel>
+                                <TextBlock Text="📝 Ghi chú nhanh &amp; Việc cần làm" FontSize="11" FontWeight="SemiBold" Foreground="#F2F4F7" Margin="0,0,0,4"/>
+                                <TextBox x:Name="TxtQuickNotes" Height="54" AcceptsReturn="True" TextWrapping="Wrap"
+                                         Background="#14161D" Foreground="White" BorderBrush="#3A4150" Padding="6,4" FontSize="11"
+                                         TextChanged="TxtQuickNotes_TextChanged"/>
+                                <DockPanel Margin="0,5,0,4">
+                                    <Button DockPanel.Dock="Right" Content="+ Thêm" Click="BtnAddTodo_Click" Style="{StaticResource IslandPillBtn}" Background="#CC0A84FF" Padding="8,3" Margin="5,0,0,0"/>
+                                    <TextBox x:Name="TxtNewTodo" Background="#14161D" Foreground="White" BorderBrush="#3A4150" Padding="5,3" FontSize="11" KeyDown="TxtNewTodo_KeyDown"/>
+                                </DockPanel>
+                                <ListBox x:Name="ListTodos" MaxHeight="74" Background="Transparent" BorderThickness="0" Foreground="#F2F4F7">
+                                    <ListBox.ItemTemplate>
+                                        <DataTemplate>
+                                            <DockPanel Margin="0,1">
+                                                <Button DockPanel.Dock="Right" Content="✕" Tag="{Binding}" Click="BtnRemoveTodo_Click" Background="Transparent" Foreground="#98A2B3" BorderThickness="0" Padding="4,0" Cursor="Hand"/>
+                                                <CheckBox IsChecked="{Binding IsDone, Mode=TwoWay}" Content="{Binding Text}" Foreground="#E4E7EC" FontSize="10.5" Checked="TodoCheck_Changed" Unchecked="TodoCheck_Changed"/>
+                                            </DockPanel>
+                                        </DataTemplate>
+                                    </ListBox.ItemTemplate>
+                                </ListBox>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- Quick Action Bar -->
+                        <UniformGrid Columns="4">
+                            <Button Content="📸 Chụp &amp; Vẽ" Click="BtnQuickAnnotate_Click" Style="{StaticResource IslandPillBtn}" Padding="4,5" Margin="0,0,3,0"/>
+                            <Button Content="🔍 OCR" Click="BtnQuickOcr_Click" Style="{StaticResource IslandPillBtn}" Padding="4,5" Margin="2,0,2,0"/>
+                            <Button x:Name="BtnToggleNotes" Content="📝 Ghi chú" Click="BtnToggleNotes_Click" Style="{StaticResource IslandPillBtn}" Padding="4,5" Margin="2,0,2,0"/>
+                            <Button x:Name="BtnTogglePin" Content="📌 Ghim" Click="BtnTogglePin_Click" Style="{StaticResource IslandPillBtn}" Padding="4,5" Margin="3,0,0,0"/>
+                        </UniformGrid>
+                    </StackPanel>
                 </StackPanel>
-            </StackPanel>
+            </Grid>
         </Border>
     </Grid>
 </Window>

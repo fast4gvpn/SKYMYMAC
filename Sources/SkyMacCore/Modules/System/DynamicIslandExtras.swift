@@ -3,6 +3,36 @@ import SwiftUI
 import AppKit
 import EventKit
 
+// MARK: - Dynamic Island Border & Glow Effect Modes
+
+public enum IslandBorderEffect: String, CaseIterable, Identifiable, Sendable {
+    case neonOrbit
+    case bassPulse
+    case auroraFlow
+    case liquidMinimal
+
+    public var id: String { rawValue }
+
+    @MainActor
+    public var displayName: String {
+        switch self {
+        case .neonOrbit: return tr("Viền Neon Xoay", "Neon Orbit")
+        case .bassPulse: return tr("Nhịp Bass", "Bass Pulse")
+        case .auroraFlow: return tr("Cực Quang", "Aurora Flow")
+        case .liquidMinimal: return tr("Kính Lỏng", "Liquid Minimal")
+        }
+    }
+
+    public var icon: String {
+        switch self {
+        case .neonOrbit: return "rays"
+        case .bassPulse: return "waveform.path.ecg"
+        case .auroraFlow: return "aqi.medium"
+        case .liquidMinimal: return "drop.fill"
+        }
+    }
+}
+
 // MARK: - 12 Dynamic Island Visual Themes & Skins
 
 public enum IslandVisualTheme: String, CaseIterable, Identifiable, Sendable {
@@ -41,64 +71,94 @@ public enum IslandVisualTheme: String, CaseIterable, Identifiable, Sendable {
 
     public var accentColor: Color {
         switch self {
-        case .liquidGlass: return Color.cyan
-        case .neonPulse: return Color(red: 1.0, green: 0.18, blue: 0.78)
-        case .auroraWave: return Color(red: 0.20, green: 0.96, blue: 0.68)
-        case .cyberBass: return Color(red: 0.56, green: 0.34, blue: 1.0)
-        case .sunsetGlow: return Color(red: 1.0, green: 0.54, blue: 0.24)
-        case .oceanDeep: return Color(red: 0.16, green: 0.78, blue: 0.98)
-        case .sakuraNight: return Color(red: 1.0, green: 0.58, blue: 0.78)
-        case .starlight: return Color(red: 0.72, green: 0.80, blue: 1.0)
-        case .matrixGlow: return Color(red: 0.14, green: 0.96, blue: 0.42)
-        case .fireBeat: return Color(red: 1.0, green: 0.30, blue: 0.18)
-        case .afterDark: return Color(red: 0.62, green: 0.72, blue: 1.0)
+        case .liquidGlass: return Color(red: 0.25, green: 0.85, blue: 1.0)
+        case .neonPulse: return Color(red: 1.0, green: 0.16, blue: 0.78)
+        case .auroraWave: return Color(red: 0.18, green: 0.96, blue: 0.68)
+        case .cyberBass: return Color(red: 0.62, green: 0.34, blue: 1.0)
+        case .sunsetGlow: return Color(red: 1.0, green: 0.52, blue: 0.20)
+        case .oceanDeep: return Color(red: 0.12, green: 0.78, blue: 1.0)
+        case .sakuraNight: return Color(red: 1.0, green: 0.54, blue: 0.78)
+        case .starlight: return Color(red: 0.74, green: 0.82, blue: 1.0)
+        case .matrixGlow: return Color(red: 0.16, green: 0.98, blue: 0.44)
+        case .fireBeat: return Color(red: 1.0, green: 0.30, blue: 0.16)
+        case .afterDark: return Color(red: 0.56, green: 0.66, blue: 1.0)
         case .monochrome: return Color.white
         }
     }
 
     public var secondaryGlow: Color {
         switch self {
-        case .liquidGlass: return Color.blue
-        case .neonPulse: return Color.cyan
-        case .auroraWave: return Color.purple
-        case .cyberBass: return Color.cyan
-        case .sunsetGlow: return Color.pink
-        case .oceanDeep: return Color.indigo
-        case .sakuraNight: return Color.purple
-        case .starlight: return Color.indigo
-        case .matrixGlow: return Color.teal
-        case .fireBeat: return Color.yellow
-        case .afterDark: return Color(red: 0.26, green: 0.20, blue: 0.52)
-        case .monochrome: return Color.gray
+        case .liquidGlass: return Color(red: 0.28, green: 0.52, blue: 1.0)
+        case .neonPulse: return Color(red: 0.08, green: 0.92, blue: 1.0)
+        case .auroraWave: return Color(red: 0.52, green: 0.36, blue: 1.0)
+        case .cyberBass: return Color(red: 0.06, green: 0.94, blue: 0.98)
+        case .sunsetGlow: return Color(red: 1.0, green: 0.24, blue: 0.58)
+        case .oceanDeep: return Color(red: 0.32, green: 0.38, blue: 1.0)
+        case .sakuraNight: return Color(red: 0.76, green: 0.36, blue: 1.0)
+        case .starlight: return Color(red: 0.44, green: 0.46, blue: 1.0)
+        case .matrixGlow: return Color(red: 0.06, green: 0.82, blue: 0.74)
+        case .fireBeat: return Color(red: 1.0, green: 0.80, blue: 0.12)
+        case .afterDark: return Color(red: 0.78, green: 0.42, blue: 1.0)
+        case .monochrome: return Color(white: 0.62)
+        }
+    }
+
+    /// Multi-stop spectrum for spinning neon borders and visual swatches.
+    public var borderSpectrum: [Color] {
+        switch self {
+        case .liquidGlass:
+            return [Color.cyan, Color.white.opacity(0.85), Color.blue, Color.indigo.opacity(0.85), Color.cyan]
+        case .neonPulse:
+            return [Color(red: 1.0, green: 0.14, blue: 0.76), Color(red: 0.08, green: 0.94, blue: 1.0), Color(red: 0.64, green: 0.24, blue: 1.0), Color(red: 1.0, green: 0.14, blue: 0.76)]
+        case .auroraWave:
+            return [Color(red: 0.14, green: 0.98, blue: 0.68), Color(red: 0.12, green: 0.82, blue: 1.0), Color(red: 0.66, green: 0.34, blue: 1.0), Color(red: 0.14, green: 0.98, blue: 0.68)]
+        case .cyberBass:
+            return [Color(red: 0.62, green: 0.24, blue: 1.0), Color(red: 1.0, green: 0.20, blue: 0.64), Color(red: 0.04, green: 0.96, blue: 0.98), Color(red: 0.62, green: 0.24, blue: 1.0)]
+        case .sunsetGlow:
+            return [Color(red: 1.0, green: 0.46, blue: 0.14), Color(red: 1.0, green: 0.82, blue: 0.22), Color(red: 1.0, green: 0.24, blue: 0.56), Color(red: 1.0, green: 0.46, blue: 0.14)]
+        case .oceanDeep:
+            return [Color(red: 0.08, green: 0.82, blue: 1.0), Color(red: 0.16, green: 0.96, blue: 0.82), Color(red: 0.24, green: 0.42, blue: 1.0), Color(red: 0.08, green: 0.82, blue: 1.0)]
+        case .sakuraNight:
+            return [Color(red: 1.0, green: 0.52, blue: 0.78), Color(red: 1.0, green: 0.84, blue: 0.92), Color(red: 0.72, green: 0.34, blue: 1.0), Color(red: 1.0, green: 0.52, blue: 0.78)]
+        case .starlight:
+            return [Color(red: 0.76, green: 0.84, blue: 1.0), Color.white, Color(red: 0.48, green: 0.52, blue: 1.0), Color(red: 0.76, green: 0.84, blue: 1.0)]
+        case .matrixGlow:
+            return [Color(red: 0.14, green: 0.98, blue: 0.44), Color(red: 0.56, green: 1.0, blue: 0.72), Color(red: 0.04, green: 0.76, blue: 0.58), Color(red: 0.14, green: 0.98, blue: 0.44)]
+        case .fireBeat:
+            return [Color(red: 1.0, green: 0.24, blue: 0.14), Color(red: 1.0, green: 0.78, blue: 0.14), Color(red: 1.0, green: 0.42, blue: 0.10), Color(red: 1.0, green: 0.24, blue: 0.14)]
+        case .afterDark:
+            return [Color(red: 0.48, green: 0.58, blue: 1.0), Color(red: 0.82, green: 0.46, blue: 1.0), Color(red: 0.22, green: 0.78, blue: 1.0), Color(red: 0.48, green: 0.58, blue: 1.0)]
+        case .monochrome:
+            return [Color.white.opacity(0.90), Color.white.opacity(0.25), Color.white.opacity(0.75), Color.white.opacity(0.90)]
         }
     }
 
     public var backgroundTint: [Color] {
         switch self {
         case .liquidGlass:
-            return [Color.black.opacity(0.45), Color.blue.opacity(0.14)]
+            return [Color(red: 0.05, green: 0.08, blue: 0.14).opacity(0.68), Color(red: 0.04, green: 0.14, blue: 0.26).opacity(0.56)]
         case .neonPulse:
-            return [Color(red: 0.12, green: 0.03, blue: 0.18).opacity(0.75), Color(red: 0.02, green: 0.16, blue: 0.22).opacity(0.70)]
+            return [Color(red: 0.14, green: 0.03, blue: 0.20).opacity(0.82), Color(red: 0.02, green: 0.14, blue: 0.22).opacity(0.76)]
         case .auroraWave:
-            return [Color(red: 0.03, green: 0.16, blue: 0.14).opacity(0.76), Color(red: 0.10, green: 0.05, blue: 0.22).opacity(0.74)]
+            return [Color(red: 0.02, green: 0.16, blue: 0.14).opacity(0.80), Color(red: 0.11, green: 0.05, blue: 0.24).opacity(0.78)]
         case .cyberBass:
-            return [Color(red: 0.10, green: 0.04, blue: 0.24).opacity(0.80), Color(red: 0.03, green: 0.10, blue: 0.24).opacity(0.76)]
+            return [Color(red: 0.12, green: 0.04, blue: 0.26).opacity(0.84), Color(red: 0.03, green: 0.10, blue: 0.26).opacity(0.80)]
         case .sunsetGlow:
-            return [Color(red: 0.24, green: 0.08, blue: 0.06).opacity(0.78), Color(red: 0.18, green: 0.04, blue: 0.16).opacity(0.75)]
+            return [Color(red: 0.24, green: 0.08, blue: 0.06).opacity(0.82), Color(red: 0.20, green: 0.04, blue: 0.18).opacity(0.78)]
         case .oceanDeep:
-            return [Color(red: 0.02, green: 0.10, blue: 0.22).opacity(0.80), Color(red: 0.02, green: 0.18, blue: 0.24).opacity(0.74)]
+            return [Color(red: 0.02, green: 0.10, blue: 0.22).opacity(0.84), Color(red: 0.02, green: 0.20, blue: 0.26).opacity(0.78)]
         case .sakuraNight:
-            return [Color(red: 0.20, green: 0.06, blue: 0.16).opacity(0.78), Color(red: 0.09, green: 0.05, blue: 0.18).opacity(0.78)]
+            return [Color(red: 0.22, green: 0.06, blue: 0.17).opacity(0.82), Color(red: 0.10, green: 0.05, blue: 0.20).opacity(0.80)]
         case .starlight:
-            return [Color(red: 0.05, green: 0.06, blue: 0.16).opacity(0.84), Color(red: 0.02, green: 0.03, blue: 0.08).opacity(0.86)]
+            return [Color(red: 0.05, green: 0.06, blue: 0.18).opacity(0.86), Color(red: 0.02, green: 0.03, blue: 0.09).opacity(0.88)]
         case .matrixGlow:
-            return [Color(red: 0.01, green: 0.12, blue: 0.05).opacity(0.82), Color(red: 0.01, green: 0.06, blue: 0.04).opacity(0.84)]
+            return [Color(red: 0.01, green: 0.13, blue: 0.06).opacity(0.84), Color(red: 0.01, green: 0.06, blue: 0.04).opacity(0.86)]
         case .fireBeat:
-            return [Color(red: 0.24, green: 0.05, blue: 0.03).opacity(0.80), Color(red: 0.14, green: 0.03, blue: 0.04).opacity(0.82)]
+            return [Color(red: 0.24, green: 0.05, blue: 0.03).opacity(0.84), Color(red: 0.16, green: 0.03, blue: 0.05).opacity(0.84)]
         case .afterDark:
-            return [Color(red: 0.06, green: 0.07, blue: 0.18).opacity(0.88), Color(red: 0.14, green: 0.08, blue: 0.24).opacity(0.84)]
+            return [Color(red: 0.06, green: 0.07, blue: 0.20).opacity(0.90), Color(red: 0.15, green: 0.08, blue: 0.26).opacity(0.86)]
         case .monochrome:
-            return [Color.black.opacity(0.82), Color(white: 0.12).opacity(0.80)]
+            return [Color(white: 0.05).opacity(0.86), Color(white: 0.13).opacity(0.82)]
         }
     }
 
@@ -107,10 +167,169 @@ public enum IslandVisualTheme: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
-/// Decorative landscape / After Dark / Starlight silhouette backdrop inside Dynamic Island.
+/// Animated 45fps neon rim + ambient glass orbs + specular caustic sheen for SkyIsland.
+struct IslandAnimatedVisualShell: View {
+    let theme: IslandVisualTheme
+    let effect: IslandBorderEffect
+    let radius: CGFloat
+    let glassOpacity: Double
+    let isPlaying: Bool
+    let isExpanded: Bool
+    let beatEnergy: Double
+
+    var body: some View {
+        let shouldAnimate = (effect == .neonOrbit || effect == .auroraFlow || isPlaying || isExpanded)
+        TimelineView(.animation(minimumInterval: shouldAnimate ? (1.0 / 45.0) : 0.5, paused: !shouldAnimate)) { timeline in
+            shellContent(at: timeline.date.timeIntervalSinceReferenceDate)
+        }
+    }
+
+    @ViewBuilder
+    private func shellContent(at t: TimeInterval) -> some View {
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        let spinDeg = (t * (isPlaying ? 92.0 : 42.0)).truncatingRemainder(dividingBy: 360.0)
+        let breath = 0.5 + 0.5 * sin(t * (isPlaying ? 3.6 : 1.6))
+        let energy = isPlaying ? max(0.32, beatEnergy) : (0.18 + breath * 0.14)
+
+        ZStack {
+            if effect != .liquidMinimal {
+                outerNeonHalo(shape: shape, spinDeg: spinDeg, energy: energy)
+            }
+
+            VisualEffectGlassView(cornerRadius: radius)
+                .overlay(baseTintLayer(shape: shape))
+                .overlay(ambientOrbsLayer(shape: shape, phase: t, energy: energy))
+                .overlay(landscapeLayer(shape: shape, phase: t))
+                .overlay(sideFlaresLayer(shape: shape, energy: energy))
+                .overlay(specularSheenLayer(shape: shape))
+                .clipShape(shape)
+                .overlay(neonBorderOverlay(shape: shape, spinDeg: spinDeg, breath: breath, energy: energy))
+        }
+    }
+
+    private func outerNeonHalo(shape: RoundedRectangle, spinDeg: Double, energy: Double) -> some View {
+        let haloAngle = effect == .neonOrbit ? spinDeg : spinDeg * 0.35
+        let haloBlur = isExpanded ? (7.5 + energy * 5.0) : (4.5 + energy * 3.0)
+        let haloOpacity = isPlaying ? (0.55 + energy * 0.35) : (isExpanded ? 0.45 : 0.26)
+        return shape
+            .stroke(
+                AngularGradient(gradient: Gradient(colors: theme.borderSpectrum), center: .center, angle: .degrees(haloAngle)),
+                lineWidth: isExpanded ? 3.2 : 2.2
+            )
+            .blur(radius: haloBlur)
+            .opacity(haloOpacity)
+            .allowsHitTesting(false)
+    }
+
+    private func baseTintLayer(shape: RoundedRectangle) -> some View {
+        shape
+            .fill(LinearGradient(colors: theme.backgroundTint, startPoint: .topLeading, endPoint: .bottomTrailing))
+            .opacity(max(0.24, glassOpacity + 0.24))
+            .allowsHitTesting(false)
+    }
+
+    private func ambientOrbsLayer(shape: RoundedRectangle, phase t: TimeInterval, energy: Double) -> some View {
+        let orb1Alpha = (effect == .auroraFlow ? 0.36 : 0.22) + energy * 0.18
+        let orb2Alpha = (effect == .auroraFlow ? 0.34 : 0.20) + energy * 0.16
+        return GeometryReader { g in
+            let w = g.size.width
+            let h = g.size.height
+            let driftX = CGFloat(sin(t * 0.85)) * w * 0.14
+            let driftY = CGFloat(cos(t * 0.65)) * h * 0.12
+            let d1 = max(w * 0.72, 100)
+            let d2 = max(w * 0.68, 96)
+            ZStack {
+                Circle()
+                    .fill(RadialGradient(colors: [theme.accentColor.opacity(orb1Alpha), .clear], center: .center, startRadius: 2, endRadius: max(w * 0.42, 60)))
+                    .frame(width: d1, height: d1)
+                    .position(x: w * 0.22 + driftX, y: h * 0.32 + driftY)
+                Circle()
+                    .fill(RadialGradient(colors: [theme.secondaryGlow.opacity(orb2Alpha), .clear], center: .center, startRadius: 2, endRadius: max(w * 0.40, 56)))
+                    .frame(width: d2, height: d2)
+                    .position(x: w * 0.78 - driftX, y: h * 0.72 - driftY)
+            }
+        }
+        .clipShape(shape)
+        .allowsHitTesting(false)
+    }
+
+    @ViewBuilder
+    private func landscapeLayer(shape: RoundedRectangle, phase t: TimeInterval) -> some View {
+        if theme.hasLandscapeSkin {
+            IslandLandscapeBackdrop(theme: theme, beatEnergy: beatEnergy, phase: t)
+                .clipShape(shape)
+        }
+    }
+
+    @ViewBuilder
+    private func sideFlaresLayer(shape: RoundedRectangle, energy: Double) -> some View {
+        if isPlaying || effect == .bassPulse {
+            let flareW: CGFloat = isExpanded ? 76 : 42
+            HStack(spacing: 0) {
+                LinearGradient(colors: [theme.accentColor.opacity(energy * 0.46), .clear], startPoint: .leading, endPoint: .trailing)
+                    .frame(width: flareW)
+                Spacer(minLength: 0)
+                LinearGradient(colors: [.clear, theme.secondaryGlow.opacity(energy * 0.46)], startPoint: .leading, endPoint: .trailing)
+                    .frame(width: flareW)
+            }
+            .clipShape(shape)
+            .allowsHitTesting(false)
+        }
+    }
+
+    private func specularSheenLayer(shape: RoundedRectangle) -> some View {
+        shape.fill(
+            LinearGradient(
+                stops: [
+                    .init(color: Color.white.opacity(0.24), location: 0.0),
+                    .init(color: Color.white.opacity(0.06), location: 0.22),
+                    .init(color: Color.clear, location: 0.58)
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+        )
+        .allowsHitTesting(false)
+    }
+
+    private func neonBorderOverlay(shape: RoundedRectangle, spinDeg: Double, breath: Double, energy: Double) -> some View {
+        ZStack {
+            shape.strokeBorder(
+                LinearGradient(colors: [Color.white.opacity(0.32), Color.white.opacity(0.06), Color.white.opacity(0.14)], startPoint: .top, endPoint: .bottom),
+                lineWidth: 0.8
+            )
+            if effect == .neonOrbit {
+                shape.strokeBorder(
+                    AngularGradient(gradient: Gradient(colors: theme.borderSpectrum), center: .center, angle: .degrees(spinDeg)),
+                    lineWidth: isExpanded ? 1.65 : 1.35
+                )
+                .opacity(isPlaying ? 0.92 : (isExpanded ? 0.78 : 0.56))
+            } else if effect == .bassPulse {
+                shape.strokeBorder(
+                    LinearGradient(
+                        colors: [theme.accentColor.opacity(0.35 + energy * 0.60), Color.white.opacity(0.22), theme.secondaryGlow.opacity(0.35 + energy * 0.60)],
+                        startPoint: .leading,
+                        endPoint: .trailing
+                    ),
+                    lineWidth: 1.2 + energy * 0.85
+                )
+            } else if effect == .auroraFlow {
+                shape.strokeBorder(
+                    AngularGradient(gradient: Gradient(colors: theme.borderSpectrum), center: .center, angle: .degrees(sin(spinDeg * .pi / 180.0) * 90.0)),
+                    lineWidth: 1.35
+                )
+                .opacity(0.50 + breath * 0.35)
+            }
+        }
+        .allowsHitTesting(false)
+    }
+}
+
+/// Decorative animated landscape / After Dark / Starlight silhouette backdrop inside Dynamic Island.
 struct IslandLandscapeBackdrop: View {
     let theme: IslandVisualTheme
     let beatEnergy: Double
+    var phase: Double = 0
 
     var body: some View {
         GeometryReader { g in
@@ -120,44 +339,61 @@ struct IslandLandscapeBackdrop: View {
                     .fill(
                         RadialGradient(
                             colors: [
-                                theme.accentColor.opacity(0.55 + beatEnergy * 0.25),
-                                theme.secondaryGlow.opacity(0.15),
+                                theme.accentColor.opacity(0.62 + beatEnergy * 0.25),
+                                theme.secondaryGlow.opacity(0.20),
                                 .clear
                             ],
                             center: .center,
                             startRadius: 2,
-                            endRadius: 28
+                            endRadius: 32
                         )
                     )
-                    .frame(width: 48, height: 48)
+                    .frame(width: 56, height: 56)
                     .position(x: g.size.width * 0.82, y: g.size.height * 0.28)
 
-                // Twinkling stars
-                ForEach(0..<10, id: \.self) { i in
+                // Twinkling animated stars
+                ForEach(0..<14, id: \.self) { i in
                     let sx = CGFloat((i * 73 + 17) % 100) / 100.0 * g.size.width
-                    let sy = CGFloat((i * 41 + 11) % 55) / 100.0 * g.size.height
+                    let sy = CGFloat((i * 41 + 11) % 58) / 100.0 * g.size.height
+                    let twinkle = 0.28 + 0.55 * (0.5 + 0.5 * sin(phase * 2.2 + Double(i) * 1.1))
                     Circle()
-                        .fill(Color.white.opacity(0.35 + (i % 3 == 0 ? beatEnergy * 0.4 : 0.15)))
-                        .frame(width: i % 3 == 0 ? 2.2 : 1.4, height: i % 3 == 0 ? 2.2 : 1.4)
+                        .fill(Color.white.opacity(twinkle))
+                        .frame(width: i % 3 == 0 ? 2.4 : 1.4, height: i % 3 == 0 ? 2.4 : 1.4)
                         .position(x: sx, y: sy)
                 }
 
-                // Mountain ridge silhouette
+                // Back mountain ridge silhouette
                 Path { p in
                     let w = g.size.width
                     let h = g.size.height
                     p.move(to: CGPoint(x: 0, y: h))
-                    p.addLine(to: CGPoint(x: 0, y: h * 0.78))
-                    p.addLine(to: CGPoint(x: w * 0.18, y: h * 0.56))
-                    p.addLine(to: CGPoint(x: w * 0.34, y: h * 0.74))
-                    p.addLine(to: CGPoint(x: w * 0.56, y: h * 0.48))
-                    p.addLine(to: CGPoint(x: w * 0.74, y: h * 0.72))
-                    p.addLine(to: CGPoint(x: w * 0.90, y: h * 0.60))
-                    p.addLine(to: CGPoint(x: w, y: h * 0.76))
+                    p.addLine(to: CGPoint(x: 0, y: h * 0.74))
+                    p.addLine(to: CGPoint(x: w * 0.22, y: h * 0.50))
+                    p.addLine(to: CGPoint(x: w * 0.42, y: h * 0.68))
+                    p.addLine(to: CGPoint(x: w * 0.66, y: h * 0.44))
+                    p.addLine(to: CGPoint(x: w * 0.86, y: h * 0.62))
+                    p.addLine(to: CGPoint(x: w, y: h * 0.72))
                     p.addLine(to: CGPoint(x: w, y: h))
                     p.closeSubpath()
                 }
-                .fill(Color.black.opacity(0.36))
+                .fill(theme.secondaryGlow.opacity(0.16))
+
+                // Foreground mountain ridge silhouette
+                Path { p in
+                    let w = g.size.width
+                    let h = g.size.height
+                    p.move(to: CGPoint(x: 0, y: h))
+                    p.addLine(to: CGPoint(x: 0, y: h * 0.80))
+                    p.addLine(to: CGPoint(x: w * 0.18, y: h * 0.58))
+                    p.addLine(to: CGPoint(x: w * 0.34, y: h * 0.76))
+                    p.addLine(to: CGPoint(x: w * 0.56, y: h * 0.52))
+                    p.addLine(to: CGPoint(x: w * 0.74, y: h * 0.74))
+                    p.addLine(to: CGPoint(x: w * 0.90, y: h * 0.62))
+                    p.addLine(to: CGPoint(x: w, y: h * 0.78))
+                    p.addLine(to: CGPoint(x: w, y: h))
+                    p.closeSubpath()
+                }
+                .fill(Color.black.opacity(0.42))
             }
         }
         .allowsHitTesting(false)

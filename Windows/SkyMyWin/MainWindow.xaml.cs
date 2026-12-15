@@ -6,6 +6,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using System.Windows.Media.Imaging;
 using QRCoder;
 using SkyMyWin.Services;
@@ -33,14 +34,14 @@ public partial class MainWindow : Window
     private HwndSource? _hwndSource;
     private DynamicIslandWindow? _islandWindow;
 
-    private static readonly (string Name, System.Windows.Media.Color Accent)[] AppAccentThemes =
+    private static readonly (string Name, System.Windows.Media.Color Accent, System.Windows.Media.Color Secondary)[] AppAccentThemes =
     {
-        ("Xanh Đại Dương", System.Windows.Media.Color.FromRgb(10, 132, 255)),
-        ("Tím Neon", System.Windows.Media.Color.FromRgb(139, 92, 246)),
-        ("Ngọc Lục Bảo", System.Windows.Media.Color.FromRgb(16, 185, 129)),
-        ("Hoàng Hôn", System.Windows.Media.Color.FromRgb(249, 115, 22)),
-        ("Hồng Sakura", System.Windows.Media.Color.FromRgb(236, 72, 153)),
-        ("Đỏ Ruby", System.Windows.Media.Color.FromRgb(239, 68, 68))
+        ("Xanh Đại Dương", System.Windows.Media.Color.FromRgb(10, 132, 255), System.Windows.Media.Color.FromRgb(56, 189, 248)),
+        ("Tím Neon", System.Windows.Media.Color.FromRgb(139, 92, 246), System.Windows.Media.Color.FromRgb(236, 72, 153)),
+        ("Ngọc Lục Bảo", System.Windows.Media.Color.FromRgb(16, 185, 129), System.Windows.Media.Color.FromRgb(45, 212, 191)),
+        ("Hoàng Hôn", System.Windows.Media.Color.FromRgb(249, 115, 22), System.Windows.Media.Color.FromRgb(250, 204, 21)),
+        ("Hồng Sakura", System.Windows.Media.Color.FromRgb(236, 72, 153), System.Windows.Media.Color.FromRgb(168, 85, 247)),
+        ("Đỏ Ruby", System.Windows.Media.Color.FromRgb(239, 68, 68), System.Windows.Media.Color.FromRgb(251, 146, 60))
     };
     private int _accentThemeIndex;
     private int _currentMainTabIdx;
@@ -86,7 +87,10 @@ public partial class MainWindow : Window
 
         ComboIslandTheme.ItemsSource = DynamicIslandWindow.Themes.Select(t => t.Name).ToList();
         ComboIslandTheme.SelectedIndex = 0;
+        ComboIslandBorder.ItemsSource = DynamicIslandWindow.BorderEffectNames.ToList();
+        ComboIslandBorder.SelectedIndex = 0;
         EnsureIslandWindowVisible();
+        ApplyAccentTheme(_accentThemeIndex);
 
         LoadDisplayControls();
         RefreshClipboardList();
@@ -97,6 +101,7 @@ public partial class MainWindow : Window
 
         _skyLinkSvc.Start();
         SelectMainTab(0);
+        AnimatePopupOpen();
     }
 
     protected override void OnSourceInitialized(EventArgs e)
@@ -153,7 +158,7 @@ public partial class MainWindow : Window
         _trayIcon = new System.Windows.Forms.NotifyIcon
         {
             Icon = icon ?? System.Drawing.SystemIcons.Application,
-            Text = "SkyMyMac for Windows v2.0.0",
+            Text = "SkyMyMac for Windows v2.1.0",
             Visible = true
         };
 
@@ -172,11 +177,46 @@ public partial class MainWindow : Window
         };
     }
 
+    private void AnimatePopupOpen()
+    {
+        RootGrid.Opacity = 0;
+        RootSlide.Y = 18;
+        var ease = new BackEase { EasingMode = EasingMode.EaseOut, Amplitude = 0.24 };
+        RootGrid.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(220)));
+        RootSlide.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(18, 0, TimeSpan.FromMilliseconds(280)) { EasingFunction = ease });
+    }
+
+    private void HideAnimated()
+    {
+        var ease = new CubicEase { EasingMode = EasingMode.EaseIn };
+        var fade = new DoubleAnimation(0, TimeSpan.FromMilliseconds(150));
+        fade.Completed += (_, _) =>
+        {
+            Hide();
+            RootGrid.Opacity = 1;
+            RootSlide.Y = 0;
+        };
+        RootGrid.BeginAnimation(OpacityProperty, fade);
+        RootSlide.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(0, 12, TimeSpan.FromMilliseconds(150)) { EasingFunction = ease });
+    }
+
+    private static void AnimateTabReveal(UIElement panel)
+    {
+        if (panel.RenderTransform is not TranslateTransform tt)
+        {
+            tt = new TranslateTransform();
+            panel.RenderTransform = tt;
+        }
+        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+        panel.BeginAnimation(OpacityProperty, new DoubleAnimation(0.25, 1.0, TimeSpan.FromMilliseconds(210)) { EasingFunction = ease });
+        tt.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(10, 0, TimeSpan.FromMilliseconds(230)) { EasingFunction = ease });
+    }
+
     private void ToggleWindowFromTray()
     {
         if (IsVisible && WindowState != WindowState.Minimized)
         {
-            Hide();
+            HideAnimated();
         }
         else
         {
@@ -184,6 +224,7 @@ public partial class MainWindow : Window
             WindowState = WindowState.Normal;
             if (!_isExpandedWindow) PositionNearTray();
             Activate();
+            AnimatePopupOpen();
         }
     }
 
@@ -193,6 +234,7 @@ public partial class MainWindow : Window
         WindowState = WindowState.Normal;
         if (!_isExpandedWindow) PositionNearTray();
         Activate();
+        AnimatePopupOpen();
         SelectMainTab(2);
         TxtClipSearch.Focus();
     }
@@ -244,7 +286,11 @@ public partial class MainWindow : Window
         PanelCleaner.Visibility = idx == 4 ? Visibility.Visible : Visibility.Collapsed;
 
         var ac = AppAccentThemes[_accentThemeIndex].Accent;
-        var activeBg = new SolidColorBrush(System.Windows.Media.Color.FromArgb(44, ac.R, ac.G, ac.B));
+        var sec = AppAccentThemes[_accentThemeIndex].Secondary;
+        var activeBg = new LinearGradientBrush(
+            System.Windows.Media.Color.FromArgb(62, ac.R, ac.G, ac.B),
+            System.Windows.Media.Color.FromArgb(32, sec.R, sec.G, sec.B),
+            45);
         var activeFg = new SolidColorBrush(ac);
         var mutedFg = new SolidColorBrush(System.Windows.Media.Color.FromRgb(152, 162, 179));
 
@@ -254,6 +300,16 @@ public partial class MainWindow : Window
             tabs[i].Background = i == idx ? activeBg : System.Windows.Media.Brushes.Transparent;
             tabs[i].Foreground = i == idx ? activeFg : mutedFg;
         }
+
+        UIElement activePanel = idx switch
+        {
+            0 => PanelDisplays,
+            1 => PanelSystem,
+            2 => PanelProductivity,
+            3 => PanelStartup,
+            _ => PanelCleaner
+        };
+        AnimateTabReveal(activePanel);
 
         if (idx == 1) RefreshTasksList();
         if (idx == 3) RefreshStartupList();
@@ -270,21 +326,30 @@ public partial class MainWindow : Window
             SysSubBtnPerf.Style = (Style)FindResource(sub == 0 ? "PrimaryBtn" : "SecondaryBtn");
             SysSubBtnPower.Style = (Style)FindResource(sub == 1 ? "PrimaryBtn" : "SecondaryBtn");
             SysSubBtnTasks.Style = (Style)FindResource(sub == 2 ? "PrimaryBtn" : "SecondaryBtn");
+            AnimateTabReveal(sub == 0 ? SysSubPerf : (sub == 1 ? SysSubPower : SysSubTasks));
             if (sub == 2) RefreshTasksList();
         }
     }
 
     // MARK: - Header Actions & Dynamic Island
 
+    private void ApplyAccentTheme(int idx)
+    {
+        var (name, ac, sec) = AppAccentThemes[idx];
+        Resources["AccentGradBrush"] = new LinearGradientBrush(ac, sec, 45);
+        AmbientStopLeft.Color = System.Windows.Media.Color.FromArgb(72, ac.R, ac.G, ac.B);
+        AmbientStopRight.Color = System.Windows.Media.Color.FromArgb(54, sec.R, sec.G, sec.B);
+        BtnHeaderTheme.ToolTip = $"Chủ đề hiện tại: {name}";
+        TxtBrightnessVal.Foreground = new SolidColorBrush(ac);
+        TxtCpuStat.Foreground = new SolidColorBrush(ac);
+    }
+
     private void BtnHeaderTheme_Click(object sender, RoutedEventArgs e)
     {
         _accentThemeIndex = (_accentThemeIndex + 1) % AppAccentThemes.Length;
-        var (name, ac) = AppAccentThemes[_accentThemeIndex];
-        BtnHeaderTheme.ToolTip = $"Chủ đề hiện tại: {name}";
+        ApplyAccentTheme(_accentThemeIndex);
         SelectMainTab(_currentMainTabIdx);
-        TxtBrightnessVal.Foreground = new SolidColorBrush(ac);
-        TxtCpuStat.Foreground = new SolidColorBrush(ac);
-        _islandWindow?.ShowBanner($"🎨 Đã đổi chủ đề: {name}");
+        _islandWindow?.ShowBanner($"🎨 Đã đổi chủ đề: {AppAccentThemes[_accentThemeIndex].Name}");
     }
 
     private void EnsureIslandWindowVisible()
@@ -328,6 +393,12 @@ public partial class MainWindow : Window
     {
         if (!IsLoaded || ComboIslandTheme.SelectedIndex < 0) return;
         _islandWindow?.SetThemeIndex(ComboIslandTheme.SelectedIndex);
+    }
+
+    private void ComboIslandBorder_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (!IsLoaded || ComboIslandBorder.SelectedIndex < 0) return;
+        _islandWindow?.SetBorderEffectIndex(ComboIslandBorder.SelectedIndex);
     }
 
     private void BtnHeaderClipboard_Click(object sender, RoutedEventArgs e) => SelectMainTab(2);
@@ -863,7 +934,7 @@ public partial class MainWindow : Window
     private void BtnServicesInfo_Click(object sender, RoutedEventArgs e)
     {
         System.Windows.MessageBox.Show(
-            "SkyMyMac for Windows v2.0.0 — BIG UPDATE\nTác giả: Doanh\n\n• Box Zalo Hỗ Trợ: https://zalo.me/g/ds7ajncilihx3uzd1syg\n• Zalo Tư Vấn: 08 6832 6832\n• Chuyên: Tài khoản AI, Đồ họa, Cloud, Phần mềm bản quyền.",
+            "SkyMyMac for Windows v2.1.0 — Motion & Neon Glass Overhaul\nTác giả: Doanh\n\n• Box Zalo Hỗ Trợ: https://zalo.me/g/ds7ajncilihx3uzd1syg\n• Zalo Tư Vấn: 08 6832 6832\n• Chuyên: Tài khoản AI, Đồ họa, Cloud, Phần mềm bản quyền.",
             "Giới thiệu & Dịch vụ TK",
             MessageBoxButton.OK,
             MessageBoxImage.Information);

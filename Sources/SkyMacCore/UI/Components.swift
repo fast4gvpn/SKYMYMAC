@@ -38,9 +38,21 @@ public struct HeaderBar: View {
     public var body: some View {
         VStack(spacing: 4) {
             HStack(spacing: 7) {
-                Image(systemName: "sparkles.rectangle.stack.fill")
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundColor(Tone.accent)
+                ZStack {
+                    RoundedRectangle(cornerRadius: 7.5, style: .continuous)
+                        .fill(
+                            LinearGradient(
+                                colors: [theme.colorTheme.color, theme.colorTheme.gradientEnd],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            )
+                        )
+                        .frame(width: 24, height: 24)
+                        .shadow(color: theme.colorTheme.color.opacity(0.45), radius: 5, y: 1)
+                    Image(systemName: "sparkles.rectangle.stack.fill")
+                        .font(.system(size: 12.5, weight: .bold))
+                        .foregroundColor(.white)
+                }
 
                 VStack(alignment: .leading, spacing: 0) {
                     Text("SkyMyMac")
@@ -330,6 +342,8 @@ public struct HeaderBar: View {
 
 public struct TopTabBar: View {
     @Binding var selectedTab: Int
+    @Namespace private var tabNS
+    @State private var hoveredTab: Int? = nil
 
     public init(selectedTab: Binding<Int>) {
         self._selectedTab = selectedTab
@@ -348,29 +362,62 @@ public struct TopTabBar: View {
     public var body: some View {
         HStack(spacing: 4) {
             ForEach(tabs, id: \.id) { tab in
-                Button(action: { selectedTab = tab.id }) {
-                    VStack(spacing: 3) {
-                        Image(systemName: tab.icon)
-                            .font(.system(size: FS.body, weight: .medium))
-                        Text(tab.title)
-                            .font(.system(size: FS.caption, weight: .medium))
-                            .lineLimit(1)
+                let isSelected = selectedTab == tab.id
+                let isHovered = hoveredTab == tab.id
+                Button(action: {
+                    withAnimation(.spring(response: 0.34, dampingFraction: 0.74)) {
+                        selectedTab = tab.id
+                    }
+                }) {
+                    ZStack {
+                        if isSelected {
+                            RoundedRectangle(cornerRadius: Rad.sm + 2, style: .continuous)
+                                .fill(
+                                    LinearGradient(
+                                        colors: [Tone.accent.opacity(0.24), Tone.gradientEnd.opacity(0.14)],
+                                        startPoint: .topLeading,
+                                        endPoint: .bottomTrailing
+                                    )
+                                )
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: Rad.sm + 2, style: .continuous)
+                                        .stroke(
+                                            LinearGradient(
+                                                colors: [Tone.accent.opacity(0.55), Tone.gradientEnd.opacity(0.30)],
+                                                startPoint: .topLeading,
+                                                endPoint: .bottomTrailing
+                                            ),
+                                            lineWidth: 1.0
+                                        )
+                                )
+                                .shadow(color: Tone.accent.opacity(0.28), radius: 6, y: 1)
+                                .matchedGeometryEffect(id: "mainActiveTabPill", in: tabNS)
+                        } else if isHovered {
+                            RoundedRectangle(cornerRadius: Rad.sm + 2, style: .continuous)
+                                .fill(Color.primary.opacity(0.06))
+                        }
+
+                        VStack(spacing: 3) {
+                            Image(systemName: tab.icon)
+                                .font(.system(size: FS.body, weight: isSelected ? .bold : .medium))
+                                .scaleEffect(isSelected ? 1.06 : 1.0)
+                            Text(tab.title)
+                                .font(.system(size: FS.caption, weight: isSelected ? .semibold : .medium))
+                                .lineLimit(1)
+                        }
+                        .padding(.vertical, 6)
                     }
                     .frame(maxWidth: .infinity)
-                    .padding(.vertical, 6)
-                    .background(
-                        RoundedRectangle(cornerRadius: Rad.sm, style: .continuous)
-                            .fill(selectedTab == tab.id ? Tone.accent.opacity(0.16) : Color.clear)
-                    )
-                    .foregroundColor(selectedTab == tab.id ? Tone.accent : Tone.muted)
+                    .foregroundColor(isSelected ? Tone.accent : (isHovered ? .primary : Tone.muted))
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .contentShape(Rectangle())
+                .onHover { hoveredTab = $0 ? tab.id : (hoveredTab == tab.id ? nil : hoveredTab) }
             }
         }
         .padding(.horizontal, 10)
-        .padding(.bottom, 6)
+        .padding(.bottom, 7)
     }
 }
 

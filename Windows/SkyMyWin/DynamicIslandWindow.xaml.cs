@@ -8,6 +8,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using SkyMyWin.Services;
 
 namespace SkyMyWin;
@@ -18,7 +19,14 @@ public sealed class WinIslandTodoItem
     public bool IsDone { get; set; }
 }
 
-public sealed record WinIslandTheme(string Id, string Name, string AccentHex, string SecondaryHex, string BgHex, string GlowHex);
+public sealed record WinIslandTheme(
+    string Id,
+    string Name,
+    string AccentHex,
+    string SecondaryHex,
+    string TertiaryHex,
+    string BgStartHex,
+    string BgEndHex);
 
 public partial class DynamicIslandWindow : Window
 {
@@ -44,20 +52,28 @@ public partial class DynamicIslandWindow : Window
     private const byte VK_MEDIA_PLAY_PAUSE = 0xB3;
     private const uint KEYEVENTF_KEYUP = 0x0002;
 
+    public static readonly string[] BorderEffectNames =
+    {
+        "Viền Neon Xoay",
+        "Nhịp Bass",
+        "Cực Quang",
+        "Kính Lỏng"
+    };
+
     public static readonly WinIslandTheme[] Themes =
     {
-        new("neonPulse", "Neon Pulse", "#0A84FF", "#7CD4FD", "#E8101319", "#0A84FF"),
-        new("auroraWave", "Aurora Wave", "#32D583", "#38BDF8", "#E80B1A18", "#32D583"),
-        new("cyberBass", "Cyber Bass", "#EC4899", "#8B5CF6", "#EA170E22", "#EC4899"),
-        new("sunsetGlow", "Sunset Glow", "#F97316", "#FACC15", "#EA1E140E", "#F97316"),
-        new("oceanDeep", "Ocean Deep", "#0EA5E9", "#2DD4BF", "#EB0B1722", "#0EA5E9"),
-        new("sakuraNight", "Sakura Night", "#F472B6", "#FBCFE8", "#EA1D111A", "#F472B6"),
-        new("starlight", "Starlight", "#A78BFA", "#E0E7FF", "#EB111324", "#A78BFA"),
-        new("matrixGlow", "Matrix Glow", "#22C55E", "#86EFAC", "#EE09160D", "#22C55E"),
-        new("fireBeat", "Fire Beat", "#EF4444", "#FB923C", "#EB1E0F0F", "#EF4444"),
-        new("afterDark", "After Dark", "#6366F1", "#C084FC", "#F0090B16", "#6366F1"),
-        new("liquidGlass", "Liquid Glass", "#38BDF8", "#E0F2FE", "#CC1B2432", "#38BDF8"),
-        new("monochromePro", "Monochrome Pro", "#E4E7EC", "#98A2B3", "#EE14161A", "#98A2B3")
+        new("neonPulse", "Neon Pulse", "#FF2EC4", "#14F1FF", "#9D4EDD", "#EA170826", "#E6081D2B"),
+        new("auroraWave", "Aurora Wave", "#22F5A8", "#38BDF8", "#A855F7", "#EA081E1A", "#E6150B29"),
+        new("cyberBass", "Cyber Bass", "#9D4EDD", "#FF2E93", "#0AF5FF", "#EC17092B", "#E807162E"),
+        new("sunsetGlow", "Sunset Glow", "#FF7A2E", "#FFD639", "#FF3D8B", "#EC26100C", "#E820081C"),
+        new("oceanDeep", "Ocean Deep", "#14C8FF", "#2DD4BF", "#3B82F6", "#EC071626", "#E806202B"),
+        new("sakuraNight", "Sakura Night", "#FF74B8", "#FFD1E8", "#B45CFF", "#EC240C1E", "#E8140924"),
+        new("starlight", "Starlight", "#BCCEFF", "#FFFFFF", "#7C83FF", "#EE0A0D20", "#EA060814"),
+        new("matrixGlow", "Matrix Glow", "#22F56B", "#86EFAC", "#10B981", "#EE061A0D", "#EA040D08"),
+        new("fireBeat", "Fire Beat", "#FF4229", "#FFC824", "#FF7B1C", "#EC260A07", "#E81B0709"),
+        new("afterDark", "After Dark", "#7C91FF", "#D26BFF", "#38BDF8", "#F00A0C20", "#EC180E2B"),
+        new("liquidGlass", "Liquid Glass", "#4CC9F0", "#E0F2FE", "#3A86FF", "#D6162232", "#CE1C2A3E"),
+        new("monochromePro", "Monochrome Pro", "#F1F5F9", "#94A3B8", "#CBD5E1", "#EE12141A", "#EA1C2029")
     };
 
     private static readonly HttpClient SharedHttp = new() { Timeout = TimeSpan.FromSeconds(4) };
@@ -73,13 +89,16 @@ public partial class DynamicIslandWindow : Window
     private readonly ObservableCollection<WinIslandTodoItem> _todos = new();
     private string[] _droppedFiles = Array.Empty<string>();
     private int _themeIndex;
+    private int _borderEffectIndex; // 0: Neon Orbit, 1: Bass Pulse, 2: Aurora, 3: Liquid Minimal
     private bool _isExpanded;
     private bool _isPinned;
     private bool _hasMedia;
     private string _currentTrackKey = "";
     private List<string> _lyricsLines = new();
     private int _lyricStep;
-    private int _animTick;
+    private double _animPhase;
+    private readonly double[] _smoothBars = { 5, 8, 6, 5 };
+    private double _discAngle;
     private int _countdownSeconds;
     private bool _isBreakPhase;
     private bool? _lastChargingState;
@@ -88,6 +107,7 @@ public partial class DynamicIslandWindow : Window
     public event Action? OcrRequested;
 
     public int ThemeIndex => _themeIndex;
+    public int BorderEffectIndex => _borderEffectIndex;
 
     public DynamicIslandWindow()
     {
@@ -95,13 +115,14 @@ public partial class DynamicIslandWindow : Window
         ListTodos.ItemsSource = _todos;
         LoadNotesAndTodos();
 
-        _animTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(180) };
-        _animTimer.Tick += (_, _) => TickVisualizer();
+        // Silky ~30 FPS smoothly lerped visualizer & reactive glow loop
+        _animTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(33) };
+        _animTimer.Tick += (_, _) => TickSmoothVisualizer();
 
         _pollTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         _pollTimer.Tick += (_, _) => TickSecond();
 
-        _collapseTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(420) };
+        _collapseTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(380) };
         _collapseTimer.Tick += (_, _) =>
         {
             _collapseTimer.Stop();
@@ -109,17 +130,19 @@ public partial class DynamicIslandWindow : Window
                 SetExpanded(false);
         };
 
-        _bannerTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(3.5) };
+        _bannerTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(3.6) };
         _bannerTimer.Tick += (_, _) =>
         {
             _bannerTimer.Stop();
-            BannerBar.Visibility = Visibility.Collapsed;
+            HideBannerAnimated();
         };
 
         Loaded += (_, _) =>
         {
             PositionTopCenter();
             ApplyTheme(_themeIndex);
+            StartNeonBorderSpinAnimation();
+            PlayIslandEntranceAnimation();
             _animTimer.Start();
             _pollTimer.Start();
         };
@@ -133,6 +156,34 @@ public partial class DynamicIslandWindow : Window
         };
     }
 
+    private void PlayIslandEntranceAnimation()
+    {
+        OuterShell.Opacity = 0;
+        ShellScale.ScaleX = 0.72;
+        ShellScale.ScaleY = 0.55;
+        var ease = new BackEase { EasingMode = EasingMode.EaseOut, Amplitude = 0.35 };
+        OuterShell.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(320)));
+        ShellScale.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(0.72, 1.0, TimeSpan.FromMilliseconds(420)) { EasingFunction = ease });
+        ShellScale.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(0.55, 1.0, TimeSpan.FromMilliseconds(420)) { EasingFunction = ease });
+    }
+
+    private void StartNeonBorderSpinAnimation()
+    {
+        var spin = new DoubleAnimation(0, 360, TimeSpan.FromSeconds(_borderEffectIndex == 0 ? 3.8 : 9.0))
+        {
+            RepeatBehavior = RepeatBehavior.Forever
+        };
+        if (_borderEffectIndex == 0 || _borderEffectIndex == 2)
+        {
+            BorderSpinTransform.BeginAnimation(RotateTransform.AngleProperty, spin);
+        }
+        else
+        {
+            BorderSpinTransform.BeginAnimation(RotateTransform.AngleProperty, null);
+            BorderSpinTransform.Angle = 35;
+        }
+    }
+
     public void PositionTopCenter()
     {
         var screen = System.Windows.Forms.Screen.PrimaryScreen?.Bounds
@@ -140,13 +191,32 @@ public partial class DynamicIslandWindow : Window
         double dpiScale = PresentationSource.FromVisual(this)?.CompositionTarget?.TransformFromDevice.M11 ?? 1.0;
         double screenWidthDip = screen.Width * dpiScale;
         Left = (screenWidthDip - Width) / 2.0;
-        Top = 4;
+        Top = 2;
     }
 
     public void SetThemeIndex(int index)
     {
         _themeIndex = ((index % Themes.Length) + Themes.Length) % Themes.Length;
         ApplyTheme(_themeIndex);
+        PulseShellPop();
+    }
+
+    public void SetBorderEffectIndex(int index)
+    {
+        _borderEffectIndex = ((index % BorderEffectNames.Length) + BorderEffectNames.Length) % BorderEffectNames.Length;
+        ApplyTheme(_themeIndex);
+        StartNeonBorderSpinAnimation();
+        PulseShellPop();
+    }
+
+    private void PulseShellPop()
+    {
+        var anim = new DoubleAnimation(1.035, 1.0, TimeSpan.FromMilliseconds(260))
+        {
+            EasingFunction = new BackEase { EasingMode = EasingMode.EaseOut, Amplitude = 0.25 }
+        };
+        ShellScale.BeginAnimation(ScaleTransform.ScaleXProperty, anim);
+        ShellScale.BeginAnimation(ScaleTransform.ScaleYProperty, anim);
     }
 
     public void UpdateSystemTelemetry(SystemSnapshot snap)
@@ -170,39 +240,106 @@ public partial class DynamicIslandWindow : Window
     {
         TxtBanner.Text = message;
         BannerBar.Visibility = Visibility.Visible;
+        var ease = new BackEase { EasingMode = EasingMode.EaseOut, Amplitude = 0.28 };
+        BannerBar.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(240)));
+        BannerSlide.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(-8, 0, TimeSpan.FromMilliseconds(260)) { EasingFunction = ease });
         _bannerTimer.Stop();
         _bannerTimer.Start();
+    }
+
+    private void HideBannerAnimated()
+    {
+        var fade = new DoubleAnimation(0, TimeSpan.FromMilliseconds(200));
+        fade.Completed += (_, _) => BannerBar.Visibility = Visibility.Collapsed;
+        BannerBar.BeginAnimation(OpacityProperty, fade);
     }
 
     private void ApplyTheme(int idx)
     {
         var t = Themes[idx];
-        var accent = ParseBrush(t.AccentHex);
-        var sec = ParseBrush(t.SecondaryHex);
-        var bg = ParseBrush(t.BgHex);
+        var c1 = ParseColor(t.AccentHex);
+        var c2 = ParseColor(t.SecondaryHex);
+        var c3 = ParseColor(t.TertiaryHex);
 
-        OuterShell.Background = bg;
-        OuterShell.BorderBrush = new SolidColorBrush(System.Windows.Media.Color.FromArgb(145, accent.Color.R, accent.Color.G, accent.Color.B));
-        ShellGlow.Color = accent.Color;
-        BtnMediaPlayPause.Background = accent;
+        BgStop1.Color = ParseColor(t.BgStartHex);
+        BgStop2.Color = ParseColor(t.BgEndHex);
+
+        if (_borderEffectIndex == 3) // Liquid Minimal
+        {
+            RimStop1.Color = System.Windows.Media.Color.FromArgb(120, 255, 255, 255);
+            RimStop2.Color = System.Windows.Media.Color.FromArgb(40, 255, 255, 255);
+            RimStop3.Color = System.Windows.Media.Color.FromArgb(95, c1.R, c1.G, c1.B);
+            RimStop4.Color = System.Windows.Media.Color.FromArgb(120, 255, 255, 255);
+            OuterShell.BorderThickness = new Thickness(1.1);
+            ShellGlow.Opacity = 0.25;
+            ShellGlow.BlurRadius = 12;
+        }
+        else
+        {
+            RimStop1.Color = c1;
+            RimStop2.Color = c2;
+            RimStop3.Color = c3;
+            RimStop4.Color = c1;
+            OuterShell.BorderThickness = new Thickness(_borderEffectIndex == 0 ? 1.85 : 1.5);
+            ShellGlow.Color = c1;
+            ShellGlow.Opacity = 0.62;
+            ShellGlow.BlurRadius = 22;
+        }
+
+        var accentBrush = new SolidColorBrush(c1);
+        var secBrush = new SolidColorBrush(c2);
+        var playGrad = new LinearGradientBrush(c1, c2, 45);
+        BtnMediaPlayPause.Background = playGrad;
         BtnCycleTheme.Content = $"🎨 {t.Name}";
+        BtnCycleBorder.Content = _borderEffectIndex switch
+        {
+            0 => "◎ Neon",
+            1 => "〰 Bass",
+            2 => "✦ Aurora",
+            _ => "💧 Glass"
+        };
 
-        EqL1.Background = accent; EqL2.Background = sec; EqL3.Background = accent; EqL4.Background = sec;
-        EqR1.Background = sec; EqR2.Background = accent; EqR3.Background = sec; EqR4.Background = accent;
+        EqL1.Background = accentBrush; EqL2.Background = secBrush; EqL3.Background = accentBrush; EqL4.Background = secBrush;
+        EqR1.Background = secBrush; EqR2.Background = accentBrush; EqR3.Background = secBrush; EqR4.Background = accentBrush;
     }
 
-    private static SolidColorBrush ParseBrush(string hex)
-    {
-        var c = (System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString(hex);
-        return new SolidColorBrush(c);
-    }
+    private static System.Windows.Media.Color ParseColor(string hex) =>
+        (System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString(hex);
 
     private void SetExpanded(bool expand)
     {
+        if (_isExpanded == expand) return;
         _isExpanded = expand;
-        OuterShell.Width = expand ? 432 : 316;
-        OuterShell.CornerRadius = new CornerRadius(expand ? 22 : 20);
-        ExpandedPanel.Visibility = expand ? Visibility.Visible : Visibility.Collapsed;
+
+        double targetWidth = expand ? 452 : 320;
+        var widthAnim = new DoubleAnimation
+        {
+            To = targetWidth,
+            Duration = TimeSpan.FromMilliseconds(expand ? 350 : 270),
+            EasingFunction = expand
+                ? new BackEase { EasingMode = EasingMode.EaseOut, Amplitude = 0.22 }
+                : new CubicEase { EasingMode = EasingMode.EaseInOut }
+        };
+        OuterShell.BeginAnimation(WidthProperty, widthAnim);
+        OuterShell.CornerRadius = new CornerRadius(expand ? 24 : 20);
+
+        if (expand)
+        {
+            ExpandedPanel.Visibility = Visibility.Visible;
+            var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+            ExpandedPanel.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(260)) { EasingFunction = ease });
+            ExpandedSlide.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(-10, 0, TimeSpan.FromMilliseconds(300)) { EasingFunction = ease });
+        }
+        else
+        {
+            var fade = new DoubleAnimation(0, TimeSpan.FromMilliseconds(150));
+            fade.Completed += (_, _) =>
+            {
+                if (!_isExpanded) ExpandedPanel.Visibility = Visibility.Collapsed;
+            };
+            ExpandedPanel.BeginAnimation(OpacityProperty, fade);
+            ExpandedSlide.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(-6, TimeSpan.FromMilliseconds(150)));
+        }
     }
 
     private void Island_MouseEnter(object sender, System.Windows.Input.MouseEventArgs e)
@@ -220,25 +357,41 @@ public partial class DynamicIslandWindow : Window
         }
     }
 
-    private void TickVisualizer()
+    private void TickSmoothVisualizer()
     {
-        _animTick++;
-        double[] leftBars = new double[4];
+        _animPhase += _hasMedia ? 0.16 : 0.05;
+        double beat = 0.5 + 0.5 * Math.Sin(_animPhase * 1.45) * Math.Cos(_animPhase * 0.65);
+
         for (int i = 0; i < 4; i++)
         {
-            if (_hasMedia)
-            {
-                double wave = Math.Sin(_animTick * 0.55 + i * 1.15) * 0.5 + 0.5;
-                double drop = Math.Cos(_animTick * 0.28 + i * 0.7) * 0.35 + 0.65;
-                leftBars[i] = 4 + (wave * drop) * 12;
-            }
-            else
-            {
-                leftBars[i] = 4 + (i % 2 == 0 ? 1.5 : 3.0);
-            }
+            double target = _hasMedia
+                ? 4.0 + (0.5 + 0.5 * Math.Sin(_animPhase * 1.8 + i * 1.25)) * (0.45 + beat * 0.55) * 13.0
+                : 4.5 + Math.Sin(_animPhase + i * 0.9) * 1.5;
+            _smoothBars[i] += (target - _smoothBars[i]) * 0.28;
         }
-        EqL1.Height = leftBars[0]; EqL2.Height = leftBars[1]; EqL3.Height = leftBars[2]; EqL4.Height = leftBars[3];
-        EqR1.Height = leftBars[3]; EqR2.Height = leftBars[2]; EqR3.Height = leftBars[1]; EqR4.Height = leftBars[0];
+
+        EqL1.Height = _smoothBars[0]; EqL2.Height = _smoothBars[1]; EqL3.Height = _smoothBars[2]; EqL4.Height = _smoothBars[3];
+        EqR1.Height = _smoothBars[3]; EqR2.Height = _smoothBars[2]; EqR3.Height = _smoothBars[1]; EqR4.Height = _smoothBars[0];
+
+        // Breathing / Bass-Reactive Neon Glow Halo
+        if (_borderEffectIndex != 3)
+        {
+            double baseBlur = _isExpanded ? 24 : 16;
+            ShellGlow.BlurRadius = baseBlur + (_hasMedia ? beat * 12 : Math.Sin(_animPhase * 0.6) * 4);
+            ShellGlow.Opacity = _hasMedia ? (0.52 + beat * 0.38) : (_isExpanded ? 0.55 : 0.36);
+        }
+
+        // Smooth spinning music badge while playing
+        if (_hasMedia)
+        {
+            _discAngle = (_discAngle + 2.4) % 360.0;
+            DiscSpinTransform.Angle = _discAngle;
+        }
+        else if (Math.Abs(_discAngle) > 0.1)
+        {
+            _discAngle = 0;
+            DiscSpinTransform.Angle = 0;
+        }
     }
 
     private void TickSecond()
@@ -273,7 +426,7 @@ public partial class DynamicIslandWindow : Window
 
         PollActiveMediaWindow();
 
-        if (_hasMedia && _lyricsLines.Count > 0 && _animTick % 16 == 0)
+        if (_hasMedia && _lyricsLines.Count > 0 && DateTime.Now.Second % 4 == 0)
         {
             _lyricStep = (_lyricStep + 1) % _lyricsLines.Count;
             TxtLyricLine.Text = "♪ " + _lyricsLines[_lyricStep];
@@ -331,7 +484,7 @@ public partial class DynamicIslandWindow : Window
         if (!string.IsNullOrEmpty(foundTitle))
         {
             _hasMedia = true;
-            TxtCompactIcon.Text = foundApp == "YouTube" ? "▶" : "🎵";
+            TxtCompactIcon.Text = foundApp == "YouTube" ? "💿" : "🎵";
             TxtCompactTitle.Text = foundTitle;
             TxtMediaTitle.Text = foundTitle;
             TxtMediaArtist.Text = foundArtist ?? foundApp ?? "Đang phát";
@@ -394,10 +547,12 @@ public partial class DynamicIslandWindow : Window
         keybd_event(vk, 0, KEYEVENTF_KEYUP, UIntPtr.Zero);
     }
 
-    private void BtnCycleTheme_Click(object sender, RoutedEventArgs e)
+    private void BtnCycleTheme_Click(object sender, RoutedEventArgs e) => SetThemeIndex(_themeIndex + 1);
+
+    private void BtnCycleBorder_Click(object sender, RoutedEventArgs e)
     {
-        _themeIndex = (_themeIndex + 1) % Themes.Length;
-        ApplyTheme(_themeIndex);
+        SetBorderEffectIndex(_borderEffectIndex + 1);
+        ShowBanner($"✨ Hiệu ứng viền: {BorderEffectNames[_borderEffectIndex]}");
     }
 
     private void BtnStartTimer_Click(object sender, RoutedEventArgs e)
@@ -445,6 +600,7 @@ public partial class DynamicIslandWindow : Window
         {
             e.Effects = System.Windows.DragDropEffects.Copy;
             SetExpanded(true);
+            PulseShellPop();
             ShowBanner("📂 Thả tệp vào đây để Đổi đuôi / Nén tức thì!");
         }
         else
@@ -456,7 +612,7 @@ public partial class DynamicIslandWindow : Window
 
     private void Island_DragLeave(object sender, System.Windows.DragEventArgs e)
     {
-        BannerBar.Visibility = Visibility.Collapsed;
+        HideBannerAnimated();
     }
 
     private void Island_Drop(object sender, System.Windows.DragEventArgs e)
@@ -469,6 +625,7 @@ public partial class DynamicIslandWindow : Window
             TxtDropCount.Text = $"📂 Đã nhận {files.Length} tệp — Chọn thao tác:";
             DropActionBar.Visibility = Visibility.Visible;
             SetExpanded(true);
+            PulseShellPop();
         }
     }
 

@@ -4,6 +4,24 @@ Tài liệu này ghi nhận toàn bộ tính năng mới, bản sửa lỗi và 
 
 ---
 
+## v2.1.0 (2026-12-16) — Đại Tu Hiệu Ứng Animation 120 FPS, Viền Neon Xoay & Giao Diện Kính Lỏng (macOS & Windows) ✨
+### 🏝️ Dynamic Island `SkyIsland` Siêu Mượt & Viền Neon Xoay 360° (macOS)
+- **Cơ chế Canvas cố định 60–120 FPS ProMotion:** Loại bỏ việc resize khung `NSWindow` gây giật khi bung/thu gọn — mọi thao tác mở rộng, thu gọn về tai thỏ, mở ghi chú, thả tệp hay hiện banner đều morph trực tiếp bằng Spring Physics mượt mà, hào quang tỏa viền không bao giờ bị cắt cạnh.
+- **4 Chế độ Hiệu ứng Viền & Ánh sáng (`IslandBorderEffect`):** **Viền Neon Xoay 360° (`Neon Orbit`)**, **Sóng Nhún Theo Bass (`Bass Pulse`)**, **Cực Quang Aurora (`Aurora Flow`)** và **Kính Lỏng Tối Giản (`Liquid Minimal`)** — kèm 2 quầng sáng Aurora trôi bên trong kính, ánh sáng specular trên đỉnh và bầu trời sao lấp lánh ở các skin phong cảnh.
+- **Sóng nhạc & Bìa nhạc sống động hơn:** Tăng tần số vật lý sóng nhạc, thêm quầng sáng ambient phía sau ảnh bìa album, hiệu ứng trượt dọc từng câu lời bài hát Karaoke, thanh tua neon phát sáng và nút bấm nảy đàn hồi khi rê/bấm (`IslandTactileButtonStyle`).
+- **Bộ sưu tập 12 Chủ đề trực quan:** Thay menu thả đơn điệu bằng lưới 12 ô xem trước màu & viền neon thực tế ngay trong tab *Tiện ích* + nút đổi nhanh cả Theme và Hiệu ứng viền ngay trên Tai Thỏ.
+
+### 🎨 Nâng cấp Toàn Bộ Giao Diện Ứng Dụng macOS
+- **Nền hào quang Aurora theo Theme** ở phần đầu cửa sổ, tự chuyển sắc mượt mà khi đổi màu chủ đạo.
+- **Thanh Tab & Sub-Tab trượt chất lỏng (`matchedGeometryEffect` Spring):** Hiệu ứng viên thuốc trượt mượt giữa 5 Tab chính và các Tab con trong *Hệ thống* & *Dọn dẹp*, kèm chuyển cảnh nội dung mượt mà.
+- **Thẻ kính tương tác (`InteractiveGlassCard`):** Thêm ánh kính specular phía trên và viền sáng Neon dịu nhẹ khi rê chuột qua từng thẻ; chip chọn & nút chính chuyển sang dải màu Gradient có bóng tỏa nhẹ.
+
+### 🪟 Đại Tu Animation & Giao Diện cho Windows (`SkyMyMac-Windows-x64.exe` v2.1.0)
+- **Windows Dynamic Island 60 FPS:** Bung/thu gọn đàn hồi `BackEase` / `CubicEase`, **viền Neon 4 sắc xoay 360° liên tục** kèm hào quang thở theo nhịp nhạc, 4 chế độ hiệu ứng viền chọn trực tiếp trên đảo hoặc trong app, sóng nhạc nội suy mượt 30 FPS và biểu tượng nhạc xoay khi phát.
+- **Giao diện Windows Popup & Tab mượt mà:** Cửa sổ chính trượt nổi đàn hồi khi mở từ khay hệ thống và thu gọn êm khi ẩn; chuyển đổi mượt giữa các tab (fade + slide), nền hào quang Aurora đổi sắc theo 6 Theme Gradient Accent và thẻ kính có viền sáng khi rê chuột.
+
+---
+
 ## v2.0.0 (2026-12-15) — BIG UPDATE Toàn Diện cho macOS & Windows 🚀
 ### 🏝️ Dynamic Island `SkyIsland` Thế Hệ Mới (macOS & Windows)
 - **12 Chủ đề ánh sáng & Skin phong cảnh (`Neon Pulse`, `Aurora Wave`, `Cyber Bass`, `Sunset Glow`, `Ocean Deep`, `Sakura Night`, `Starlight`, `Matrix Glow`, `Fire Beat`, `After Dark` phong cảnh đêm, `Liquid Glass`, `Monochrome Pro`):** Đổi nhanh 1 chạm ngay trên đảo hoặc trong tab *Tiện ích*, kèm viền sáng neon và sóng nhạc 5 cột nhún theo nhịp bass/drop đối xứng hai bên tai thỏ.

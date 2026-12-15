@@ -391,6 +391,13 @@ public final class DynamicIslandManager: ObservableObject, SkyModule {
         }
     }
 
+    @Published public var borderEffect: IslandBorderEffect {
+        didSet {
+            UserDefaults.standard.set(borderEffect.rawValue, forKey: "skymymac_island_border_effect")
+        }
+    }
+
+    @Published public private(set) var targetContentSize: CGSize = CGSize(width: 280, height: 34)
     @Published public private(set) var nowPlaying = NowPlayingState()
     @Published public private(set) var albumArtImage: NSImage?
     @Published public private(set) var lyricLines: [LyricLineItem] = []
@@ -497,6 +504,8 @@ public final class DynamicIslandManager: ObservableObject, SkyModule {
         }
         let rawTheme = UserDefaults.standard.string(forKey: "skymymac_island_theme") ?? ""
         self.visualTheme = IslandVisualTheme(rawValue: rawTheme) ?? .neonPulse
+        let rawBorder = UserDefaults.standard.string(forKey: "skymymac_island_border_effect") ?? ""
+        self.borderEffect = IslandBorderEffect(rawValue: rawBorder) ?? .neonOrbit
         if UserDefaults.standard.object(forKey: "skymymac_island_lock_activity") != nil {
             self.isLockScreenActivityEnabled = UserDefaults.standard.bool(forKey: "skymymac_island_lock_activity")
         } else {
@@ -709,7 +718,18 @@ public final class DynamicIslandManager: ObservableObject, SkyModule {
     public func cycleVisualTheme() {
         let all = IslandVisualTheme.allCases
         if let idx = all.firstIndex(of: visualTheme) {
-            visualTheme = all[(idx + 1) % all.count]
+            withAnimation(.spring(response: 0.42, dampingFraction: 0.78)) {
+                visualTheme = all[(idx + 1) % all.count]
+            }
+        }
+    }
+
+    public func cycleBorderEffect() {
+        let all = IslandBorderEffect.allCases
+        if let idx = all.firstIndex(of: borderEffect) {
+            withAnimation(.spring(response: 0.36, dampingFraction: 0.78)) {
+                borderEffect = all[(idx + 1) % all.count]
+            }
         }
     }
 
@@ -919,12 +939,16 @@ public final class DynamicIslandManager: ObservableObject, SkyModule {
         return (true, 184, screen.frame.midX, topInset)
     }
 
-    private static let shadowPadX: CGFloat = 12
-    private static let shadowPadBottom: CGFloat = 14
+    private static let shadowPadX: CGFloat = 28
+    private static let shadowPadBottom: CGFloat = 28
 
-    private func computeTargetRect() -> NSRect {
+    /// Computes both the fixed transparent canvas frame (centered on notch, zero resize jitter)
+    /// and the animated inner island content size so SwiftUI morphs at native 60–120 FPS ProMotion!
+    private func computeLayoutMetrics() -> (canvasRect: NSRect, contentSize: CGSize, shouldHideIdle: Bool) {
         let screen = NSScreen.screens.first(where: { $0.safeAreaInsets.top > 0 }) ?? NSScreen.main ?? NSScreen.screens.first
-        guard let screen else { return NSRect(x: 400, y: 800, width: 320, height: 48) }
+        guard let screen else {
+            return (NSRect(x: 400, y: 600, width: 580, height: 420), CGSize(width: 280, height: 34), false)
+        }
 
         let frame = screen.frame
         let geom = measureNotch(for: screen)
@@ -932,40 +956,43 @@ public final class DynamicIslandManager: ObservableObject, SkyModule {
         let s = CGFloat(islandScale)
         let cw = CGFloat(collapsedWidthScale)
         let gapW: CGFloat = hasNotch ? (geom.notchWidth + 8) : 0
-        // Keep expanded top bar flanking the physical notch instead of adding empty vertical space
         let topClearance: CGFloat = hasNotch ? max(6, (geom.topInset - 22) * 0.35) : 0
 
         if hasPhysicalNotch != hasNotch { hasPhysicalNotch = hasNotch }
         if abs(notchGapWidth - gapW) > 0.5 { notchGapWidth = gapW }
         if abs(notchTopClearance - topClearance) > 0.5 { notchTopClearance = topClearance }
 
-        let leftWingW: CGFloat = 96 * (1.0 + (cw - 1.0) * 1.15)
-        let rightWingW: CGFloat = 60 * (1.0 + (cw - 1.0) * 1.15)
-        let collapsedW: CGFloat = hasNotch ? (leftWingW + gapW + rightWingW) : (220 * (1.0 + (cw - 1.0) * 1.15))
-        let baseCollapsedH: CGFloat = hasNotch ? max(28, min(38, geom.topInset - 2)) : 30
-        // 1:3 height-to-width expansion ratio when resizing the collapsed island
-        let collapsedH: CGFloat = max(24, min(54, baseCollapsedH + (cw - 1.0) * 16.0))
-        let expandedW: CGFloat = max(410 * s, gapW + 224 * s)
-        var baseExpandedH: CGFloat = 152
-        if nowPlaying.hasSession && nowPlaying.durationSecs > 0 { baseExpandedH += 18 }
-        if showLyrics && currentLyricText != nil { baseExpandedH += 30 }
-        if activeTranslation != nil { baseExpandedH += 104 }
-        if activeBanner != nil { baseExpandedH += 34 }
-        if upcomingMeeting != nil { baseExpandedH += 24 }
-        if !droppedFiles.isEmpty { baseExpandedH += 56 }
-        if showQuickNotes { baseExpandedH += 126 }
+        let leftWingW: CGFloat = 104 * (1.0 + (cw - 1.0) * 1.15)
+        let rightWingW: CGFloat = 64 * (1.0 + (cw - 1.0) * 1.15)
+        let collapsedW: CGFloat = hasNotch ? (leftWingW + gapW + rightWingW) : (236 * (1.0 + (cw - 1.0) * 1.15))
+        let baseCollapsedH: CGFloat = hasNotch ? max(28, min(38, geom.topInset - 2)) : 32
+        let collapsedH: CGFloat = max(26, min(54, baseCollapsedH + (cw - 1.0) * 16.0))
+        let expandedW: CGFloat = max(424 * s, gapW + 236 * s)
+        var baseExpandedH: CGFloat = 160
+        if nowPlaying.hasSession && nowPlaying.durationSecs > 0 { baseExpandedH += 20 }
+        if showLyrics && currentLyricText != nil { baseExpandedH += 34 }
+        if activeTranslation != nil { baseExpandedH += 108 }
+        if activeBanner != nil { baseExpandedH += 38 }
+        if upcomingMeeting != nil { baseExpandedH += 26 }
+        if !droppedFiles.isEmpty { baseExpandedH += 60 }
+        if showQuickNotes { baseExpandedH += 132 }
         let expandedH: CGFloat = (baseExpandedH * s) + topClearance
 
         let shouldHide = (displayMode == .mediaOrHoverOnly && !shouldShowCompactMedia && !timerRunning && activeTranslation == nil && activeBanner == nil && !isExpanded)
-        let contentW = shouldHide ? max(120, gapW) : (isExpanded ? expandedW : collapsedW)
-        let contentH = shouldHide ? max(18, collapsedH - 8) : (isExpanded ? expandedH : collapsedH)
+        let contentW = shouldHide ? max(150, gapW) : (isExpanded ? expandedW : collapsedW)
+        let contentH = shouldHide ? max(22, collapsedH - 6) : (isExpanded ? expandedH : collapsedH)
 
-        let totalW = contentW + Self.shadowPadX * 2
-        let totalH = contentH + Self.shadowPadBottom
+        // Fixed generous transparent canvas eliminates AppKit window-frame resize stutter
+        // and guarantees outer neon bloom shadows are never clipped on any side!
+        let maxCanvasW = max(collapsedW, expandedW) + Self.shadowPadX * 2
+        let maxCanvasH = max(collapsedH, expandedH) + Self.shadowPadBottom + 24
+        let x = geom.notchCenterX - maxCanvasW / 2.0
+        let y = frame.maxY - maxCanvasH - (hasNotch ? 0 : 4)
+        return (NSRect(x: x, y: y, width: maxCanvasW, height: maxCanvasH), CGSize(width: contentW, height: contentH), shouldHide)
+    }
 
-        let x = geom.notchCenterX - totalW / 2.0
-        let y = frame.maxY - totalH - (hasNotch ? 0 : 4)
-        return NSRect(x: x, y: y, width: totalW, height: totalH)
+    private func computeTargetRect() -> NSRect {
+        computeLayoutMetrics().canvasRect
     }
 
     private func updateWindowGeometry(animated: Bool) {
@@ -985,21 +1012,29 @@ public final class DynamicIslandManager: ObservableObject, SkyModule {
                 return
             }
         }
-        let shouldHideIdle = (displayMode == .mediaOrHoverOnly && !shouldShowCompactMedia && !timerRunning && activeTranslation == nil && activeBanner == nil && !isExpanded)
-        if isHiddenIdle != shouldHideIdle { isHiddenIdle = shouldHideIdle }
-        let targetAlpha: CGFloat = shouldHideIdle ? 0.01 : 1.0
 
-        let rect = computeTargetRect()
+        let metrics = computeLayoutMetrics()
+        // Only resize the transparent backing canvas if needed (never animate NSWindow frame during hover morph!)
+        if abs(panel.frame.width - metrics.canvasRect.width) > 2 ||
+           abs(panel.frame.height - metrics.canvasRect.height) > 2 ||
+           abs(panel.frame.origin.x - metrics.canvasRect.origin.x) > 2 ||
+           abs(panel.frame.origin.y - metrics.canvasRect.origin.y) > 2 {
+            panel.setFrame(metrics.canvasRect, display: false)
+        }
+        panel.alphaValue = 1.0
+
+        let springAnim: Animation = isExpanded
+            ? .spring(response: 0.42, dampingFraction: 0.72, blendDuration: 0.12)
+            : .spring(response: 0.35, dampingFraction: 0.80, blendDuration: 0.10)
+
         if animated {
-            NSAnimationContext.runAnimationGroup { ctx in
-                ctx.duration = 0.40
-                ctx.timingFunction = CAMediaTimingFunction(controlPoints: 0.22, 1.0, 0.36, 1.0)
-                panel.animator().alphaValue = targetAlpha
-                panel.animator().setFrame(rect, display: true)
+            withAnimation(springAnim) {
+                if isHiddenIdle != metrics.shouldHideIdle { isHiddenIdle = metrics.shouldHideIdle }
+                targetContentSize = metrics.contentSize
             }
         } else {
-            panel.alphaValue = targetAlpha
-            panel.setFrame(rect, display: true)
+            if isHiddenIdle != metrics.shouldHideIdle { isHiddenIdle = metrics.shouldHideIdle }
+            targetContentSize = metrics.contentSize
         }
     }
 
@@ -1016,7 +1051,7 @@ public final class DynamicIslandManager: ObservableObject, SkyModule {
         pollTimer = pTimer
 
         animTimer?.invalidate()
-        let aTimer = Timer(timeInterval: 0.16, repeats: true) { [weak self] _ in
+        let aTimer = Timer(timeInterval: 0.06, repeats: true) { [weak self] _ in
             Task { @MainActor [weak self] in
                 self?.tickPlaybackAndEQ()
             }
@@ -1723,7 +1758,7 @@ public final class DynamicIslandManager: ObservableObject, SkyModule {
 
 // MARK: - SwiftUI Liquid Glass Notch View
 
-private struct VisualEffectGlassView: NSViewRepresentable {
+struct VisualEffectGlassView: NSViewRepresentable {
     let cornerRadius: CGFloat
 
     func makeNSView(context: Context) -> NSVisualEffectView {
@@ -1851,161 +1886,146 @@ private struct MarqueeText: View {
     }
 }
 
+private struct IslandTactileButtonStyle: ButtonStyle {
+    var hoverColor: Color = .white
+    func makeBody(configuration: Configuration) -> some View {
+        IslandTactileBody(configuration: configuration, hoverColor: hoverColor)
+    }
+
+    private struct IslandTactileBody: View {
+        let configuration: Configuration
+        let hoverColor: Color
+        @State private var isHovered = false
+
+        var body: some View {
+            configuration.label
+                .scaleEffect(configuration.isPressed ? 0.91 : (isHovered ? 1.05 : 1.0))
+                .brightness(isHovered ? 0.08 : 0)
+                .shadow(color: isHovered ? hoverColor.opacity(0.42) : .clear, radius: isHovered ? 6 : 0)
+                .animation(.spring(response: 0.24, dampingFraction: 0.68), value: isHovered)
+                .animation(.spring(response: 0.18, dampingFraction: 0.62), value: configuration.isPressed)
+                .onHover { isHovered = $0 }
+        }
+    }
+}
+
 private struct DynamicIslandRootView: View {
     @ObservedObject var manager: DynamicIslandManager
     @ObservedObject var battery: BatteryManager = .shared
     @ObservedObject var audio: AudioDeviceManager = .shared
     @State private var dragSeekProgress: Double? = nil
     @State private var newTodoText: String = ""
+    @State private var isDropTargeted: Bool = false
 
     var body: some View {
-        let radius: CGFloat = manager.isExpanded ? 26 : 18
-        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        let radius: CGFloat = manager.isExpanded ? 26 : 19
         let theme = manager.visualTheme
-        let glowIntensity = manager.nowPlaying.isPlaying ? (0.35 + manager.beatEnergy * 0.55) : 0.22
+        let targetW = manager.targetContentSize.width
+        let targetH = manager.targetContentSize.height
 
-        ZStack {
-            VisualEffectGlassView(cornerRadius: radius)
-                .overlay(
-                    shape.fill(
-                        LinearGradient(
-                            colors: theme.backgroundTint,
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        )
-                    )
-                    .opacity(max(0.20, manager.glassOpacity + 0.25))
-                )
-                .overlay(
-                    Group {
-                        if theme.hasLandscapeSkin {
-                            IslandLandscapeBackdrop(theme: theme, beatEnergy: manager.beatEnergy)
-                                .clipShape(shape)
-                        }
-                    }
-                )
-                .overlay(
-                    // Symmetric bass/drop reactive neon edge glow flanking both sides of notch
-                    Group {
-                        if manager.nowPlaying.isPlaying {
-                            HStack(spacing: 0) {
-                                LinearGradient(
-                                    colors: [theme.accentColor.opacity(glowIntensity * 0.42), .clear],
-                                    startPoint: .leading,
-                                    endPoint: .trailing
-                                )
-                                .frame(width: manager.isExpanded ? 64 : 36)
-                                Spacer(minLength: 0)
-                                LinearGradient(
-                                    colors: [.clear, theme.secondaryGlow.opacity(glowIntensity * 0.42)],
-                                    startPoint: .leading,
-                                    endPoint: .trailing
-                                )
-                                .frame(width: manager.isExpanded ? 64 : 36)
-                            }
-                            .clipShape(shape)
-                            .allowsHitTesting(false)
-                        }
-                    }
-                )
-                .overlay(
-                    // Liquid Glass top specular sheen
-                    shape.fill(
-                        LinearGradient(
-                            colors: [
-                                Color.white.opacity(0.18),
-                                Color.white.opacity(0.03),
-                                Color.clear
-                            ],
-                            startPoint: .top,
-                            endPoint: .center
-                        )
-                    )
-                )
-                .clipShape(shape)
-                .overlay(
-                    // Refractive / Neon Beat Rim Highlight
-                    shape.strokeBorder(
-                        LinearGradient(
-                            colors: [
-                                theme.accentColor.opacity(manager.nowPlaying.isPlaying ? glowIntensity : 0.36),
-                                Color.white.opacity(0.14),
-                                theme.secondaryGlow.opacity(manager.nowPlaying.isPlaying ? glowIntensity : 0.22)
-                            ],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        ),
-                        lineWidth: manager.nowPlaying.isPlaying ? 1.4 : 1.0
-                    )
-                )
-
-            if manager.isExpanded {
-                expandedContent
-                    .padding(.horizontal, 14)
-                    .padding(.top, max(8, manager.notchTopClearance))
-                    .padding(.bottom, 10)
-                    .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .top)))
-            } else {
-                collapsedContent
-                    .padding(.horizontal, 12)
-                    .transition(.opacity)
+        ZStack(alignment: .top) {
+            // Invisible razor-thin notch hover sensor so hiding when idle can still wake smoothly on hover
+            if manager.isHiddenIdle {
+                Color.white.opacity(0.005)
+                    .frame(width: max(180, manager.notchGapWidth + 40), height: 28)
+                    .onHover { manager.setHovered($0) }
+                    .onTapGesture { manager.toggleExpanded() }
             }
-        }
-        .shadow(
-            color: (manager.nowPlaying.isPlaying ? theme.accentColor : Color.black).opacity(manager.isExpanded ? 0.42 : 0.28),
-            radius: manager.isExpanded ? 11 : 6,
-            y: 3
-        )
-        .scaleEffect(manager.isHiddenIdle ? 0.86 : 1.0, anchor: .top)
-        .opacity(manager.isHiddenIdle ? 0.0 : 1.0)
-        .padding(.horizontal, 12)
-        .padding(.bottom, 14)
-        .animation(.spring(response: 0.38, dampingFraction: 0.78), value: manager.isExpanded)
-        .animation(.spring(response: 0.40, dampingFraction: 0.82), value: manager.isHiddenIdle)
-        .animation(.spring(response: 0.36, dampingFraction: 0.80), value: manager.shouldShowCompactMedia)
-        .onDrop(of: [UTType.fileURL, UTType.utf8PlainText, UTType.plainText, UTType.text], isTargeted: nil) { providers in
-            let fileProviders = providers.filter { $0.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) }
-            if !fileProviders.isEmpty {
-                let group = DispatchGroup()
-                var collected: [URL] = []
-                let lock = NSLock()
-                for prov in fileProviders {
-                    group.enter()
-                    prov.loadItem(forTypeIdentifier: UTType.fileURL.identifier, options: nil) { item, _ in
-                        defer { group.leave() }
-                        var url: URL?
-                        if let data = item as? Data {
-                            url = URL(dataRepresentation: data, relativeTo: nil)
-                        } else if let u = item as? URL {
-                            url = u
-                        }
-                        if let url {
-                            lock.lock()
-                            collected.append(url)
-                            lock.unlock()
+
+            // Main Morphing Liquid Glass & Neon Island
+            ZStack {
+                IslandAnimatedVisualShell(
+                    theme: theme,
+                    effect: manager.borderEffect,
+                    radius: radius,
+                    glassOpacity: manager.glassOpacity,
+                    isPlaying: manager.nowPlaying.isPlaying || isDropTargeted,
+                    isExpanded: manager.isExpanded,
+                    beatEnergy: isDropTargeted ? 0.95 : manager.beatEnergy
+                )
+
+                if manager.isExpanded {
+                    expandedContent
+                        .padding(.horizontal, 14)
+                        .padding(.top, max(8, manager.notchTopClearance))
+                        .padding(.bottom, 10)
+                        .transition(
+                            .asymmetric(
+                                insertion: .opacity.combined(with: .scale(scale: 0.92, anchor: .top)).combined(with: .offset(y: -4)),
+                                removal: .opacity.combined(with: .scale(scale: 0.95, anchor: .top))
+                            )
+                        )
+                } else {
+                    collapsedContent
+                        .padding(.horizontal, 12)
+                        .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .top)))
+                }
+            }
+            .frame(width: targetW, height: targetH)
+            .shadow(
+                color: (manager.nowPlaying.isPlaying ? theme.accentColor : Color.black).opacity(manager.isExpanded ? 0.48 : 0.30),
+                radius: manager.isExpanded ? 16 : 8,
+                y: manager.isExpanded ? 6 : 3
+            )
+            .scaleEffect(
+                x: manager.isHiddenIdle ? 0.56 : (isDropTargeted ? 1.03 : 1.0),
+                y: manager.isHiddenIdle ? 0.38 : (isDropTargeted ? 1.03 : 1.0),
+                anchor: .top
+            )
+            .opacity(manager.isHiddenIdle ? 0.0 : 1.0)
+            .blur(radius: manager.isHiddenIdle ? 4 : 0)
+            .allowsHitTesting(!manager.isHiddenIdle)
+            .onDrop(of: [UTType.fileURL, UTType.utf8PlainText, UTType.plainText, UTType.text], isTargeted: $isDropTargeted) { providers in
+                let fileProviders = providers.filter { $0.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) }
+                if !fileProviders.isEmpty {
+                    let group = DispatchGroup()
+                    var collected: [URL] = []
+                    let lock = NSLock()
+                    for prov in fileProviders {
+                        group.enter()
+                        prov.loadItem(forTypeIdentifier: UTType.fileURL.identifier, options: nil) { item, _ in
+                            defer { group.leave() }
+                            var url: URL?
+                            if let data = item as? Data {
+                                url = URL(dataRepresentation: data, relativeTo: nil)
+                            } else if let u = item as? URL {
+                                url = u
+                            }
+                            if let url {
+                                lock.lock()
+                                collected.append(url)
+                                lock.unlock()
+                            }
                         }
                     }
+                    group.notify(queue: .main) {
+                        Task { @MainActor in
+                            manager.setDroppedFiles(collected)
+                        }
+                    }
+                    return true
                 }
-                group.notify(queue: .main) {
+                guard let provider = providers.first else { return false }
+                _ = provider.loadDataRepresentation(forTypeIdentifier: UTType.utf8PlainText.identifier) { data, _ in
+                    guard let data, let text = String(data: data, encoding: .utf8), !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
                     Task { @MainActor in
-                        manager.setDroppedFiles(collected)
+                        if let res = await QuickTranslateManager.shared.translate(text, preferredTarget: "vi") {
+                            manager.showTranslationResult(res)
+                        }
                     }
                 }
                 return true
             }
-            guard let provider = providers.first else { return false }
-            _ = provider.loadDataRepresentation(forTypeIdentifier: UTType.utf8PlainText.identifier) { data, _ in
-                guard let data, let text = String(data: data, encoding: .utf8), !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-                Task { @MainActor in
-                    if let res = await QuickTranslateManager.shared.translate(text, preferredTarget: "vi") {
-                        manager.showTranslationResult(res)
-                    }
-                }
-            }
-            return true
+            .onHover { manager.setHovered($0) }
+            .onTapGesture { manager.toggleExpanded() }
         }
-        .onHover { manager.setHovered($0) }
-        .onTapGesture { manager.toggleExpanded() }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .animation(.spring(response: 0.42, dampingFraction: 0.72), value: manager.isExpanded)
+        .animation(.spring(response: 0.38, dampingFraction: 0.78), value: manager.isHiddenIdle)
+        .animation(.spring(response: 0.36, dampingFraction: 0.76), value: manager.shouldShowCompactMedia)
+        .animation(.spring(response: 0.34, dampingFraction: 0.76), value: manager.targetContentSize)
+        .animation(.spring(response: 0.30, dampingFraction: 0.74), value: isDropTargeted)
+        .animation(.easeInOut(duration: 0.35), value: manager.visualTheme)
     }
 
     private var collapsedContent: some View {
@@ -2021,18 +2041,19 @@ private struct DynamicIslandRootView: View {
             }
 
             collapsedRightWing
-                .frame(width: manager.hasPhysicalNotch ? CGFloat(56 * manager.collapsedWidthScale) : nil, alignment: .trailing)
+                .frame(width: manager.hasPhysicalNotch ? CGFloat(58 * manager.collapsedWidthScale) : nil, alignment: .trailing)
         }
     }
 
     @ViewBuilder
     private var collapsedLeftWing: some View {
         let accent = manager.visualTheme.accentColor
-        HStack(spacing: 5) {
+        HStack(spacing: 6) {
             if let banner = manager.activeBanner {
                 Image(systemName: banner.icon)
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundColor(banner.tintColor)
+                    .shadow(color: banner.tintColor.opacity(0.7), radius: 4)
                 MarqueeText(
                     text: banner.title,
                     font: .system(size: 10.5, weight: .semibold),
@@ -2043,12 +2064,20 @@ private struct DynamicIslandRootView: View {
                     Image(nsImage: art)
                         .resizable()
                         .aspectRatio(contentMode: .fill)
-                        .frame(width: 17, height: 17)
-                        .clipShape(RoundedRectangle(cornerRadius: 4))
+                        .frame(width: 18, height: 18)
+                        .clipShape(RoundedRectangle(cornerRadius: 4.5, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 4.5, style: .continuous)
+                                .stroke(accent.opacity(0.65), lineWidth: 0.7)
+                        )
+                        .shadow(color: accent.opacity(manager.nowPlaying.isPlaying ? 0.55 : 0.15), radius: 4)
+                        .scaleEffect(manager.nowPlaying.isPlaying ? (1.0 + manager.beatEnergy * 0.06) : 1.0)
+                        .animation(.spring(response: 0.22, dampingFraction: 0.65), value: manager.beatEnergy)
                 } else {
                     Image(systemName: "music.note")
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundColor(accent)
+                        .shadow(color: accent.opacity(0.7), radius: 4)
                 }
                 let compactText: String = {
                     if manager.showLyrics, manager.nowPlaying.isPlaying, let lyric = manager.currentLyricText, !lyric.isEmpty {
@@ -2071,12 +2100,13 @@ private struct DynamicIslandRootView: View {
                     color: .white
                 )
             } else {
-                Image(systemName: "bolt.fill")
-                    .font(.system(size: 10))
-                    .foregroundColor(accent)
+                Image(systemName: "sparkles")
+                    .font(.system(size: 10.5, weight: .bold))
+                    .foregroundStyle(LinearGradient(colors: [accent, manager.visualTheme.secondaryGlow], startPoint: .topLeading, endPoint: .bottomTrailing))
+                    .shadow(color: accent.opacity(0.65), radius: 4)
                 Text("SkyMac")
-                    .font(.system(size: 10.5, weight: .semibold))
-                    .foregroundColor(.white.opacity(0.92))
+                    .font(.system(size: 10.5, weight: .bold))
+                    .foregroundColor(.white.opacity(0.94))
                     .lineLimit(1)
             }
         }
@@ -2090,9 +2120,10 @@ private struct DynamicIslandRootView: View {
             Text(manager.timerLabel)
                 .font(.system(size: 10.5, weight: .bold, design: .monospaced))
                 .foregroundColor(manager.isPomodoroBreak ? .green : .orange)
+                .shadow(color: (manager.isPomodoroBreak ? Color.green : Color.orange).opacity(0.6), radius: 4)
                 .lineLimit(1)
         } else if manager.shouldShowCompactMedia && manager.nowPlaying.isPlaying {
-            HStack(spacing: 2) {
+            HStack(spacing: 2.2) {
                 ForEach(0..<5, id: \.self) { idx in
                     let h = idx < manager.eqHeights.count ? manager.eqHeights[idx] : 0.4
                     Capsule()
@@ -2103,14 +2134,16 @@ private struct DynamicIslandRootView: View {
                                 endPoint: .bottom
                             )
                         )
-                        .frame(width: 2.5, height: max(4, 15 * h))
+                        .frame(width: 2.6, height: max(4, 16 * h))
+                        .shadow(color: accent.opacity(0.65), radius: 3)
                 }
             }
-            .frame(height: 15)
+            .frame(height: 16)
+            .animation(.spring(response: 0.18, dampingFraction: 0.65), value: manager.eqHeights)
         } else {
             Text(manager.currentTimeLabel)
-                .font(.system(size: 11, weight: .medium, design: .monospaced))
-                .foregroundColor(.white.opacity(0.88))
+                .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                .foregroundColor(.white.opacity(0.90))
                 .lineLimit(1)
         }
     }
@@ -2121,82 +2154,126 @@ private struct DynamicIslandRootView: View {
     }
 
     private var expandedContent: some View {
-        VStack(alignment: .leading, spacing: 7) {
-            // Top bar: System pills + Countdown Timer + Time (flanks the physical notch cleanly)
-            HStack(spacing: 6) {
+        let theme = manager.visualTheme
+        return VStack(alignment: .leading, spacing: 7) {
+            // Top bar: Brand + 1-Tap Theme & Border Effect Pills + Countdown Timer + Stats
+            HStack(spacing: 5) {
                 HStack(spacing: 4) {
-                    Image(systemName: "bolt.fill").font(.system(size: 9.5)).foregroundColor(manager.visualTheme.accentColor)
-                    Text("SkyIsland")
-                        .font(.system(size: 10.5, weight: .bold))
-                        .foregroundColor(.white)
+                    Image(systemName: "bolt.fill")
+                        .font(.system(size: 9.5))
+                        .foregroundStyle(LinearGradient(colors: [theme.accentColor, theme.secondaryGlow], startPoint: .top, endPoint: .bottom))
                     Button(action: { manager.cycleVisualTheme() }) {
-                        Image(systemName: "sparkles")
-                            .font(.system(size: 9))
-                            .foregroundColor(manager.visualTheme.accentColor)
-                            .padding(.horizontal, 4)
-                            .padding(.vertical, 1.5)
-                            .background(Capsule().fill(manager.visualTheme.accentColor.opacity(0.18)))
+                        HStack(spacing: 3) {
+                            Circle()
+                                .fill(LinearGradient(colors: [theme.accentColor, theme.secondaryGlow], startPoint: .topLeading, endPoint: .bottomTrailing))
+                                .frame(width: 6.5, height: 6.5)
+                            Text(theme.displayName)
+                                .font(.system(size: 9.5, weight: .bold))
+                                .foregroundColor(.white.opacity(0.94))
+                                .lineLimit(1)
+                        }
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(
+                            Capsule()
+                                .fill(theme.accentColor.opacity(0.22))
+                                .overlay(Capsule().stroke(theme.accentColor.opacity(0.45), lineWidth: 0.6))
+                        )
                     }
-                    .buttonStyle(.plain)
-                    .help(tr("Đổi nhanh 12 hiệu ứng: \(manager.visualTheme.displayName)", "Switch theme: \(manager.visualTheme.displayName)"))
+                    .buttonStyle(IslandTactileButtonStyle(hoverColor: theme.accentColor))
+                    .help(tr("Đổi nhanh 12 chủ đề màu & Skin", "Cycle 12 Themes & Skins"))
+
+                    Button(action: { manager.cycleBorderEffect() }) {
+                        Image(systemName: manager.borderEffect.icon)
+                            .font(.system(size: 9, weight: .semibold))
+                            .foregroundColor(theme.secondaryGlow)
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 2)
+                            .background(
+                                Capsule()
+                                    .fill(Color.white.opacity(0.11))
+                                    .overlay(Capsule().stroke(theme.secondaryGlow.opacity(0.35), lineWidth: 0.6))
+                            )
+                    }
+                    .buttonStyle(IslandTactileButtonStyle(hoverColor: theme.secondaryGlow))
+                    .help(tr("Hiệu ứng viền: \(manager.borderEffect.displayName) (bấm để đổi)", "Border Effect: \(manager.borderEffect.displayName)"))
                 }
+
                 if manager.timerRunning {
                     Button(action: { manager.stopCountdown() }) {
                         Text("⏱ \(manager.timerLabel) ×")
                             .font(.system(size: 9.5, weight: .bold, design: .monospaced))
                             .foregroundColor(.orange)
                             .padding(.horizontal, 5)
-                            .padding(.vertical, 1.5)
-                            .background(Capsule().fill(Color.orange.opacity(0.18)))
-                    }.buttonStyle(.plain)
+                            .padding(.vertical, 2)
+                            .background(Capsule().fill(Color.orange.opacity(0.20)))
+                    }
+                    .buttonStyle(IslandTactileButtonStyle(hoverColor: .orange))
                 } else {
                     HStack(spacing: 3) {
                         ForEach([5, 15, 25], id: \.self) { mins in
                             Button(action: { manager.startCountdown(minutes: mins) }) {
                                 Text("\(mins)p")
                                     .font(.system(size: 9, weight: .semibold))
-                                    .foregroundColor(.white.opacity(0.75))
-                                    .padding(.horizontal, 4)
-                                    .padding(.vertical, 1.5)
-                                    .background(Capsule().fill(Color.white.opacity(0.10)))
-                            }.buttonStyle(.plain)
+                                    .foregroundColor(.white.opacity(0.80))
+                                    .padding(.horizontal, 4.5)
+                                    .padding(.vertical, 2)
+                                    .background(Capsule().fill(Color.white.opacity(0.11)))
+                            }
+                            .buttonStyle(IslandTactileButtonStyle(hoverColor: theme.accentColor))
                         }
                     }
                 }
-                Spacer()
+                Spacer(minLength: 2)
                 Text("CPU \(manager.cpuUsagePercent)%")
-                    .font(.system(size: 10, design: .monospaced))
+                    .font(.system(size: 9.5, design: .monospaced))
                     .foregroundColor(.white.opacity(0.75))
                 if battery.hasBattery {
-                    Text("🔋 \(battery.currentLevel)%")
-                        .font(.system(size: 10, design: .monospaced))
+                    Text("🔋\(battery.currentLevel)%")
+                        .font(.system(size: 9.5, design: .monospaced))
                         .foregroundColor(.green)
                 }
                 Text(manager.currentTimeLabel)
-                    .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
-                    .foregroundColor(.white.opacity(0.9))
+                    .font(.system(size: 10, weight: .bold, design: .monospaced))
+                    .foregroundColor(.white.opacity(0.92))
             }
 
-            // Now Playing Row
-            HStack(spacing: 10) {
-                Group {
-                    if let art = manager.albumArtImage {
-                        Image(nsImage: art)
-                            .resizable()
-                            .aspectRatio(contentMode: .fill)
-                    } else {
-                        ZStack {
-                            RoundedRectangle(cornerRadius: 10).fill(Color.white.opacity(0.08))
-                            Image(systemName: "music.note.list")
-                                .font(.system(size: 18))
-                                .foregroundColor(.cyan)
+            // Now Playing Row with Ambient Color Bloom behind Album Art
+            HStack(spacing: 11) {
+                ZStack {
+                    if manager.nowPlaying.isPlaying {
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .fill(LinearGradient(colors: [theme.accentColor, theme.secondaryGlow], startPoint: .topLeading, endPoint: .bottomTrailing))
+                            .frame(width: 46, height: 46)
+                            .blur(radius: 9 + manager.beatEnergy * 5)
+                            .opacity(0.55 + manager.beatEnergy * 0.30)
+                    }
+                    Group {
+                        if let art = manager.albumArtImage {
+                            Image(nsImage: art)
+                                .resizable()
+                                .aspectRatio(contentMode: .fill)
+                        } else {
+                            ZStack {
+                                RoundedRectangle(cornerRadius: 11, style: .continuous)
+                                    .fill(LinearGradient(colors: [theme.accentColor.opacity(0.28), theme.secondaryGlow.opacity(0.18)], startPoint: .topLeading, endPoint: .bottomTrailing))
+                                Image(systemName: "music.note.list")
+                                    .font(.system(size: 18, weight: .semibold))
+                                    .foregroundColor(theme.accentColor)
+                            }
                         }
                     }
+                    .frame(width: 46, height: 46)
+                    .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 11, style: .continuous)
+                            .stroke(Color.white.opacity(0.28), lineWidth: 0.8)
+                    )
+                    .scaleEffect(manager.nowPlaying.isPlaying ? (1.0 + manager.beatEnergy * 0.035) : 0.96)
+                    .animation(.spring(response: 0.25, dampingFraction: 0.65), value: manager.beatEnergy)
                 }
-                .frame(width: 44, height: 44)
-                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
 
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: 2.5) {
                     MarqueeText(
                         text: manager.nowPlaying.hasSession ? manager.nowPlaying.title : tr("Chưa phát nhạc", "Nothing Playing"),
                         font: .system(size: 13, weight: .bold),
@@ -2207,53 +2284,78 @@ private struct DynamicIslandRootView: View {
                              ? (manager.nowPlaying.artist.isEmpty ? manager.nowPlaying.appName : "\(manager.nowPlaying.artist) • \(manager.nowPlaying.appName)")
                              : tr("Mở Spotify / YouTube / Apple Music", "Open Spotify / YouTube / Apple Music"),
                         font: .system(size: 11),
-                        color: .white.opacity(0.70)
+                        color: .white.opacity(0.72)
                     )
                 }
 
-                Spacer()
+                Spacer(minLength: 4)
 
-                HStack(spacing: 8) {
+                HStack(spacing: 7) {
                     Button(action: { manager.previousTrack() }) {
-                        Image(systemName: "backward.fill").font(.system(size: 13)).foregroundColor(.white)
-                    }.buttonStyle(.plain)
+                        Image(systemName: "backward.fill")
+                            .font(.system(size: 13))
+                            .foregroundColor(.white.opacity(0.92))
+                            .frame(width: 24, height: 24)
+                            .background(Circle().fill(Color.white.opacity(0.08)))
+                    }
+                    .buttonStyle(IslandTactileButtonStyle(hoverColor: theme.accentColor))
 
                     Button(action: { manager.togglePlayPause() }) {
                         Image(systemName: manager.nowPlaying.isPlaying ? "pause.circle.fill" : "play.circle.fill")
-                            .font(.system(size: 26))
-                            .foregroundColor(.white)
-                    }.buttonStyle(.plain)
+                            .font(.system(size: 28))
+                            .foregroundStyle(
+                                LinearGradient(
+                                    colors: [.white, theme.accentColor.opacity(0.85)],
+                                    startPoint: .top,
+                                    endPoint: .bottom
+                                )
+                            )
+                            .shadow(color: theme.accentColor.opacity(0.55), radius: 6)
+                    }
+                    .buttonStyle(IslandTactileButtonStyle(hoverColor: theme.accentColor))
 
                     Button(action: { manager.nextTrack() }) {
-                        Image(systemName: "forward.fill").font(.system(size: 13)).foregroundColor(.white)
-                    }.buttonStyle(.plain)
+                        Image(systemName: "forward.fill")
+                            .font(.system(size: 13))
+                            .foregroundColor(.white.opacity(0.92))
+                            .frame(width: 24, height: 24)
+                            .background(Circle().fill(Color.white.opacity(0.08)))
+                    }
+                    .buttonStyle(IslandTactileButtonStyle(hoverColor: theme.accentColor))
                 }
             }
 
-            // Interactive Music Progress Bar (tap or drag to seek)
+            // Interactive Neon Progress Bar (tap or drag to seek)
             if manager.nowPlaying.hasSession && manager.nowPlaying.durationSecs > 0 {
                 let liveProgress = min(1.0, max(0.0, manager.livePlaybackSecs / manager.nowPlaying.durationSecs))
                 let shownProgress = dragSeekProgress ?? liveProgress
                 let shownSecs = shownProgress * manager.nowPlaying.durationSecs
                 HStack(spacing: 6) {
                     Text(Self.formatTime(min(shownSecs, manager.nowPlaying.durationSecs)))
-                        .font(.system(size: 9, design: .monospaced))
-                        .foregroundColor(dragSeekProgress != nil ? .cyan : .white.opacity(0.60))
+                        .font(.system(size: 9, weight: .medium, design: .monospaced))
+                        .foregroundColor(dragSeekProgress != nil ? theme.accentColor : .white.opacity(0.65))
                     GeometryReader { g in
                         let w = max(1, g.size.width)
                         ZStack(alignment: .leading) {
                             Color.clear
                             Capsule()
-                                .fill(Color.white.opacity(0.18))
-                                .frame(height: dragSeekProgress != nil ? 5 : 3.5)
+                                .fill(Color.white.opacity(0.16))
+                                .frame(height: dragSeekProgress != nil ? 5.5 : 3.8)
                             Capsule()
-                                .fill(Color.cyan)
-                                .frame(width: w * shownProgress, height: dragSeekProgress != nil ? 5 : 3.5)
+                                .fill(
+                                    LinearGradient(
+                                        colors: [theme.accentColor, theme.secondaryGlow],
+                                        startPoint: .leading,
+                                        endPoint: .trailing
+                                    )
+                                )
+                                .frame(width: max(4, w * shownProgress), height: dragSeekProgress != nil ? 5.5 : 3.8)
+                                .shadow(color: theme.accentColor.opacity(0.7), radius: 4)
                             Circle()
                                 .fill(Color.white)
-                                .frame(width: dragSeekProgress != nil ? 10 : 7, height: dragSeekProgress != nil ? 10 : 7)
-                                .shadow(color: .black.opacity(0.35), radius: 2)
-                                .offset(x: max(0, min(w - (dragSeekProgress != nil ? 10 : 7), w * shownProgress - (dragSeekProgress != nil ? 5 : 3.5))))
+                                .frame(width: dragSeekProgress != nil ? 11 : 7.5, height: dragSeekProgress != nil ? 11 : 7.5)
+                                .shadow(color: theme.accentColor.opacity(0.9), radius: 4)
+                                .offset(x: max(0, min(w - (dragSeekProgress != nil ? 11 : 7.5), w * shownProgress - (dragSeekProgress != nil ? 5.5 : 3.75))))
                         }
                         .frame(height: 14)
                         .contentShape(Rectangle())
@@ -2273,48 +2375,67 @@ private struct DynamicIslandRootView: View {
                     }
                     .frame(height: 14)
                     Text(Self.formatTime(manager.nowPlaying.durationSecs))
-                        .font(.system(size: 9, design: .monospaced))
-                        .foregroundColor(.white.opacity(0.60))
+                        .font(.system(size: 9, weight: .medium, design: .monospaced))
+                        .foregroundColor(.white.opacity(0.65))
                 }
             }
 
-            // Live Synced Lyric Line with subtle -0.5s / +0.5s sync nudge
+            // Live Synced Karaoke Lyric Line with smooth vertical slide transition
             if manager.showLyrics, let lyric = manager.currentLyricText {
                 HStack(spacing: 6) {
                     Text("♪ \(lyric)")
-                        .font(.system(size: 11.5, weight: .semibold))
-                        .foregroundColor(Color(red: 0.48, green: 0.92, blue: 1.0))
+                        .id(lyric)
+                        .font(.system(size: 11.5, weight: .bold))
+                        .foregroundStyle(
+                            LinearGradient(
+                                colors: [.white, theme.accentColor, theme.secondaryGlow],
+                                startPoint: .leading,
+                                endPoint: .trailing
+                            )
+                        )
+                        .shadow(color: theme.accentColor.opacity(0.45), radius: 4)
                         .lineLimit(2)
                         .frame(maxWidth: .infinity, alignment: .leading)
+                        .transition(.asymmetric(
+                            insertion: .move(edge: .bottom).combined(with: .opacity),
+                            removal: .move(edge: .top).combined(with: .opacity)
+                        ))
+                        .animation(.spring(response: 0.34, dampingFraction: 0.78), value: lyric)
+
                     HStack(spacing: 3) {
                         Button(action: { manager.nudgeLyricOffset(by: -0.5) }) {
                             Text("-0.5s")
                                 .font(.system(size: 8.5, weight: .medium, design: .monospaced))
-                                .foregroundColor(.white.opacity(0.65))
-                                .padding(.horizontal, 4)
+                                .foregroundColor(.white.opacity(0.70))
+                                .padding(.horizontal, 4.5)
                                 .padding(.vertical, 2)
-                                .background(Capsule().fill(Color.white.opacity(0.10)))
+                                .background(Capsule().fill(Color.white.opacity(0.11)))
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(IslandTactileButtonStyle(hoverColor: theme.accentColor))
                         if abs(manager.lyricOffsetSecs) >= 0.05 {
                             Text(String(format: "%+.1fs", manager.lyricOffsetSecs))
                                 .font(.system(size: 8.5, weight: .bold, design: .monospaced))
-                                .foregroundColor(.cyan)
+                                .foregroundColor(theme.accentColor)
                         }
                         Button(action: { manager.nudgeLyricOffset(by: 0.5) }) {
                             Text("+0.5s")
                                 .font(.system(size: 8.5, weight: .medium, design: .monospaced))
-                                .foregroundColor(.white.opacity(0.65))
-                                .padding(.horizontal, 4)
+                                .foregroundColor(.white.opacity(0.70))
+                                .padding(.horizontal, 4.5)
                                 .padding(.vertical, 2)
-                                .background(Capsule().fill(Color.white.opacity(0.10)))
+                                .background(Capsule().fill(Color.white.opacity(0.11)))
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(IslandTactileButtonStyle(hoverColor: theme.accentColor))
                     }
                 }
-                .padding(.horizontal, 8)
-                .padding(.vertical, 4)
-                .background(RoundedRectangle(cornerRadius: 8).fill(Color.white.opacity(0.08)))
+                .padding(.horizontal, 9)
+                .padding(.vertical, 5)
+                .background(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(theme.accentColor.opacity(0.12))
+                        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(theme.accentColor.opacity(0.28), lineWidth: 0.6))
+                )
+                .clipped()
             }
 
             // Drop-to-Translate / OCR+Translate Result Card (scrollable)
@@ -2323,15 +2444,15 @@ private struct DynamicIslandRootView: View {
                     HStack {
                         Text(tr("Dịch nhanh (\(trans.detectedLang.uppercased()))", "Translated (\(trans.detectedLang.uppercased()))"))
                             .font(.system(size: 9.5, weight: .bold))
-                            .foregroundColor(.cyan)
+                            .foregroundColor(theme.accentColor)
                         Spacer()
                         Button(tr("Chép", "Copy")) {
                             NSPasteboard.general.clearContents()
                             NSPasteboard.general.setString(trans.translatedText, forType: .string)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(IslandTactileButtonStyle(hoverColor: theme.accentColor))
                         .font(.system(size: 9.5, weight: .semibold))
-                        .foregroundColor(.white.opacity(0.85))
+                        .foregroundColor(.white.opacity(0.88))
                         Button("×") {
                             manager.dismissTranslation()
                         }
@@ -2351,15 +2472,21 @@ private struct DynamicIslandRootView: View {
                 }
                 .padding(.horizontal, 9)
                 .padding(.vertical, 6)
-                .background(RoundedRectangle(cornerRadius: 8).fill(Color.cyan.opacity(0.14)))
+                .background(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(theme.accentColor.opacity(0.16))
+                        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(theme.accentColor.opacity(0.35), lineWidth: 0.7))
+                )
+                .transition(.opacity.combined(with: .scale(scale: 0.94, anchor: .top)))
             }
 
             // Live Activity Banner (AirPods / Charging / Hydration / Pomodoro)
             if let banner = manager.activeBanner {
-                HStack(spacing: 6) {
+                HStack(spacing: 7) {
                     Image(systemName: banner.icon)
-                        .font(.system(size: 11, weight: .bold))
+                        .font(.system(size: 12, weight: .bold))
                         .foregroundColor(banner.tintColor)
+                        .shadow(color: banner.tintColor.opacity(0.75), radius: 4)
                     VStack(alignment: .leading, spacing: 1) {
                         Text(banner.title)
                             .font(.system(size: 10.5, weight: .bold))
@@ -2367,7 +2494,7 @@ private struct DynamicIslandRootView: View {
                         if let sub = banner.subtitle {
                             Text(sub)
                                 .font(.system(size: 9.5))
-                                .foregroundColor(.white.opacity(0.75))
+                                .foregroundColor(.white.opacity(0.78))
                         }
                     }
                     Spacer()
@@ -2375,9 +2502,14 @@ private struct DynamicIslandRootView: View {
                         .buttonStyle(.plain)
                         .foregroundColor(.white.opacity(0.7))
                 }
-                .padding(.horizontal, 8)
-                .padding(.vertical, 5)
-                .background(RoundedRectangle(cornerRadius: 8).fill(banner.tintColor.opacity(0.20)))
+                .padding(.horizontal, 9)
+                .padding(.vertical, 6)
+                .background(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(banner.tintColor.opacity(0.22))
+                        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(banner.tintColor.opacity(0.45), lineWidth: 0.7))
+                )
+                .transition(.opacity.combined(with: .move(edge: .top)).combined(with: .scale(scale: 0.94, anchor: .top)))
             }
 
             // Upcoming Calendar Meeting Countdown
@@ -2396,8 +2528,8 @@ private struct DynamicIslandRootView: View {
                         .foregroundColor(.orange)
                 }
                 .padding(.horizontal, 8)
-                .padding(.vertical, 3)
-                .background(RoundedRectangle(cornerRadius: 7).fill(Color.orange.opacity(0.14)))
+                .padding(.vertical, 4)
+                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.orange.opacity(0.15)))
             }
 
             // Dropped Files Quick Convert & Compress Bar
@@ -2409,7 +2541,7 @@ private struct DynamicIslandRootView: View {
                     HStack {
                         Image(systemName: "wand.and.stars")
                             .font(.system(size: 10))
-                            .foregroundColor(manager.visualTheme.accentColor)
+                            .foregroundColor(theme.accentColor)
                         Text(tr("Đã thả \(manager.droppedFiles.count) tệp — chọn thao tác:", "Dropped \(manager.droppedFiles.count) file(s) — quick action:"))
                             .font(.system(size: 10, weight: .bold))
                             .foregroundColor(.white)
@@ -2429,9 +2561,14 @@ private struct DynamicIslandRootView: View {
                         islandMiniAction(tr("Vào Khay", "Shelf")) { manager.performDroppedFileAction("shelf") }
                     }
                 }
-                .padding(.horizontal, 8)
+                .padding(.horizontal, 9)
                 .padding(.vertical, 6)
-                .background(RoundedRectangle(cornerRadius: 9).fill(manager.visualTheme.accentColor.opacity(0.16)))
+                .background(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(theme.accentColor.opacity(0.18))
+                        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(theme.accentColor.opacity(0.42), lineWidth: 0.7))
+                )
+                .transition(.opacity.combined(with: .scale(scale: 0.94, anchor: .top)))
             }
 
             // Quick Notes & To-Do Scratchpad inside Dynamic Island
@@ -2440,7 +2577,7 @@ private struct DynamicIslandRootView: View {
                     HStack {
                         Image(systemName: "note.text")
                             .font(.system(size: 10))
-                            .foregroundColor(manager.visualTheme.accentColor)
+                            .foregroundColor(theme.accentColor)
                         Text(tr("Ghi chú nhanh & Việc cần làm", "Quick Notes & To-Do"))
                             .font(.system(size: 10, weight: .bold))
                             .foregroundColor(.white)
@@ -2456,7 +2593,7 @@ private struct DynamicIslandRootView: View {
                             .foregroundColor(.white)
                             .padding(.horizontal, 7)
                             .padding(.vertical, 4)
-                            .background(RoundedRectangle(cornerRadius: 6).fill(Color.white.opacity(0.12)))
+                            .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Color.white.opacity(0.12)))
                             .onSubmit {
                                 manager.addTodo(newTodoText)
                                 newTodoText = ""
@@ -2465,12 +2602,12 @@ private struct DynamicIslandRootView: View {
                             manager.addTodo(newTodoText)
                             newTodoText = ""
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(IslandTactileButtonStyle(hoverColor: theme.accentColor))
                         .font(.system(size: 12, weight: .bold))
                         .foregroundColor(.white)
-                        .padding(.horizontal, 7)
+                        .padding(.horizontal, 8)
                         .padding(.vertical, 3)
-                        .background(RoundedRectangle(cornerRadius: 6).fill(manager.visualTheme.accentColor.opacity(0.55)))
+                        .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(LinearGradient(colors: [theme.accentColor, theme.secondaryGlow], startPoint: .leading, endPoint: .trailing)))
                     }
                     ScrollView(.vertical, showsIndicators: true) {
                         VStack(alignment: .leading, spacing: 3) {
@@ -2498,32 +2635,39 @@ private struct DynamicIslandRootView: View {
                     }
                     .frame(maxHeight: 68)
                 }
-                .padding(.horizontal, 8)
+                .padding(.horizontal, 9)
                 .padding(.vertical, 6)
-                .background(RoundedRectangle(cornerRadius: 9).fill(Color.white.opacity(0.09)))
+                .background(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(Color.white.opacity(0.09))
+                        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(Color.white.opacity(0.16), lineWidth: 0.6))
+                )
+                .transition(.opacity.combined(with: .scale(scale: 0.94, anchor: .top)))
             }
 
-            // SkyMyMac Quick Action Strip
+            // SkyMyMac Tactile Quick Action Strip
             HStack(spacing: 4) {
-                islandQuickBtn(icon: "text.viewfinder", title: "OCR") {
+                islandQuickBtn(icon: "text.viewfinder", title: "OCR", tint: theme.accentColor) {
                     ScreenOCRManager.shared.captureInteractiveAndRecognize()
                 }
-                islandQuickBtn(icon: "character.bubble.fill", title: tr("Dịch", "Trans")) {
+                islandQuickBtn(icon: "character.bubble.fill", title: tr("Dịch", "Trans"), tint: theme.secondaryGlow) {
                     ScreenOCRManager.shared.captureInteractiveAndTranslate()
                 }
-                islandQuickBtn(icon: "note.text", title: "Note") {
-                    manager.showQuickNotes.toggle()
+                islandQuickBtn(icon: "note.text", title: "Note", tint: theme.accentColor) {
+                    withAnimation(.spring(response: 0.36, dampingFraction: 0.76)) {
+                        manager.showQuickNotes.toggle()
+                    }
                 }
-                islandQuickBtn(icon: "eyedropper.halffull", title: "HEX") {
+                islandQuickBtn(icon: "eyedropper.halffull", title: "HEX", tint: theme.secondaryGlow) {
                     ColorPickerManager.shared.pickScreenColor()
                 }
-                islandQuickBtn(icon: "tray.and.arrow.down.fill", title: tr("Khay", "Shelf")) {
+                islandQuickBtn(icon: "tray.and.arrow.down.fill", title: tr("Khay", "Shelf"), tint: theme.accentColor) {
                     DropShelfManager.shared.toggleShelf()
                 }
-                islandQuickBtn(icon: audio.isMicMuted ? "mic.slash.fill" : "mic.fill", title: "Mic") {
+                islandQuickBtn(icon: audio.isMicMuted ? "mic.slash.fill" : "mic.fill", title: "Mic", tint: audio.isMicMuted ? .red : theme.secondaryGlow) {
                     audio.toggleMicMute()
                 }
-                islandQuickBtn(icon: "record.circle", title: "MP4") {
+                islandQuickBtn(icon: "record.circle", title: "MP4", tint: .red) {
                     ScreenRecorderManager.shared.toggleRecordingShortcut()
                 }
             }
@@ -2535,24 +2679,38 @@ private struct DynamicIslandRootView: View {
             Text(title)
                 .font(.system(size: 9.5, weight: .semibold))
                 .foregroundColor(.white)
-                .padding(.horizontal, 6)
-                .padding(.vertical, 3)
-                .background(Capsule().fill(Color.white.opacity(0.16)))
+                .padding(.horizontal, 7)
+                .padding(.vertical, 3.5)
+                .background(
+                    Capsule()
+                        .fill(Color.white.opacity(0.18))
+                        .overlay(Capsule().stroke(Color.white.opacity(0.22), lineWidth: 0.5))
+                )
         }
-        .buttonStyle(.plain)
+        .buttonStyle(IslandTactileButtonStyle(hoverColor: manager.visualTheme.accentColor))
     }
 
-    private func islandQuickBtn(icon: String, title: String, action: @escaping () -> Void) -> some View {
+    private func islandQuickBtn(icon: String, title: String, tint: Color, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            HStack(spacing: 4) {
-                Image(systemName: icon).font(.system(size: 10.5))
-                Text(title).font(.system(size: 10.5, weight: .semibold))
+            HStack(spacing: 3.5) {
+                Image(systemName: icon)
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundColor(tint.opacity(0.95))
+                Text(title)
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundColor(.white.opacity(0.94))
             }
-            .foregroundColor(.white.opacity(0.92))
             .frame(maxWidth: .infinity)
-            .padding(.vertical, 5)
-            .background(RoundedRectangle(cornerRadius: 8).fill(Color.white.opacity(0.10)))
+            .padding(.vertical, 5.5)
+            .background(
+                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    .fill(Color.white.opacity(0.10))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 9, style: .continuous)
+                            .stroke(Color.white.opacity(0.14), lineWidth: 0.6)
+                    )
+            )
         }
-        .buttonStyle(.plain)
+        .buttonStyle(IslandTactileButtonStyle(hoverColor: tint))
     }
 }
