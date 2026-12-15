@@ -29,6 +29,8 @@ public partial class MainWindow : Window
     private readonly ClipboardHistoryService _clipboardSvc = new();
     private readonly WindowsAdBlockService _adBlockSvc = new();
     private readonly SkyLinkService _skyLinkSvc = new();
+    private readonly SkyAiService _skyAiSvc = new();
+    private readonly HashSet<string> _alertedLowBtDevices = new();
     private readonly System.Windows.Threading.DispatcherTimer _tickTimer;
     private System.Windows.Forms.NotifyIcon? _trayIcon;
     private HwndSource? _hwndSource;
@@ -92,6 +94,9 @@ public partial class MainWindow : Window
         ComboIslandBorder.SelectedIndex = 0;
         EnsureIslandWindowVisible();
         ApplyAccentTheme(_accentThemeIndex);
+
+        LoadAiSettingsUi();
+        _ = RefreshBluetoothBatteryAsync();
 
         LoadDisplayControls();
         RefreshClipboardList();
@@ -159,7 +164,7 @@ public partial class MainWindow : Window
         _trayIcon = new System.Windows.Forms.NotifyIcon
         {
             Icon = icon ?? System.Drawing.SystemIcons.Application,
-            Text = "SkyMyMac for Windows v2.1.1",
+            Text = "SkyMyMac for Windows v2.2.0",
             Visible = true
         };
 
@@ -572,6 +577,63 @@ public partial class MainWindow : Window
             SystemMonitorService.SetPowerPlan(mode);
     }
 
+    private async void BtnScanBtBattery_Click(object sender, RoutedEventArgs e) => await RefreshBluetoothBatteryAsync();
+
+    private async Task RefreshBluetoothBatteryAsync()
+    {
+        var items = await SystemMonitorService.GetBluetoothBatteryDevicesAsync();
+        ListBtBattery.ItemsSource = items;
+        TxtBtBatteryHint.Text = items.Count > 0
+            ? $"Đang theo dõi {items.Count} phụ kiện Bluetooth • Cảnh báo khi ≤ 15%."
+            : "Chưa thấy phụ kiện Bluetooth báo pin qua Windows PnP.";
+        foreach (var dev in items)
+        {
+            if (dev.IsLow && _alertedLowBtDevices.Add(dev.Name))
+            {
+                _islandWindow?.ShowBanner($"🪫 {dev.Name} pin yếu ({dev.BatteryPercent}%)!");
+            }
+        }
+    }
+
+    // SkyAI Config Handlers
+    private void LoadAiSettingsUi()
+    {
+        _skyAiSvc.LoadSettings();
+        int idx = _skyAiSvc.Settings.Provider switch
+        {
+            "openai" => 1,
+            "ollama" => 2,
+            "custom" => 3,
+            _ => 0
+        };
+        ComboAiProvider.SelectedIndex = idx;
+        TxtAiApiKey.Text = _skyAiSvc.Settings.ApiKey;
+        TxtAiModel.Text = _skyAiSvc.Settings.Model;
+    }
+
+    private void ComboAiProvider_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (!IsLoaded || ComboAiProvider.SelectedItem is not ComboBoxItem item || item.Tag is not string prov) return;
+        TxtAiModel.Text = SkyAiService.DefaultModelFor(prov);
+    }
+
+    private void BtnSaveAiSettings_Click(object sender, RoutedEventArgs e)
+    {
+        string prov = (ComboAiProvider.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "gemini";
+        _skyAiSvc.SaveSettings(prov, TxtAiApiKey.Text, TxtAiModel.Text, SkyAiService.DefaultEndpointFor(prov));
+        _islandWindow?.ReloadAiSettings();
+        TxtAiConfigStatus.Text = $"✓ Đã lưu cấu hình SkyAI ({prov.ToUpperInvariant()} / {_skyAiSvc.Settings.Model}).";
+    }
+
+    private void BtnGetFreeGeminiKey_Click(object sender, RoutedEventArgs e) => SkyAiService.OpenFreeGeminiKeyPage();
+
+    private void BtnOpenIslandAi_Click(object sender, RoutedEventArgs e)
+    {
+        _islandEnabled = true;
+        EnsureIslandWindowVisible();
+        _islandWindow?.OpenSkyAiPanel();
+    }
+
     private async void BtnOptimizeRam_Click(object sender, RoutedEventArgs e)
     {
         TxtOptimizerStatus.Text = "Đang tối ưu bộ nhớ RAM...";
@@ -964,7 +1026,7 @@ public partial class MainWindow : Window
     private void BtnServicesInfo_Click(object sender, RoutedEventArgs e)
     {
         System.Windows.MessageBox.Show(
-            "SkyMyMac for Windows v2.1.1 — Ultra-Smooth Performance & Motion\nTác giả: Doanh\n\n• Box Zalo Hỗ Trợ: https://zalo.me/g/ds7ajncilihx3uzd1syg\n• Zalo Tư Vấn: 08 6832 6832\n• Chuyên: Tài khoản AI, Đồ họa, Cloud, Phần mềm bản quyền.",
+            "SkyMyMac for Windows v2.2.0 — SkyAI Hybrid Pro, Video Drop & Bluetooth Battery\nTác giả: Doanh\n\n• Box Zalo Hỗ Trợ: https://zalo.me/g/ds7ajncilihx3uzd1syg\n• Zalo Tư Vấn: 08 6832 6832\n• Chuyên: Tài khoản AI, Đồ họa, Cloud, Phần mềm bản quyền.",
             "Giới thiệu & Dịch vụ TK",
             MessageBoxButton.OK,
             MessageBoxImage.Information);

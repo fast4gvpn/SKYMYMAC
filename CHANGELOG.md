@@ -4,6 +4,22 @@ Tài liệu này ghi nhận toàn bộ tính năng mới, bản sửa lỗi và 
 
 ---
 
+## v2.2.0 (2026-12-16) — SkyAI Hybrid Pro, HUD Âm Lượng/Độ Sáng Tai Thỏ, Gương Camera, Nén Video/GIF/MP3 & Báo Pin Bluetooth 🚀
+### 🤖 Trợ Lý AI Đa Phương Thức `SkyAI Hybrid Pro` (macOS & Windows)
+- **Kích hoạt ngay trên nút `✨` của Tai Thỏ `SkyIsland`:** Lắng nghe giọng nói Tiếng Việt / Anh trực tiếp (`Speech.framework` + sóng âm thanh Siri Glow) hoặc gõ chữ nhanh.
+- **Tầng 1 (Offline `0ms`, không cần API Key):** Ra lệnh điều khiển hệ thống tức thì (khóa sạc, chỉnh độ sáng, hẹn giờ/Pomodoro, bật giữ sáng, tắt mic, mở gương, quét OCR/dịch, dọn rác, mở app, giải phóng RAM trên Win, tính toán nhanh) + đẩy nhanh sang ChatGPT / Gemini Web nếu chưa gắn Key.
+- **Tầng 2 (Multimodal AI + Tool Calling):** Hỗ trợ **Google Gemini (có Key Free)**, **OpenAI ChatGPT**, **Ollama Local Offline**, và **Custom API (DeepSeek / Groq / OpenRouter)**.
+- **3 Siêu năng lực chuyên sâu:** **Nhìn màn hình (`Screen Vision`)** hỏi *"Đây là gì?"*, **Đọc & Tóm tắt trang web đang duyệt** (Chrome/Edge/Safari/Arc), và **Writing Tools 1 chạm** (*Tóm tắt / Viết lại / Gợi ý trả lời / Dịch chuẩn / Giải thích*) kèm nút **`✨ Dán thay thế trực tiếp`** vào ô đang gõ và **`🔊 Đọc to`**.
+
+### 🏝️ Nâng Cấp Tai Thỏ `SkyIsland` & Phụ Kiện Bluetooth
+- **🔊☀️ HUD Âm lượng & Độ sáng Neon trên Tai Thỏ (macOS):** Thanh tiến độ ánh sáng Neon trượt mượt ngay trong Tai Thỏ mỗi khi tăng/giảm âm lượng hoặc độ sáng (có thể bật/tắt trong cài đặt SkyIsland).
+- **🪞 Gương soi Camera nhanh (`Notch Mirror` — macOS):** Nút `Cam` mở khung webcam lật gương bo tròn ngay trên Tai Thỏ để chỉnh góc mặt trước khi họp, tự ngắt hoàn toàn phần cứng camera ngay khi đóng.
+- **🎬 Kéo-thả Nén Video / Đổi GIF / Tách nhạc trực tiếp trên Tai Thỏ (macOS & Windows):** Thả tệp `.mp4 / .mov / .mkv` lên đảo để nén nhẹ gửi Zalo/Telegram (GPU Apple Silicon trên Mac / `ffmpeg` trên Win), xuất ảnh động `.GIF`, hoặc tách nhạc `.M4A / .MP3` chỉ với 1 chạm.
+- **🔋 Báo Pin Chuột / Bàn phím / Tai nghe Bluetooth + Cảnh báo Pin yếu (macOS & Windows):** Đọc `% pin` toàn bộ phụ kiện Bluetooth (Magic Mouse, Magic Keyboard, Logitech, Keychron, AirPods...) trong mục *Hệ thống* và tự động bật banner nhắc lên Tai Thỏ khi thiết bị tụt dưới `15%`.
+- **🛠 Sửa lỗi hiển thị chữ `VI` và `Gõ VI` bị gập xuống 2 dòng** trên thanh tiêu đề macOS (`Components.swift`).
+
+---
+
 ## v2.1.1 (2026-12-16) — Tối Ưu Tốc Độ Chuyển Tab Tức Thì (`0ms`) & Nút Chế Độ Siêu Mượt (Tắt Hiệu Ứng) ⚡
 - **⚡ Khắc phục triệt để độ trễ khi chuyển giữa các Tab (macOS):**
   - Sửa lỗi `DynamicIslandManager` ghi lặp `beatEnergy` & `livePlaybackSecs` **16 lần/giây ngay cả khi không phát nhạc** (trước đó làm toàn bộ tab *Tiện ích* bị ép render lại liên tục) và tách riêng `@ObservedObject` khỏi gốc `ProductivityTabView`.

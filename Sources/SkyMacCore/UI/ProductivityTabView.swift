@@ -301,6 +301,8 @@ public struct ProductivityTabView: View {
 
                 DynamicIslandCardView(island: .shared)
 
+                SkyAICardView(ai: .shared)
+
                 SkyLinkCardView(skyLink: .shared)
 
                 // MouseBoost Pro Finder Right-Click Card
@@ -962,6 +964,11 @@ private struct DynamicIslandCardView: View {
                         .controlSize(.mini)
                 }
 
+                Toggle(tr("HUD Âm lượng & Độ sáng Neon trên Tai Thỏ", "Volume & Brightness Neon HUD on Notch"), isOn: $island.volumeBrightnessHudEnabled)
+                    .font(.system(size: FS.caption))
+                    .toggleStyle(.switch)
+                    .controlSize(.mini)
+
                 // 4 Animated Border / Neon Glow Effect Selector
                 VStack(alignment: .leading, spacing: 5) {
                     Text(tr("Hiệu ứng viền & ánh sáng Neon:", "Neon Border & Glow Effect:"))
@@ -1082,6 +1089,101 @@ private struct DynamicIslandCardView: View {
                     }
                     .buttonStyle(.bordered)
                     .controlSize(.mini)
+                }
+            }
+        }
+        .padding(10)
+        .cardBackground()
+    }
+}
+
+private struct SkyAICardView: View {
+    @ObservedObject var ai: SkyAIManager
+    @State private var showSettings = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
+                Image(systemName: "sparkles")
+                    .foregroundStyle(LinearGradient(colors: [.pink, Tone.accent, .cyan], startPoint: .topLeading, endPoint: .bottomTrailing))
+                VStack(alignment: .leading, spacing: 1) {
+                    HStack(spacing: 5) {
+                        Text(tr("SkyAI Hybrid Pro (Trợ lý Tai Thỏ)", "SkyAI Hybrid Pro (Notch Copilot)"))
+                            .font(.system(size: FS.title, weight: .semibold))
+                        Text(ai.hasConfiguredAI ? ai.provider.rawValue.uppercased() : "Offline")
+                            .font(.system(size: 8.5, weight: .bold))
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 1)
+                            .background(Capsule().fill((ai.hasConfiguredAI ? Tone.good : Tone.warn).opacity(0.18)))
+                            .foregroundColor(ai.hasConfiguredAI ? Tone.good : Tone.warn)
+                    }
+                    Text(tr("Giọng nói, nhìn màn hình ('Đây là gì?'), tóm tắt web, viết lại & dán thay thế", "Voice, Screen Vision, Web Summary, Rewrite & Replace Selection"))
+                        .font(.system(size: FS.caption))
+                        .foregroundColor(Tone.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer()
+                Button(tr("Mở AI", "Open")) {
+                    DynamicIslandManager.shared.openSkyAI(startVoice: false)
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.mini)
+            }
+
+            HStack(spacing: 6) {
+                Text(tr("Nguồn AI:", "Provider:"))
+                    .font(.system(size: FS.caption))
+                    .foregroundColor(Tone.muted)
+                Picker("", selection: $ai.provider) {
+                    ForEach(SkyAIProvider.allCases) { p in
+                        Text(p.displayName).tag(p)
+                    }
+                }
+                .labelsHidden()
+                .pickerStyle(.menu)
+                .controlSize(.mini)
+                Spacer()
+                Button(showSettings ? tr("Ẩn cài đặt", "Hide") : tr("API Key / Model", "Configure")) {
+                    showSettings.toggle()
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.mini)
+            }
+
+            if showSettings || !ai.hasConfiguredAI {
+                VStack(alignment: .leading, spacing: 6) {
+                    if ai.provider != .ollama {
+                        HStack(spacing: 5) {
+                            SecureField(tr("Dán API Key (\(ai.provider.rawValue.uppercased()))...", "Paste API Key..."), text: $ai.apiKey)
+                                .textFieldStyle(.roundedBorder)
+                                .font(.system(size: 10.5))
+                            if ai.provider == .gemini {
+                                Button(tr("Lấy Key Free", "Free Key")) {
+                                    ai.openFreeGeminiKeyPage()
+                                }
+                                .buttonStyle(.bordered)
+                                .controlSize(.mini)
+                            }
+                        }
+                    }
+                    HStack(spacing: 6) {
+                        Text("Model:")
+                            .font(.system(size: FS.caption))
+                            .foregroundColor(Tone.muted)
+                        TextField(ai.provider.defaultModel, text: $ai.modelName)
+                            .textFieldStyle(.roundedBorder)
+                            .font(.system(size: 10.5, design: .monospaced))
+                    }
+                    if ai.provider == .ollama || ai.provider == .custom {
+                        HStack(spacing: 6) {
+                            Text("URL:")
+                                .font(.system(size: FS.caption))
+                                .foregroundColor(Tone.muted)
+                            TextField(ai.provider.defaultEndpoint, text: $ai.customEndpoint)
+                                .textFieldStyle(.roundedBorder)
+                                .font(.system(size: 10, design: .monospaced))
+                        }
+                    }
                 }
             }
         }

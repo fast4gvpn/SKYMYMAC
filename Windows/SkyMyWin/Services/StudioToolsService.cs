@@ -186,6 +186,60 @@ public static class StudioToolsService
             : $"Đã chuyển đổi {okCount} ảnh sang {mode.ToUpperInvariant()}";
     }
 
+    private static readonly string[] VideoExts = { ".mp4", ".mov", ".m4v", ".mkv", ".webm", ".avi" };
+
+    public static bool IsVideoFile(string path) =>
+        VideoExts.Contains(Path.GetExtension(path).ToLowerInvariant());
+
+    public static async Task<string> ProcessVideoDroppedFileAsync(string videoPath, string mode)
+    {
+        if (!File.Exists(videoPath)) return "Không tìm thấy tệp video.";
+        string dir = Path.GetDirectoryName(videoPath) ?? Environment.GetFolderPath(Environment.SpecialFolder.Desktop);
+        string stem = Path.GetFileNameWithoutExtension(videoPath);
+
+        string outPath;
+        string args;
+        if (mode == "vid_gif")
+        {
+            outPath = Path.Combine(dir, $"{stem}.gif");
+            args = $"-y -t 10 -i \"{videoPath}\" -vf \"fps=10,scale=520:-1:flags=lanczos\" \"{outPath}\"";
+        }
+        else if (mode == "vid_audio")
+        {
+            outPath = Path.Combine(dir, $"{stem}_audio.mp3");
+            args = $"-y -i \"{videoPath}\" -vn -c:a libmp3lame -q:a 2 \"{outPath}\"";
+        }
+        else
+        {
+            outPath = Path.Combine(dir, $"{stem}_compressed.mp4");
+            args = $"-y -i \"{videoPath}\" -vf \"scale='min(1280,iw)':-2\" -c:v libx264 -crf 26 -preset veryfast -c:a aac -b:a 128k \"{outPath}\"";
+        }
+
+        try
+        {
+            var psi = new ProcessStartInfo("ffmpeg", args)
+            {
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardError = true,
+                RedirectStandardOutput = true
+            };
+            using var proc = Process.Start(psi);
+            if (proc == null) return "Không thể khởi chạy ffmpeg.";
+            await proc.WaitForExitAsync();
+            if (proc.ExitCode == 0 && File.Exists(outPath))
+            {
+                double mb = new FileInfo(outPath).Length / (1024.0 * 1024.0);
+                return $"Xong: {Path.GetFileName(outPath)} ({mb:F1} MB)";
+            }
+            return "Xử lý video thất bại (kiểm tra định dạng tệp).";
+        }
+        catch
+        {
+            return "Cần cài ffmpeg trên Windows (chạy: winget install Gyan.FFmpeg) để nén Video / GIF / MP3.";
+        }
+    }
+
     public static string CompressOrConvertImages(bool convertOnlyToJpg)
     {
         var dlg = new Microsoft.Win32.OpenFileDialog

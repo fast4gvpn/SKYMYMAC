@@ -199,6 +199,11 @@
                                     <Button DockPanel.Dock="Right" Content="✕" Click="BtnClearDrop_Click" Background="Transparent" Foreground="#D0D5DD" BorderThickness="0" Cursor="Hand"/>
                                     <TextBlock x:Name="TxtDropCount" Text="Đã thả 1 tệp" FontSize="11" FontWeight="SemiBold" Foreground="White" VerticalAlignment="Center"/>
                                 </DockPanel>
+                                <UniformGrid x:Name="VideoDropActionsRow" Visibility="Collapsed" Columns="3" Margin="0,0,0,4">
+                                    <Button Content="🗜 Nén MP4" Tag="vid_compress" Click="BtnDropAction_Click" Style="{StaticResource IslandPillBtn}" Background="#AA8B5CF6" Padding="4,4" Margin="0,0,3,0"/>
+                                    <Button Content="🎞 Đổi GIF" Tag="vid_gif" Click="BtnDropAction_Click" Style="{StaticResource IslandPillBtn}" Padding="4,4" Margin="2,0,2,0"/>
+                                    <Button Content="🎵 Tách MP3" Tag="vid_audio" Click="BtnDropAction_Click" Style="{StaticResource IslandPillBtn}" Padding="4,4" Margin="3,0,0,0"/>
+                                </UniformGrid>
                                 <UniformGrid Columns="4">
                                     <Button Content="→ JPG" Tag="jpg" Click="BtnDropAction_Click" Style="{StaticResource IslandPillBtn}" Padding="4,4" Margin="0,0,3,0"/>
                                     <Button Content="→ PNG" Tag="png" Click="BtnDropAction_Click" Style="{StaticResource IslandPillBtn}" Padding="4,4" Margin="2,0,2,0"/>
@@ -232,12 +237,51 @@
                             </StackPanel>
                         </Border>
 
+                        <!-- SkyAI Hybrid Pro Copilot Panel -->
+                        <Border x:Name="SkyAiPanel" Visibility="Collapsed" Background="#241B1033" BorderBrush="#66EC4899" BorderThickness="1" CornerRadius="11" Padding="8" Margin="0,0,0,7">
+                            <StackPanel>
+                                <DockPanel Margin="0,0,0,5">
+                                    <Button DockPanel.Dock="Right" Content="✕" Click="BtnCloseAi_Click" Background="Transparent" Foreground="#D0D5DD" BorderThickness="0" Cursor="Hand"/>
+                                    <TextBlock x:Name="TxtAiHeader" Text="✨ SkyAI Copilot (Hybrid Pro)" FontSize="11" FontWeight="Bold" Foreground="#F8FAFC" VerticalAlignment="Center"/>
+                                </DockPanel>
+                                <DockPanel Margin="0,0,0,5">
+                                    <Button x:Name="BtnAiSend" DockPanel.Dock="Right" Content="Gửi" Click="BtnAiSend_Click" Style="{StaticResource IslandPillBtn}" Background="#CCEC4899" Padding="9,3.5" Margin="4,0,0,0"/>
+                                    <TextBox x:Name="TxtAiPrompt" Background="#14161D" Foreground="White" BorderBrush="#4C3B66" Padding="6,4" FontSize="11" KeyDown="TxtAiPrompt_KeyDown"/>
+                                </DockPanel>
+                                <UniformGrid Columns="4" Margin="0,0,0,4">
+                                    <Button Content="📸 Màn hình" Click="BtnAiAttachScreen_Click" Style="{StaticResource IslandPillBtn}" Padding="3,3" Margin="0,0,2,0" FontSize="9.5"/>
+                                    <Button Content="📋 Clip" Click="BtnAiAttachClip_Click" Style="{StaticResource IslandPillBtn}" Padding="3,3" Margin="2,0,2,0" FontSize="9.5"/>
+                                    <Button Content="📝 Tóm tắt" Tag="summarize" Click="BtnAiPreset_Click" Style="{StaticResource IslandPillBtn}" Padding="3,3" Margin="2,0,2,0" FontSize="9.5"/>
+                                    <Button Content="✍️ Viết lại" Tag="rewrite" Click="BtnAiPreset_Click" Style="{StaticResource IslandPillBtn}" Padding="3,3" Margin="2,0,0,0" FontSize="9.5"/>
+                                </UniformGrid>
+                                <UniformGrid Columns="2" Margin="0,0,0,4">
+                                    <Button Content="🌐 Dịch chuẩn" Tag="translate" Click="BtnAiPreset_Click" Style="{StaticResource IslandPillBtn}" Padding="3,3" Margin="0,0,2,0" FontSize="9.5"/>
+                                    <Button Content="❓ Đây là gì? (Nhìn màn hình)" Tag="explain" Click="BtnAiPreset_Click" Style="{StaticResource IslandPillBtn}" Padding="3,3" Margin="2,0,0,0" FontSize="9.5"/>
+                                </UniformGrid>
+                                <TextBlock x:Name="TxtAiContextBadge" Visibility="Collapsed" Text="" FontSize="9.5" Foreground="#7CD4FD" Margin="0,0,0,4"/>
+                                <Border x:Name="AiReplyBox" Visibility="Collapsed" Background="#36000000" CornerRadius="8" Padding="7,5" Margin="0,2,0,0">
+                                    <StackPanel>
+                                        <ScrollViewer MaxHeight="88" VerticalScrollBarVisibility="Auto">
+                                            <TextBox x:Name="TxtAiReply" IsReadOnly="True" TextWrapping="Wrap" Background="Transparent" BorderThickness="0" Foreground="#F8FAFC" FontSize="10.5"/>
+                                        </ScrollViewer>
+                                        <StackPanel Orientation="Horizontal" Margin="0,5,0,0">
+                                            <Button Content="✨ Dán thay thế" Click="BtnAiReplace_Click" Style="{StaticResource IslandPillBtn}" Background="#CC0A84FF" Padding="7,2.5" FontSize="9.5" Margin="0,0,4,0"/>
+                                            <Button Content="📋 Chép" Click="BtnAiCopy_Click" Style="{StaticResource IslandPillBtn}" Padding="7,2.5" FontSize="9.5" Margin="0,0,4,0"/>
+                                            <Button x:Name="BtnAiKeyFree" Visibility="Collapsed" Content="🔑 Key Free" Click="BtnAiFreeKey_Click" Style="{StaticResource IslandPillBtn}" Background="#CC10B981" Padding="7,2.5" FontSize="9.5" Margin="0,0,4,0"/>
+                                            <Button x:Name="BtnAiWebGpt" Visibility="Collapsed" Content="🌐 ChatGPT" Click="BtnAiOpenWeb_Click" Style="{StaticResource IslandPillBtn}" Padding="7,2.5" FontSize="9.5"/>
+                                        </StackPanel>
+                                    </StackPanel>
+                                </Border>
+                            </StackPanel>
+                        </Border>
+
                         <!-- Quick Action Bar -->
-                        <UniformGrid Columns="4">
-                            <Button Content="📸 Chụp &amp; Vẽ" Click="BtnQuickAnnotate_Click" Style="{StaticResource IslandPillBtn}" Padding="4,5" Margin="0,0,3,0"/>
-                            <Button Content="🔍 OCR" Click="BtnQuickOcr_Click" Style="{StaticResource IslandPillBtn}" Padding="4,5" Margin="2,0,2,0"/>
-                            <Button x:Name="BtnToggleNotes" Content="📝 Ghi chú" Click="BtnToggleNotes_Click" Style="{StaticResource IslandPillBtn}" Padding="4,5" Margin="2,0,2,0"/>
-                            <Button x:Name="BtnTogglePin" Content="📌 Ghim" Click="BtnTogglePin_Click" Style="{StaticResource IslandPillBtn}" Padding="4,5" Margin="3,0,0,0"/>
+                        <UniformGrid Columns="5">
+                            <Button x:Name="BtnToggleAi" Content="✨ AI" Click="BtnToggleAi_Click" Style="{StaticResource IslandPillBtn}" Background="#36EC4899" Padding="3,5" Margin="0,0,2,0" FontSize="10"/>
+                            <Button Content="📸 Vẽ" Click="BtnQuickAnnotate_Click" Style="{StaticResource IslandPillBtn}" Padding="3,5" Margin="2,0,2,0" FontSize="10"/>
+                            <Button Content="🔍 OCR" Click="BtnQuickOcr_Click" Style="{StaticResource IslandPillBtn}" Padding="3,5" Margin="2,0,2,0" FontSize="10"/>
+                            <Button x:Name="BtnToggleNotes" Content="📝 Note" Click="BtnToggleNotes_Click" Style="{StaticResource IslandPillBtn}" Padding="3,5" Margin="2,0,2,0" FontSize="10"/>
+                            <Button x:Name="BtnTogglePin" Content="📌 Ghim" Click="BtnTogglePin_Click" Style="{StaticResource IslandPillBtn}" Padding="3,5" Margin="2,0,0,0" FontSize="10"/>
                         </UniformGrid>
                     </StackPanel>
                 </StackPanel>

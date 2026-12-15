@@ -87,6 +87,9 @@ public partial class DynamicIslandWindow : Window
     private readonly System.Windows.Threading.DispatcherTimer _bannerTimer;
 
     private readonly ObservableCollection<WinIslandTodoItem> _todos = new();
+    private readonly SkyAiService _aiService = new();
+    private byte[]? _aiAttachedScreen;
+    private string? _aiAttachedText;
     private string[] _droppedFiles = Array.Empty<string>();
     private int _themeIndex;
     private int _borderEffectIndex; // 0: Neon Orbit, 1: Bass Pulse, 2: Aurora, 3: Liquid Minimal
@@ -611,6 +614,176 @@ public partial class DynamicIslandWindow : Window
     private void BtnMediaPlayPause_Click(object sender, RoutedEventArgs e) => PressMediaKey(VK_MEDIA_PLAY_PAUSE);
     private void BtnMediaNext_Click(object sender, RoutedEventArgs e) => PressMediaKey(VK_MEDIA_NEXT_TRACK);
 
+    public void OpenSkyAiPanel()
+    {
+        _aiService.LoadSettings();
+        SkyAiPanel.Visibility = Visibility.Visible;
+        _isPinned = true;
+        BtnTogglePin.Content = "📌 Đang ghim";
+        SetExpanded(true);
+        TxtAiHeader.Text = _aiService.HasConfiguredAi
+            ? $"✨ SkyAI Copilot ({_aiService.Settings.Provider.ToUpperInvariant()})"
+            : "✨ SkyAI Copilot (Offline)";
+        TxtAiPrompt.Focus();
+    }
+
+    public void ReloadAiSettings() => _aiService.LoadSettings();
+
+    private void BtnToggleAi_Click(object sender, RoutedEventArgs e)
+    {
+        if (SkyAiPanel.Visibility == Visibility.Visible)
+        {
+            SkyAiPanel.Visibility = Visibility.Collapsed;
+        }
+        else
+        {
+            OpenSkyAiPanel();
+        }
+    }
+
+    private void BtnCloseAi_Click(object sender, RoutedEventArgs e)
+    {
+        SkyAiPanel.Visibility = Visibility.Collapsed;
+    }
+
+    private void TxtAiPrompt_KeyDown(object sender, System.Windows.Input.KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter) _ = SubmitAiPromptAsync();
+    }
+
+    private void BtnAiSend_Click(object sender, RoutedEventArgs e) => _ = SubmitAiPromptAsync();
+
+    private void BtnAiAttachScreen_Click(object sender, RoutedEventArgs e)
+    {
+        _aiAttachedScreen = SkyAiService.CapturePrimaryScreenJpegBytes();
+        if (_aiAttachedScreen != null)
+        {
+            TxtAiContextBadge.Text = $"📸 Đã đính kèm ảnh màn hình ({_aiAttachedScreen.Length / 1024} KB)";
+            TxtAiContextBadge.Visibility = Visibility.Visible;
+        }
+    }
+
+    private void BtnAiAttachClip_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            if (System.Windows.Clipboard.ContainsText())
+            {
+                _aiAttachedText = System.Windows.Clipboard.GetText().Trim();
+                string preview = _aiAttachedText.Replace("\r", " ").Replace("\n", " ");
+                if (preview.Length > 42) preview = preview[..42] + "…";
+                TxtAiContextBadge.Text = $"📋 \"{preview}\"";
+                TxtAiContextBadge.Visibility = Visibility.Visible;
+            }
+        }
+        catch { }
+    }
+
+    private async void BtnAiPreset_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not System.Windows.Controls.Button b || b.Tag is not string tag) return;
+        if (tag == "explain" && _aiAttachedScreen == null && string.IsNullOrWhiteSpace(_aiAttachedText))
+        {
+            _aiAttachedScreen = SkyAiService.CapturePrimaryScreenJpegBytes();
+            if (_aiAttachedScreen != null)
+            {
+                TxtAiContextBadge.Text = "📸 Đã chụp màn hình hiện tại";
+                TxtAiContextBadge.Visibility = Visibility.Visible;
+            }
+        }
+        else if (string.IsNullOrWhiteSpace(_aiAttachedText) && _aiAttachedScreen == null)
+        {
+            BtnAiAttachClip_Click(sender, e);
+        }
+
+        TxtAiPrompt.Text = tag switch
+        {
+            "summarize" => "Hãy tóm tắt ngắn gọn nội dung sau bằng Tiếng Việt theo gạch đầu dòng:",
+            "rewrite" => "Hãy viết lại đoạn sau cho tự nhiên, lịch sự và chuyên nghiệp hơn (chỉ trả về bản đã sửa):",
+            "translate" => "Hãy dịch tự nhiên sang Tiếng Việt (hoặc sang Tiếng Anh nếu gốc là Tiếng Việt):",
+            _ => "Hãy giải thích ngắn gọn bằng Tiếng Việt đây là gì và cách xử lý (nếu có):"
+        };
+        await SubmitAiPromptAsync();
+    }
+
+    private async Task SubmitAiPromptAsync()
+    {
+        _aiService.LoadSettings();
+        string q = TxtAiPrompt.Text.Trim();
+        if (string.IsNullOrEmpty(q) && _aiAttachedScreen == null && string.IsNullOrWhiteSpace(_aiAttachedText)) return;
+
+        BtnAiKeyFree.Visibility = Visibility.Collapsed;
+        BtnAiWebGpt.Visibility = Visibility.Collapsed;
+
+        // Tier 1: Zero-latency local Windows command & math
+        if (_aiAttachedScreen == null && string.IsNullOrWhiteSpace(_aiAttachedText))
+        {
+            string? local = _aiService.TryExecuteLocalCommand(q, mins =>
+            {
+                _isBreakPhase = false;
+                _countdownSeconds = mins * 60;
+            });
+            if (local != null)
+            {
+                TxtAiReply.Text = local;
+                AiReplyBox.Visibility = Visibility.Visible;
+                ShowBanner(local);
+                return;
+            }
+        }
+
+        if (!_aiService.HasConfiguredAi)
+        {
+            TxtAiReply.Text = "Chưa nhập API Key AI trong Tab Tiện ích → SkyAI.\nBấm 'Key Free' (30 giây lấy Gemini miễn phí) hoặc bấm 'ChatGPT' để mở nhanh trên web!";
+            AiReplyBox.Visibility = Visibility.Visible;
+            BtnAiKeyFree.Visibility = Visibility.Visible;
+            BtnAiWebGpt.Visibility = Visibility.Visible;
+            return;
+        }
+
+        string fullPrompt = string.IsNullOrWhiteSpace(_aiAttachedText) ? q : $"{q}\n---\n{_aiAttachedText}";
+        BtnAiSend.IsEnabled = false;
+        TxtAiReply.Text = "✨ SkyAI đang suy nghĩ...";
+        AiReplyBox.Visibility = Visibility.Visible;
+        try
+        {
+            string reply = await _aiService.AskAsync(fullPrompt, _aiAttachedScreen);
+            TxtAiReply.Text = reply;
+        }
+        catch (Exception ex)
+        {
+            TxtAiReply.Text = $"Lỗi AI: {ex.Message}";
+        }
+        finally
+        {
+            BtnAiSend.IsEnabled = true;
+            _aiAttachedScreen = null;
+            _aiAttachedText = null;
+            TxtAiContextBadge.Visibility = Visibility.Collapsed;
+        }
+    }
+
+    private void BtnAiCopy_Click(object sender, RoutedEventArgs e)
+    {
+        if (!string.IsNullOrEmpty(TxtAiReply.Text))
+        {
+            try { System.Windows.Clipboard.SetText(TxtAiReply.Text); } catch { }
+            ShowBanner("✓ Đã chép câu trả lời SkyAI");
+        }
+    }
+
+    private void BtnAiReplace_Click(object sender, RoutedEventArgs e)
+    {
+        if (!string.IsNullOrEmpty(TxtAiReply.Text))
+        {
+            SkyAiPanel.Visibility = Visibility.Collapsed;
+            SkyAiService.PasteTextToForegroundWindow(TxtAiReply.Text);
+        }
+    }
+
+    private void BtnAiFreeKey_Click(object sender, RoutedEventArgs e) => SkyAiService.OpenFreeGeminiKeyPage();
+    private void BtnAiOpenWeb_Click(object sender, RoutedEventArgs e) => SkyAiService.OpenWebChatGpt(TxtAiPrompt.Text);
+
     private void BtnToggleNotes_Click(object sender, RoutedEventArgs e)
     {
         bool show = NotesPanel.Visibility != Visibility.Visible;
@@ -657,6 +830,8 @@ public partial class DynamicIslandWindow : Window
             files.Length > 0)
         {
             _droppedFiles = files;
+            bool hasVideo = files.Any(StudioToolsService.IsVideoFile);
+            VideoDropActionsRow.Visibility = hasVideo ? Visibility.Visible : Visibility.Collapsed;
             TxtDropCount.Text = $"📂 Đã nhận {files.Length} tệp — Chọn thao tác:";
             DropActionBar.Visibility = Visibility.Visible;
             SetExpanded(true);
@@ -664,14 +839,29 @@ public partial class DynamicIslandWindow : Window
         }
     }
 
-    private void BtnDropAction_Click(object sender, RoutedEventArgs e)
+    private async void BtnDropAction_Click(object sender, RoutedEventArgs e)
     {
         if (sender is System.Windows.Controls.Button btn && btn.Tag is string mode && _droppedFiles.Length > 0)
         {
-            string res = StudioToolsService.ProcessDroppedFiles(_droppedFiles, mode);
-            ShowBanner($"✅ {res}");
+            var files = _droppedFiles;
             _droppedFiles = Array.Empty<string>();
             DropActionBar.Visibility = Visibility.Collapsed;
+            VideoDropActionsRow.Visibility = Visibility.Collapsed;
+
+            if (mode.StartsWith("vid_", StringComparison.Ordinal))
+            {
+                string? vid = files.FirstOrDefault(StudioToolsService.IsVideoFile);
+                if (vid != null)
+                {
+                    ShowBanner("🎬 Đang xử lý video...");
+                    string vRes = await StudioToolsService.ProcessVideoDroppedFileAsync(vid, mode);
+                    ShowBanner($"✅ {vRes}");
+                }
+                return;
+            }
+
+            string res = StudioToolsService.ProcessDroppedFiles(files, mode);
+            ShowBanner($"✅ {res}");
         }
     }
 

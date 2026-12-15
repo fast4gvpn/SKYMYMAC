@@ -1,0 +1,362 @@
+using System.Data;
+using System.Diagnostics;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
+using System.IO;
+using System.Net.Http;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+
+namespace SkyMyWin.Services;
+
+public sealed class SkyAiSettingsModel
+{
+    public string Provider { get; set; } = "gemini"; // gemini | openai | ollama | custom
+    public string ApiKey { get; set; } = "";
+    public string Model { get; set; } = "gemini-2.5-flash";
+    public string Endpoint { get; set; } = "https://generativelanguage.googleapis.com/v1beta";
+}
+
+/// <summary>
+/// Hybrid Pro AI Engine for Windows:
+/// Tier 1 (0ms Offline): Local Windows commands (RAM trim, DNS flush, Power Plan, Timer, Display Sleep, Math)
+/// Tier 2 (Multimodal Cloud/Local): Google Gemini (Free Key), OpenAI ChatGPT, Ollama Local, Custom API + Screen Vision.
+/// </summary>
+public sealed class SkyAiService
+{
+    [DllImport("user32.dll")]
+    private static extern void keybd_event(byte bVk, byte bScan, uint dwFlags, UIntPtr dwExtraInfo);
+
+    private const byte VK_CONTROL = 0x11;
+    private const byte VK_V = 0x56;
+    private const uint KEYEVENTF_KEYUP = 0x0002;
+
+    private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(35) };
+    private static readonly string StorePath = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        "SkyMyMac", "skyai.json");
+
+    private const string SystemPrompt =
+        "Bạn là SkyAI — trợ lý tích hợp trên Dynamic Island của SkyMyMac Windows. " +
+        "Trả lời ngắn gọn, súc tích, đúng trọng tâm bằng Tiếng Việt (trừ khi người dùng yêu cầu ngôn ngữ khác).";
+
+    public SkyAiSettingsModel Settings { get; private set; } = new();
+
+    public bool HasConfiguredAi =>
+        string.Equals(Settings.Provider, "ollama", StringComparison.OrdinalIgnoreCase)
+        || !string.IsNullOrWhiteSpace(Settings.ApiKey);
+
+    public SkyAiService()
+    {
+        LoadSettings();
+    }
+
+    public void LoadSettings()
+    {
+        try
+        {
+            if (File.Exists(StorePath))
+            {
+                var loaded = JsonSerializer.Deserialize<SkyAiSettingsModel>(File.ReadAllText(StorePath));
+                if (loaded != null) Settings = loaded;
+            }
+        }
+        catch { }
+    }
+
+    public void SaveSettings(string provider, string apiKey, string model, string endpoint)
+    {
+        Settings.Provider = string.IsNullOrWhiteSpace(provider) ? "gemini" : provider.Trim().ToLowerInvariant();
+        Settings.ApiKey = (apiKey ?? "").Trim();
+        Settings.Model = string.IsNullOrWhiteSpace(model) ? DefaultModelFor(Settings.Provider) : model.Trim();
+        Settings.Endpoint = string.IsNullOrWhiteSpace(endpoint) ? DefaultEndpointFor(Settings.Provider) : endpoint.Trim();
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(StorePath)!);
+            File.WriteAllText(StorePath, JsonSerializer.Serialize(Settings));
+        }
+        catch { }
+    }
+
+    public static string DefaultModelFor(string provider) => provider.ToLowerInvariant() switch
+    {
+        "openai" => "gpt-4o-mini",
+        "ollama" => "llama3.2",
+        "custom" => "deepseek-chat",
+        _ => "gemini-2.5-flash"
+    };
+
+    public static string DefaultEndpointFor(string provider) => provider.ToLowerInvariant() switch
+    {
+        "openai" => "https://api.openai.com/v1/chat/completions",
+        "ollama" => "http://127.0.0.1:11434/api/chat",
+        "custom" => "https://api.deepseek.com/chat/completions",
+        _ => "https://generativelanguage.googleapis.com/v1beta"
+    };
+
+    public string? TryExecuteLocalCommand(string raw, Action<int>? onStartTimer = null)
+    {
+        string lower = (raw ?? "").Trim().ToLowerInvariant();
+        if (string.IsNullOrEmpty(lower)) return null;
+
+        var numMatch = Regex.Match(lower, @"\d+");
+        int? firstNum = numMatch.Success && int.TryParse(numMatch.Value, out int n) ? n : null;
+
+        if (lower.Contains("giải phóng ram") || lower.Contains("tối ưu ram") || lower.Contains("clean ram"))
+        {
+            var (trimmed, mb) = StartupAndCleanerService.OptimizeRamWorkingSet();
+            return $"⚡ Đã giải phóng {mb:F0} MB RAM từ {trimmed} tiến trình!";
+        }
+        if (lower.Contains("pomodoro"))
+        {
+            onStartTimer?.Invoke(25);
+            return "🍅 Đã bắt đầu phiên Pomodoro 25 phút trên SkyIsland!";
+        }
+        if ((lower.Contains("hẹn giờ") || lower.Contains("hen gio") || lower.Contains("timer")) && firstNum is >= 1 and <= 240)
+        {
+            onStartTimer?.Invoke(firstNum.Value);
+            return $"⏱ Đã đặt đếm ngược {firstNum.Value} phút trên SkyIsland.";
+        }
+        if (lower.Contains("hiệu năng cao") || lower.Contains("high performance"))
+        {
+            SystemMonitorService.SetPowerPlan("high");
+            return "⚡ Đã chuyển sang Power Plan Hiệu năng cao.";
+        }
+        if (lower.Contains("tiết kiệm pin") || lower.Contains("power saver"))
+        {
+            SystemMonitorService.SetPowerPlan("saver");
+            return "🔋 Đã chuyển sang chế độ Tiết kiệm pin.";
+        }
+        if (lower.Contains("làm sạch dns") || lower.Contains("flush dns"))
+        {
+            StartupAndCleanerService.FlushDns();
+            return "🌐 Đã làm sạch bộ nhớ đệm DNS.";
+        }
+        if (lower.Contains("tắt màn hình") || lower.Contains("sleep display"))
+        {
+            StartupAndCleanerService.SleepDisplay();
+            return "🌙 Đang tắt màn hình...";
+        }
+        if (lower.Contains("tắt mic") || lower.Contains("tắt tiếng") || lower.Contains("mute"))
+        {
+            StartupAndCleanerService.ToggleMicMuteKey();
+            return "🔇 Đã chuyển trạng thái âm lượng.";
+        }
+        if (lower.Contains("dọn rác") || lower.Contains("quét rác"))
+        {
+            var (cnt, freed) = StartupAndCleanerService.CleanExtendedJunk(true, true, true, false, false, false);
+            return $"🧹 Đã dọn {cnt:N0} tệp rác, giải phóng {freed / (1024.0 * 1024):F1} MB!";
+        }
+
+        // Fast local calculator
+        string? calc = TryEvaluateMath(raw ?? "");
+        if (calc != null) return $"{raw?.Trim()} = {calc}";
+        return null;
+    }
+
+    private static string? TryEvaluateMath(string expr)
+    {
+        string cleaned = expr.Trim().Replace("×", "*").Replace("÷", "/").Replace(",", ".");
+        if (!Regex.IsMatch(cleaned, @"^[0-9\.\+\-\*/\(\)\s]+$")) return null;
+        if (!cleaned.Any(c => "+-*/".Contains(c)) || !cleaned.Any(char.IsDigit)) return null;
+        try
+        {
+            var dt = new DataTable();
+            object? val = dt.Compute(cleaned, "");
+            return val != null ? Convert.ToDouble(val).ToString("0.####") : null;
+        }
+        catch { return null; }
+    }
+
+    public static byte[]? CapturePrimaryScreenJpegBytes(int maxDim = 1280)
+    {
+        try
+        {
+            var bounds = System.Windows.Forms.Screen.PrimaryScreen?.Bounds
+                ?? new System.Drawing.Rectangle(0, 0, 1920, 1080);
+            using var full = new Bitmap(bounds.Width, bounds.Height, System.Drawing.Imaging.PixelFormat.Format24bppRgb);
+            using (var g = Graphics.FromImage(full))
+                g.CopyFromScreen(bounds.Left, bounds.Top, 0, 0, bounds.Size, CopyPixelOperation.SourceCopy);
+
+            double scale = Math.Min(1.0, (double)maxDim / Math.Max(full.Width, full.Height));
+            int dstW = Math.Max(1, (int)(full.Width * scale));
+            int dstH = Math.Max(1, (int)(full.Height * scale));
+            using var resized = new Bitmap(dstW, dstH, System.Drawing.Imaging.PixelFormat.Format24bppRgb);
+            using (var g = Graphics.FromImage(resized))
+            {
+                g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                g.DrawImage(full, 0, 0, dstW, dstH);
+            }
+
+            var codec = ImageCodecInfo.GetImageEncoders().First(c => c.FormatID == ImageFormat.Jpeg.Guid);
+            using var enc = new EncoderParameters(1);
+            enc.Param[0] = new EncoderParameter(System.Drawing.Imaging.Encoder.Quality, 72L);
+            using var ms = new MemoryStream();
+            resized.Save(ms, codec, enc);
+            return ms.ToArray();
+        }
+        catch { return null; }
+    }
+
+    public async Task<string> AskAsync(string prompt, byte[]? imageJpeg = null)
+    {
+        string prov = Settings.Provider.ToLowerInvariant();
+        string model = string.IsNullOrWhiteSpace(Settings.Model) ? DefaultModelFor(prov) : Settings.Model;
+        string endpoint = string.IsNullOrWhiteSpace(Settings.Endpoint) ? DefaultEndpointFor(prov) : Settings.Endpoint;
+
+        if (prov == "gemini")
+            return await CallGeminiAsync(Settings.ApiKey, model, endpoint, prompt, imageJpeg);
+        if (prov == "ollama")
+            return await CallOllamaAsync(model, endpoint, prompt, imageJpeg);
+        return await CallOpenAiCompatibleAsync(Settings.ApiKey, model, endpoint, prompt, imageJpeg);
+    }
+
+    private static async Task<string> CallGeminiAsync(string apiKey, string model, string baseUrl, string prompt, byte[]? imageJpeg)
+    {
+        string trimmed = baseUrl.TrimEnd('/');
+        string url = $"{trimmed}/models/{model}:generateContent?key={Uri.EscapeDataString(apiKey)}";
+
+        var parts = new List<object> { new { text = prompt } };
+        if (imageJpeg != null && imageJpeg.Length > 0)
+        {
+            parts.Add(new
+            {
+                inline_data = new
+                {
+                    mime_type = "image/jpeg",
+                    data = Convert.ToBase64String(imageJpeg)
+                }
+            });
+        }
+
+        var payload = new
+        {
+            system_instruction = new { parts = new[] { new { text = SystemPrompt } } },
+            contents = new[] { new { role = "user", parts } },
+            generationConfig = new { temperature = 0.4, maxOutputTokens = 850 }
+        };
+        using var content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json");
+        using var resp = await Http.PostAsync(url, content);
+        string body = await resp.Content.ReadAsStringAsync();
+        if (!resp.IsSuccessStatusCode)
+            throw new Exception($"Gemini HTTP {(int)resp.StatusCode}: {ExtractApiError(body)}");
+
+        using var doc = JsonDocument.Parse(body);
+        var sb = new StringBuilder();
+        var candidates = doc.RootElement.GetProperty("candidates");
+        if (candidates.GetArrayLength() > 0)
+        {
+            var respParts = candidates[0].GetProperty("content").GetProperty("parts");
+            foreach (var p in respParts.EnumerateArray())
+            {
+                if (p.TryGetProperty("text", out var t)) sb.Append(t.GetString());
+            }
+        }
+        return sb.ToString().Trim();
+    }
+
+    private static async Task<string> CallOpenAiCompatibleAsync(string apiKey, string model, string endpoint, string prompt, byte[]? imageJpeg)
+    {
+        object userContent = imageJpeg != null && imageJpeg.Length > 0
+            ? new object[]
+            {
+                new { type = "text", text = prompt },
+                new { type = "image_url", image_url = new { url = "data:image/jpeg;base64," + Convert.ToBase64String(imageJpeg) } }
+            }
+            : prompt;
+
+        var payload = new
+        {
+            model,
+            temperature = 0.4,
+            max_tokens = 850,
+            messages = new object[]
+            {
+                new { role = "system", content = SystemPrompt },
+                new { role = "user", content = userContent }
+            }
+        };
+        using var req = new HttpRequestMessage(HttpMethod.Post, endpoint);
+        req.Content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json");
+        if (!string.IsNullOrWhiteSpace(apiKey))
+            req.Headers.Add("Authorization", $"Bearer {apiKey}");
+
+        using var resp = await Http.SendAsync(req);
+        string body = await resp.Content.ReadAsStringAsync();
+        if (!resp.IsSuccessStatusCode)
+            throw new Exception($"AI HTTP {(int)resp.StatusCode}: {ExtractApiError(body)}");
+
+        using var doc = JsonDocument.Parse(body);
+        return doc.RootElement.GetProperty("choices")[0].GetProperty("message").GetProperty("content").GetString()?.Trim() ?? "";
+    }
+
+    private static async Task<string> CallOllamaAsync(string model, string endpoint, string prompt, byte[]? imageJpeg)
+    {
+        var userMsg = new Dictionary<string, object> { ["role"] = "user", ["content"] = prompt };
+        if (imageJpeg != null && imageJpeg.Length > 0)
+            userMsg["images"] = new[] { Convert.ToBase64String(imageJpeg) };
+
+        var payload = new
+        {
+            model,
+            stream = false,
+            messages = new object[]
+            {
+                new Dictionary<string, object> { ["role"] = "system", ["content"] = SystemPrompt },
+                userMsg
+            }
+        };
+        using var content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json");
+        using var resp = await Http.PostAsync(endpoint, content);
+        string body = await resp.Content.ReadAsStringAsync();
+        if (!resp.IsSuccessStatusCode)
+            throw new Exception($"Ollama HTTP {(int)resp.StatusCode}");
+
+        using var doc = JsonDocument.Parse(body);
+        return doc.RootElement.GetProperty("message").GetProperty("content").GetString()?.Trim() ?? "";
+    }
+
+    private static string ExtractApiError(string json)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            if (doc.RootElement.TryGetProperty("error", out var err) && err.TryGetProperty("message", out var msg))
+                return msg.GetString() ?? json[..Math.Min(120, json.Length)];
+        }
+        catch { }
+        return json[..Math.Min(120, json.Length)];
+    }
+
+    public static void PasteTextToForegroundWindow(string text)
+    {
+        if (string.IsNullOrEmpty(text)) return;
+        try { System.Windows.Clipboard.SetText(text); } catch { }
+        Task.Delay(140).ContinueWith(_ =>
+        {
+            keybd_event(VK_CONTROL, 0, 0, UIntPtr.Zero);
+            keybd_event(VK_V, 0, 0, UIntPtr.Zero);
+            keybd_event(VK_V, 0, KEYEVENTF_KEYUP, UIntPtr.Zero);
+            keybd_event(VK_CONTROL, 0, KEYEVENTF_KEYUP, UIntPtr.Zero);
+        });
+    }
+
+    public static void OpenWebChatGpt(string prompt)
+    {
+        try
+        {
+            if (!string.IsNullOrWhiteSpace(prompt)) System.Windows.Clipboard.SetText(prompt);
+            string q = Uri.EscapeDataString(prompt.Length > 1200 ? prompt[..1200] : prompt);
+            Process.Start(new ProcessStartInfo($"https://chatgpt.com/?q={q}") { UseShellExecute = true });
+        }
+        catch { }
+    }
+
+    public static void OpenFreeGeminiKeyPage()
+    {
+        try { Process.Start(new ProcessStartInfo("https://aistudio.google.com/apikey") { UseShellExecute = true }); } catch { }
+    }
+}

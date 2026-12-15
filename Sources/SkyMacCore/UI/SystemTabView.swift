@@ -826,6 +826,8 @@ public struct SystemTabView: View {
                 }
                 .padding(10)
                 .cardBackground()
+
+                BluetoothBatteryCardView(btBattery: .shared)
             }
             .padding(10)
         }
@@ -1669,6 +1671,80 @@ private struct QuickAudioCardView: View {
                             SelectableChipButton(inp.name, isSelected: audio.currentInputID == inp.id, activeColor: Tone.good) {
                                 audio.selectInput(inp.id)
                             }
+                        }
+                    }
+                }
+            }
+        }
+        .padding(10)
+        .cardBackground()
+    }
+}
+
+private struct BluetoothBatteryCardView: View {
+    @ObservedObject var btBattery: BluetoothBatteryManager
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
+                Image(systemName: "battery.100.bolt")
+                    .foregroundColor(Tone.good)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(tr("Pin Phụ kiện Bluetooth (Chuột / Phím / Tai nghe)", "Bluetooth Accessory Batteries"))
+                        .font(.system(size: FS.title, weight: .semibold))
+                    Text(tr("Cảnh báo lên Tai Thỏ khi thiết bị tụt dưới \(btBattery.lowBatteryThreshold)%", "Alert on Notch when battery drops below \(btBattery.lowBatteryThreshold)%"))
+                        .font(.system(size: FS.caption))
+                        .foregroundColor(Tone.muted)
+                }
+                Spacer()
+                Button(action: { btBattery.refresh() }) {
+                    Image(systemName: "arrow.clockwise")
+                        .font(.system(size: 10.5))
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.mini)
+                Toggle("", isOn: $btBattery.lowBatteryAlertEnabled)
+                    .labelsHidden()
+                    .toggleStyle(.switch)
+                    .controlSize(.mini)
+            }
+
+            if btBattery.devices.isEmpty {
+                Text(tr("Chưa phát hiện phụ kiện Bluetooth báo pin (Magic Mouse, Keyboard, Logitech, AirPods...).", "No battery-reporting Bluetooth accessories detected."))
+                    .font(.system(size: FS.caption))
+                    .foregroundColor(Tone.muted)
+            } else {
+                VStack(spacing: 6) {
+                    ForEach(btBattery.devices) { dev in
+                        let barColor: Color = dev.batteryPercent <= 15 ? Tone.bad : (dev.batteryPercent <= 30 ? Tone.warn : Tone.good)
+                        VStack(alignment: .leading, spacing: 3) {
+                            HStack(spacing: 6) {
+                                Image(systemName: dev.kind.icon)
+                                    .font(.system(size: 11))
+                                    .foregroundColor(barColor)
+                                Text(dev.name)
+                                    .font(.system(size: FS.label, weight: .semibold))
+                                    .lineLimit(1)
+                                if let sub = dev.subtitle {
+                                    Text(sub)
+                                        .font(.system(size: 9.5, design: .monospaced))
+                                        .foregroundColor(Tone.muted)
+                                        .lineLimit(1)
+                                }
+                                Spacer()
+                                Text("\(dev.batteryPercent)%")
+                                    .font(.system(size: FS.label, weight: .bold, design: .monospaced))
+                                    .foregroundColor(barColor)
+                            }
+                            GeometryReader { g in
+                                ZStack(alignment: .leading) {
+                                    Capsule().fill(Color.primary.opacity(0.10))
+                                    Capsule()
+                                        .fill(barColor)
+                                        .frame(width: max(4, g.size.width * CGFloat(dev.batteryPercent) / 100.0))
+                                }
+                            }
+                            .frame(height: 5)
                         }
                     }
                 }

@@ -37,9 +37,9 @@ public struct HeaderBar: View {
 
     public var body: some View {
         VStack(spacing: 4) {
-            HStack(spacing: 7) {
+            HStack(spacing: 4.5) {
                 ZStack {
-                    RoundedRectangle(cornerRadius: 7.5, style: .continuous)
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
                         .fill(
                             LinearGradient(
                                 colors: [theme.colorTheme.color, theme.colorTheme.gradientEnd],
@@ -47,10 +47,10 @@ public struct HeaderBar: View {
                                 endPoint: .bottomTrailing
                             )
                         )
-                        .frame(width: 24, height: 24)
-                        .shadow(color: theme.colorTheme.color.opacity(0.45), radius: 5, y: 1)
+                        .frame(width: 22, height: 22)
+                        .shadow(color: theme.colorTheme.color.opacity(0.42), radius: 4, y: 1)
                     Image(systemName: "sparkles.rectangle.stack.fill")
-                        .font(.system(size: 12.5, weight: .bold))
+                        .font(.system(size: 11.5, weight: .bold))
                         .foregroundColor(.white)
                 }
 
@@ -119,12 +119,15 @@ public struct HeaderBar: View {
                         Image(systemName: "globe")
                             .font(.system(size: 9))
                         Text(language.currentLanguage.code.uppercased())
-                            .font(.system(size: FS.caption, weight: .semibold))
+                            .font(.system(size: 9.5, weight: .semibold))
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
                     }
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 2)
+                    .padding(.horizontal, 5)
+                    .padding(.vertical, 2.5)
                     .background(Capsule().fill(Color.primary.opacity(0.07)))
                     .foregroundColor(Tone.muted)
+                    .fixedSize(horizontal: true, vertical: false)
                 }
                 .buttonStyle(.plain)
                 .help(tr("Đổi ngôn ngữ giao diện (VI / EN)", "Switch UI language (VI / EN)"))
@@ -201,18 +204,21 @@ public struct HeaderBar: View {
                     : nil
                 }
 
-                Spacer()
+                Spacer(minLength: 2)
 
                 // Vietnamese Input Live Status Pill
                 Button(action: { vietnameseInput.toggleEnabled() }) {
                     Text(vietnameseInput.isEnabled ? "Gõ VI" : "Gõ EN")
-                        .font(.system(size: 10, weight: .bold, design: .monospaced))
-                        .padding(.horizontal, 6)
+                        .font(.system(size: 9.5, weight: .bold, design: .monospaced))
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
+                        .padding(.horizontal, 5.5)
                         .padding(.vertical, 3)
                         .background(
                             Capsule().fill(vietnameseInput.isEnabled ? Tone.good.opacity(0.18) : Color.primary.opacity(0.06))
                         )
                         .foregroundColor(vietnameseInput.isEnabled ? Tone.good : Tone.muted)
+                        .fixedSize(horizontal: true, vertical: false)
                 }
                 .buttonStyle(.plain)
                 .help(tr("Bật/Tắt bộ gõ Tiếng Việt (⌃Space)", "Toggle Vietnamese Input (⌃Space)"))

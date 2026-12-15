@@ -42,6 +42,8 @@ final class SkyMacApp: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         ProcessMonitorManager.shared,
         BatteryManager.shared,
         AirPodsManager.shared,
+        BluetoothBatteryManager.shared,
+        SkyAIManager.shared,
         FanManager.shared,
         CaffeinateManager.shared,
         EyeCareManager.shared,

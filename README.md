@@ -1,6 +1,6 @@
 # ⚡ SkyMyMac — All-in-One Toolkit cho macOS & Windows
 
-**SkyMyMac v2.1.0** là hệ sinh thái công cụ hệ thống tất-cả-trong-một siêu nhẹ dành cho cả **macOS 14.0+ (Apple Silicon & Intel)** và **Windows 10/11 (x64)** — thiết kế **Liquid Glass & Neon Animation 120 FPS**, gom hơn **30 tiện ích thiết yếu** gồm **Dynamic Island `SkyIsland` 12 chủ đề + 4 hiệu ứng viền Neon xoay** (cho cả Mac & Windows), **Chụp ảnh vẽ chú thích & Che mờ Mosaic**, **Chia sẻ tệp đa nền tảng Mac ↔ Windows ↔ Android ↔ iOS qua mã QR**, **Bộ gõ Tiếng Việt chuẩn `Gõ Nhanh`**, **Tuỳ biến màu giao diện & Icon ứng dụng**, và **Dọn rác chuyên sâu + Phân tích cây thư mục**.
+**SkyMyMac v2.2.0** là hệ sinh thái công cụ hệ thống tất-cả-trong-một siêu nhẹ dành cho cả **macOS 14.0+ (Apple Silicon & Intel)** và **Windows 10/11 (x64)** — tích hợp **Trợ lý AI `SkyAI Hybrid Pro`** ngay trên **Dynamic Island `SkyIsland`** (giọng nói, nhìn màn hình *"Đây là gì?"*, tóm tắt trang web, viết lại & dán thay thế trực tiếp), **HUD Âm lượng/Độ sáng Neon**, **Gương soi Camera**, **Kéo-thả Nén Video/GIF/Tách nhạc**, **Báo Pin phụ kiện Bluetooth**, và hơn **35 tiện ích thiết yếu** khác.
 
 <p align="center">
   <a href="https://github.com/fast4gvpn/SKYMYMAC/releases/latest"><b>⬇️ Tải bản macOS (SkyMyMac.zip) & Windows (SkyMyMac-Windows-x64.exe)</b></a><br/>
@@ -25,7 +25,7 @@
   - Tự động nhận diện và mở khóa **Đọc/Ghi đồng bộ (`sync`)** ngay khi cắm ổ cứng/USB định dạng **NTFS** thông qua `DiskArbitration` (hỗ trợ driver mã nguồn mở **FUSE-T + NTFS-3G** không cần vào Recovery tắt SIP, hoặc tận dụng driver Tuxera/Paragon sẵn có).
   - Tích hợp công cụ gỡ khóa **Windows Fast Startup / Hibernate**, tự xả bộ nhớ đệm (`/bin/sync`) trước khi tháo, **tuỳ chọn tự ngắt ổ NTFS trước khi gập máy (Sleep)** để tránh treo `IOMediaBSDClient` lúc Wake, chống rút nhầm khi ổ đang chép dữ liệu và báo rõ ứng dụng nào đang giữ ổ (`lsof`).
 - **Tiện ích Thiết bị & Sức khỏe:**
-  - **AirPods thông minh:** Tự hiện mức pin `L / R / Case` khi kết nối, khóa cố định chế độ **Chống ồn (ANC)** chống tự nhảy sang Xuyên âm, và **Ngắt âm 1 bên tai (`Tắt âm Trái / Phải`)** mà vẫn giữ nguyên chống ồn cả 2 tai.
+  - **AirPods & Pin Phụ kiện Bluetooth (`BluetoothBatteryManager`):** Hiển thị `% pin` thời gian thực cho Magic Mouse, Magic Keyboard, Magic Trackpad, Logitech, Keychron, AirPods ngay trong tab *Thiết bị*, khóa cố định chế độ **Chống ồn (ANC)**, ngắt âm 1 bên tai, và **tự động cảnh báo lên Tai Thỏ khi pin phụ kiện tụt dưới `15%`**.
   - **Chuyển nhanh Loa / Micro & Tắt Mic toàn cục (`⌃⇧M`)** bằng `CoreAudio`.
   - **Đèn nền bàn phím (`CoreBrightness`)**, **Chống ngủ màn hình (`Caffeinate`)**, **Hẹn giờ Ngủ / Tắt máy (`1–720 phút`)**, và **Nhắc nghỉ mắt `20-20-20` theo thao tác chuột/phím thật** (tự tạm dừng khi treo máy quá `30s` và tự reset sau `2 phút` rời máy).
 
@@ -38,9 +38,16 @@
   - Tạo nhanh tệp mới (`.txt`, `.md`, `.docx`, `.csv` chuẩn tiếng Việt Excel, `.sh`, `.py`, `.json`, `.html`), tạo nhanh cây thư mục dự án, sao chép đường dẫn POSIX/Terminal, mở thư mục bằng Terminal/VS Code/Cursor, cắt-chuyển file bằng chuột, gỡ chặn Gatekeeper (`xattr -cr`) và xóa vĩnh viễn bỏ qua Thùng rác.
   - **Nén & Giải nén đa định dạng (`.zip`, `.tar.gz`, `.7z`) & Giải nén tại đây**, kèm phím tắt tuỳ biến **`⌃⇧Z`** nén nhanh mục đang chọn.
   - **Đổi tên hàng loạt (`Batch Rename`), Tạo lối tắt ra Desktop & Gửi qua AirDrop** ngay trong menu chuột phải.
-- **🏝️ Dynamic Island Tai Thỏ (`SkyIsland` v2.1 — Animation 120 FPS & 4 Hiệu Ứng Viền Neon):**
-  - **Cơ chế Canvas cố định siêu mượt 60–120 FPS ProMotion:** Loại bỏ hoàn toàn hiện tượng giật khung khi mở/thu gọn cửa sổ; hiệu ứng bung/thu đàn hồi Spring Physics mềm mại kèm ánh sáng tỏa viền không bị cắt khung.
-  - **4 Hiệu ứng Viền & Ánh sáng Neon chọn trực tiếp:** *Viền Neon Xoay 360° (`Neon Orbit`)*, *Sóng Nhún Theo Bass (`Bass Pulse`)*, *Cực Quang trôi (`Aurora Flow`)*, và *Kính Lỏng Tối Giản (`Liquid Minimal`)* kết hợp **12 Chủ đề & Skin phong cảnh** (bộ sưu tập ô xem trước màu trực quan ngay trong app + đổi nhanh 1 chạm trên đảo).
+- **🤖 Trợ lý AI Đa Phương Thức `SkyAI Hybrid Pro` ngay trên Tai Thỏ (`✨`):**
+  - **2 Tầng thông minh:** Tầng 1 chạy **Offline tức thì (`0ms`, không cần API Key)** để ra lệnh giọng nói / gõ chữ điều khiển máy (*khóa sạc 80%, chỉnh độ sáng, hẹn giờ, bật chống ngủ, tắt mic, mở gương, dọn rác, mở app, tính toán nhanh...*) + mở nhanh ChatGPT/Gemini Web; Tầng 2 hỗ trợ **Google Gemini (có Key miễn phí)**, **OpenAI ChatGPT**, **Ollama Local Offline**, và **Custom API (DeepSeek / Groq / OpenRouter)**.
+  - **Nhìn màn hình (`Screen Vision`) & Đọc trang Web đang duyệt:** Bấm `📸 Nhìn màn hình` / `✂️ Chọn vùng` để hỏi *"Đây là gì?"*, giải thích lỗi, hoặc bấm `🌐 Tóm tắt Web` để tự đọc tab Chrome/Edge/Safari/Arc đang mở và rút gọn gạch đầu dòng Tiếng Việt.
+  - **Writing Tools & Dán thay thế trực tiếp:** Bôi đen đoạn chữ ở bất kỳ app nào → 1 chạm **`Tóm tắt / Viết lại / Gợi ý trả lời / Dịch chuẩn / Giải thích`**, kèm nút **`✨ Dán thay thế`** đè thẳng vào ô đang soạn và **`🔊 Đọc to`**.
+  - **Lắng nghe giọng nói Tiếng Việt / Anh trực tiếp** (`Speech.framework`) kèm vòng sóng âm thanh Siri Glow.
+- **🏝️ Dynamic Island Tai Thỏ (`SkyIsland` v2.2 — Animation 120 FPS, HUD Neon, Gương Camera & Nén Video):**
+  - **HUD Âm lượng & Độ sáng Neon trên Tai Thỏ:** Tự hiện thanh trượt ánh sáng Neon mượt mà ngay trong Tai Thỏ mỗi khi tăng/giảm âm lượng hoặc độ sáng.
+  - **Gương soi Camera nhanh (`Notch Mirror`):** Bấm `🪞 Cam` để mở khung webcam lật gương sắc nét ngay trên Tai Thỏ trước khi họp, tự ngắt camera ngay khi đóng.
+  - **Kéo-thả Nén Video / Đổi GIF / Tách nhạc MP3/M4A:** Thả thẳng tệp `.mp4 / .mov / .mkv` lên Tai Thỏ để nén nhẹ gửi Zalo/Telegram (GPU Apple Silicon), xuất `.GIF` mượt hoặc tách nhạc `.MP3 / .M4A` trong 1 chạm.
+  - **Cơ chế Canvas cố định siêu mượt 60–120 FPS ProMotion** + **4 Hiệu ứng Viền Neon** (*Neon Orbit 360° / Bass Pulse / Aurora Flow / Liquid Minimal*) + **12 Chủ đề & Skin phong cảnh**.
   - **Đồng bộ nhạc thời gian thực (`<50ms` qua `MediaRemote` Stream + đồng bộ 1:1 Spotify/Apple Music):** Hiển thị ảnh bìa, tên bài hát chạy chữ vô tận (`Marquee`), **thanh tiến độ hỗ trợ bấm/kéo tua trực tiếp (`MM:SS / MM:SS`)**, nút Play/Pause/Prev/Next và **Karaoke Synced Lyrics** từ `lrclib.net` (chạy chữ sáng theo nhịp, hỗ trợ `plainLyrics` dự phòng & nút bù trễ **`-0.5s / +0.5s`**). **Tự động ẩn sau 10 giây tạm dừng** để tab YouTube treo không chiếm chỗ tai thỏ.
   - **Live Activities ngoài màn hình khóa (Alcove-style):** Hiện nhạc đang phát và đếm ngược ngay trên màn hình khóa Lock Screen.
   - **Lịch họp (`EventKit` Apple/Google Calendar), Pomodoro (`25p / 5p`) & Nhắc uống nước:** Tự hiện đếm ngược cuộc họp sắp tới, đồng hồ Pomodoro tự chuyển chu kỳ nghỉ giải lao và nhắc uống nước định kỳ.
@@ -74,9 +81,10 @@
 - **Tìm tệp dung lượng lớn:** Chọn quét bất kỳ thư mục hoặc ổ cứng rời nào, lọc theo dung lượng (`≥ 50MB` đến `≥ 1GB`), quét đa luồng không gây đơ ứng dụng.
 - **Quét tệp & ảnh trùng lặp (`SHA-256`):** Chọn thư mục bất kỳ (`Downloads`, `Pictures`, `Desktop`...), nhóm chính xác các tệp giống hệt nhau và xoá hàng loạt bản thừa vào Thùng rác.
 
-### 5. 🪟 Phiên bản cho Windows 10/11 (`SkyMyMac-Windows-x64.exe` — Motion & Neon Overhaul v2.1.0)
-- **🏝️ Dynamic Island `SkyIsland` cho Windows (60 FPS Animation & Viền Neon Xoay):** Hiệu ứng mở rộng đàn hồi `BackEase`, thu gọn mượt mà `CubicEase`, **viền Neon 4 sắc xoay 360° liên tục**, 4 chế độ hiệu ứng viền (*Neon Xoay / Nhịp Bass / Cực Quang / Kính Lỏng*), 12 chủ đề màu, sóng nhạc đối xứng nội suy 30 FPS + đĩa nhạc xoay khi phát Spotify/YouTube/Chrome/Edge, lời bài hát `lrclib.net`, Pomodoro, Ghi chú nhanh / To-Do, kéo-thả nén ảnh & `.ZIP`.
-- **✨ Giao diện Windows Popup & Tab trượt mượt mà:** Hiệu ứng trượt mở/thu gọn cửa sổ từ System Tray (`BackEase`), chuyển tab mượt có fade + slide, nền Aurora đổi màu theo 6 Theme Gradient Accent và thẻ kính tối có viền sáng khi rê chuột.
+### 5. 🪟 Phiên bản cho Windows 10/11 (`SkyMyMac-Windows-x64.exe` — SkyAI Hybrid Pro v2.2.0)
+- **✨ Trợ lý `SkyAI Hybrid Pro` trên Windows Dynamic Island:** Hỗ trợ lệnh hệ thống Windows tức thì (giải phóng RAM, hẹn giờ, Power Plan, Flush DNS, dọn rác, tính toán), **Nhìn màn hình (`Screen Vision`)**, 4 nút **Writing Tools** (*Tóm tắt / Viết lại / Dịch chuẩn / Đây là gì?*), **Dán thay thế trực tiếp**, hỗ trợ Gemini Free Key / OpenAI / Ollama / Custom API.
+- **🏝️ Dynamic Island `SkyIsland` cho Windows (60 FPS Animation & Video Drop):** Hiệu ứng mở đàn hồi `BackEase` / thu gọn `CubicEase`, **viền Neon 4 sắc xoay 360°**, 4 chế độ hiệu ứng viền, 12 chủ đề màu, sóng nhạc 30 FPS + Spotify/YouTube/Chrome/Edge + lời bài hát, Pomodoro, Ghi chú/To-Do, và **kéo-thả nén ảnh / Video MP4 / GIF / Tách MP3 / Nén `.ZIP`**.
+- **🎧 Báo Pin Phụ kiện Bluetooth trên Windows** (Chuột / Bàn phím / Tai nghe qua Windows PnP) kèm cảnh báo pin yếu (`≤ 15%`) lên Dynamic Island + nút 1 chạm **Chế độ Siêu Mượt (`✨` ↔ `⚡`)**.
 - **📸 Chụp ảnh & Chú thích nâng cao trên Windows:** Kéo chọn vùng màn hình → vẽ Mũi tên, Khung, Bút vẽ tự do, Chữ chú thích và **Che mờ khảm Mosaic thực tế**, Hoàn tác, Chép Clipboard hoặc Lưu PNG.
 - **🚀 Bộ tối ưu Windows & Dọn rác Kleaner:** **Giải phóng RAM tức thì (`EmptyWorkingSet`)**, **Cập nhật toàn bộ ứng dụng qua `Winget`**, chuyển Power Plan (`Tiết kiệm / Cân bằng / Hiệu năng cao`), làm sạch DNS, khởi động lại Explorer, dọn rác 6 nhóm (**Temp, Trình duyệt, Dev Cache `npm/pip/uv/Cargo/Gradle`, AI Models `HuggingFace/Ollama`, Bộ cài cũ >30 ngày, Thùng rác**) & đổi 6 màu giao diện Accent ngay trên header.
 - Thiết kế đồng bộ 5 tab như bản Mac (`Màn hình`, `Hệ thống`, `Tiện ích`, `Khởi động`, `Dọn dẹp`), tự nhận biết **Desktop PC vs Laptop**, **Lịch sử Copy đổi được phím tắt toàn cục**, OCR, Chấm màu `#HEX`, Nén ảnh, AdBlock toàn máy, và **SkyLink + QR Web Drop** đồng bộ Mac/Android/iOS.

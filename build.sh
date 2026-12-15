@@ -48,9 +48,9 @@ cat > "${CONTENTS}/Info.plist" << 'PLIST'
     <key>CFBundleIconFile</key>
     <string>AppIcon</string>
     <key>CFBundleVersion</key>
-    <string>2.1.1</string>
+    <string>2.2.0</string>
     <key>CFBundleShortVersionString</key>
-    <string>2.1.1</string>
+    <string>2.2.0</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>LSMinimumSystemVersion</key>
@@ -69,6 +69,12 @@ cat > "${CONTENTS}/Info.plist" << 'PLIST'
     <string>SkyMyMac dùng quyền Lịch để đếm ngược cuộc họp sắp tới ngay trên Tai Thỏ SkyIsland.</string>
     <key>NSCalendarsFullAccessUsageDescription</key>
     <string>SkyMyMac dùng quyền Lịch để đếm ngược cuộc họp sắp tới ngay trên Tai Thỏ SkyIsland.</string>
+    <key>NSMicrophoneUsageDescription</key>
+    <string>SkyMyMac dùng Micro để lắng nghe giọng nói điều khiển máy và hỏi đáp với trợ lý SkyAI.</string>
+    <key>NSSpeechRecognitionUsageDescription</key>
+    <string>SkyMyMac chuyển giọng nói Tiếng Việt/Anh thành lệnh điều khiển máy và câu hỏi SkyAI.</string>
+    <key>NSCameraUsageDescription</key>
+    <string>SkyMyMac mở Camera cho tính năng Gương soi nhanh (Notch Mirror) trên Tai Thỏ SkyIsland.</string>
     <key>NSServices</key>
     <array>
         <dict>

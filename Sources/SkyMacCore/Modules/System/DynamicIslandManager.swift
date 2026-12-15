@@ -3,6 +3,8 @@ import AppKit
 import SwiftUI
 import Combine
 import UniformTypeIdentifiers
+import CoreAudio
+import AudioToolbox
 
 public struct LyricLineItem: Equatable, Sendable {
     public let timeSecs: Double
@@ -391,6 +393,38 @@ public final class DynamicIslandManager: ObservableObject, SkyModule {
         }
     }
 
+    @Published public var showSkyAI: Bool = false {
+        didSet {
+            if showSkyAI {
+                isExpanded = true
+                panel?.makeKeyAndOrderFront(nil)
+                NSApp.activate(ignoringOtherApps: false)
+            } else {
+                SkyAIManager.shared.stopListening()
+            }
+            updateWindowGeometry(animated: true)
+        }
+    }
+
+    @Published public var showMirror: Bool = false {
+        didSet {
+            if showMirror {
+                isExpanded = true
+            }
+            updateWindowGeometry(animated: true)
+        }
+    }
+
+    @Published public var volumeBrightnessHudEnabled: Bool {
+        didSet {
+            UserDefaults.standard.set(volumeBrightnessHudEnabled, forKey: "skymymac_island_vol_bright_hud")
+        }
+    }
+
+    @Published public private(set) var activeHudKind: String? = nil // "volume" | "brightness"
+    @Published public private(set) var activeHudValue: Double = 0.0
+    @Published public private(set) var activeHudMuted: Bool = false
+
     @Published public var borderEffect: IslandBorderEffect {
         didSet {
             UserDefaults.standard.set(borderEffect.rawValue, forKey: "skymymac_island_border_effect")
@@ -439,6 +473,11 @@ public final class DynamicIslandManager: ObservableObject, SkyModule {
     private var hoverExpandWork: DispatchWorkItem?
     private var hoverCollapseWork: DispatchWorkItem?
     private var bannerDismissWork: DispatchWorkItem?
+    private var hudDismissWork: DispatchWorkItem?
+    private var lastObservedVolume: Float = -1
+    private var lastObservedMuted: Bool = false
+    private var lastObservedBrightness: Float = -1
+    private var hudPollTickCount: Int = 0
     private var lastPositionAnchorDate: Date = Date()
     private var pausedSince: Date?
     private var lastHydrationPromptDate: Date = Date()
@@ -506,6 +545,11 @@ public final class DynamicIslandManager: ObservableObject, SkyModule {
         self.visualTheme = IslandVisualTheme(rawValue: rawTheme) ?? .neonPulse
         let rawBorder = UserDefaults.standard.string(forKey: "skymymac_island_border_effect") ?? ""
         self.borderEffect = IslandBorderEffect(rawValue: rawBorder) ?? .neonOrbit
+        if UserDefaults.standard.object(forKey: "skymymac_island_vol_bright_hud") != nil {
+            self.volumeBrightnessHudEnabled = UserDefaults.standard.bool(forKey: "skymymac_island_vol_bright_hud")
+        } else {
+            self.volumeBrightnessHudEnabled = true
+        }
         if UserDefaults.standard.object(forKey: "skymymac_island_lock_activity") != nil {
             self.isLockScreenActivityEnabled = UserDefaults.standard.bool(forKey: "skymymac_island_lock_activity")
         } else {
@@ -689,11 +733,57 @@ public final class DynamicIslandManager: ObservableObject, SkyModule {
             let dir = urls.first?.deletingLastPathComponent() ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Desktop")
             MouseBoostManager.shared.compressItems(urls: urls, in: dir, format: "zip")
             showBanner(IslandBannerEvent(icon: "archivebox.fill", title: tr("Đang nén .ZIP...", "Compressing .ZIP..."), tintName: "orange"))
+        case "vid_compress", "vid_gif", "vid_audio":
+            guard let videoURL = urls.first(where: { MediaDropConverter.isVideoURL($0) }) else { return }
+            let op: VideoDropOperation = (action == "vid_gif") ? .toGif : (action == "vid_audio" ? .extractAudio : .compress720p)
+            let startTitle = (op == .toGif)
+                ? tr("🎞 Đang xuất GIF từ \(videoURL.lastPathComponent)...", "🎞 Exporting GIF...")
+                : (op == .extractAudio
+                    ? tr("🎵 Đang tách nhạc từ \(videoURL.lastPathComponent)...", "🎵 Extracting audio...")
+                    : tr("🗜 Đang nén nhẹ video \(videoURL.lastPathComponent)...", "🗜 Compressing video..."))
+            showBanner(IslandBannerEvent(icon: "film.fill", title: startTitle, tintName: "purple"), duration: 12.0)
+            MediaDropConverter.processVideo(url: videoURL, operation: op) { [weak self] result in
+                Task { @MainActor [weak self] in
+                    guard let self else { return }
+                    switch result {
+                    case .success(let outURL):
+                        let sizeMB = (try? FileManager.default.attributesOfItem(atPath: outURL.path)[.size] as? Int64).map { String(format: "%.1f MB", Double($0) / (1024 * 1024)) } ?? ""
+                        self.showBanner(IslandBannerEvent(
+                            icon: "checkmark.circle.fill",
+                            title: tr("Xong: \(outURL.lastPathComponent) (\(sizeMB))", "Done: \(outURL.lastPathComponent) (\(sizeMB))"),
+                            subtitle: tr("Đã lưu cạnh tệp gốc & hiện trong Finder", "Saved next to original"),
+                            tintName: "green"
+                        ), duration: 5.5)
+                        NSWorkspace.shared.activateFileViewerSelecting([outURL])
+                    case .failure(let err):
+                        self.showBanner(IslandBannerEvent(
+                            icon: "exclamationmark.triangle.fill",
+                            title: tr("Lỗi xử lý video", "Video Error"),
+                            subtitle: err.localizedDescription,
+                            tintName: "orange"
+                        ), duration: 5.0)
+                    }
+                }
+            }
         case "shelf":
             DropShelfManager.shared.addFiles(urls, showPanel: true)
         default:
             break
         }
+    }
+
+    public func openSkyAI(startVoice: Bool = false) {
+        if !isEnabled { isEnabled = true }
+        showSkyAI = true
+        isExpanded = true
+        if startVoice {
+            SkyAIManager.shared.startListening()
+        }
+        updateWindowGeometry(animated: true)
+    }
+
+    public func updateWindowGeometryPublic(animated: Bool) {
+        updateWindowGeometry(animated: animated)
     }
 
     public func refreshCalendarMeeting() {
@@ -753,11 +843,11 @@ public final class DynamicIslandManager: ObservableObject, SkyModule {
         } else {
             hoverExpandWork?.cancel()
             hoverExpandWork = nil
-            // Keep expanded while user is typing notes or picking a dropped-file action
-            if isExpanded && !showQuickNotes && droppedFiles.isEmpty {
+            // Keep expanded while user is typing notes, using SkyAI, checking mirror, or picking a dropped-file action
+            if isExpanded && !showQuickNotes && !showSkyAI && !showMirror && droppedFiles.isEmpty {
                 let work = DispatchWorkItem { [weak self] in
                     Task { @MainActor [weak self] in
-                        guard let self, !self.showQuickNotes, self.droppedFiles.isEmpty else { return }
+                        guard let self, !self.showQuickNotes, !self.showSkyAI, !self.showMirror, self.droppedFiles.isEmpty else { return }
                         withAnimation(.spring(response: 0.36, dampingFraction: 0.82)) {
                             self.isExpanded = false
                         }
@@ -974,11 +1064,20 @@ public final class DynamicIslandManager: ObservableObject, SkyModule {
         if activeTranslation != nil { baseExpandedH += 108 }
         if activeBanner != nil { baseExpandedH += 38 }
         if upcomingMeeting != nil { baseExpandedH += 26 }
-        if !droppedFiles.isEmpty { baseExpandedH += 60 }
+        if !droppedFiles.isEmpty { baseExpandedH += 64 }
         if showQuickNotes { baseExpandedH += 132 }
+        if showMirror { baseExpandedH += 164 }
+        if showSkyAI {
+            let ai = SkyAIManager.shared
+            var aiH: CGFloat = 132
+            if ai.attachedContextLabel != nil { aiH += 24 }
+            if !ai.lastResponse.isEmpty || ai.isThinking { aiH += 108 }
+            if ai.needsApiKeyHint { aiH += 30 }
+            baseExpandedH += aiH
+        }
         let expandedH: CGFloat = (baseExpandedH * s) + topClearance
 
-        let shouldHide = (displayMode == .mediaOrHoverOnly && !shouldShowCompactMedia && !timerRunning && activeTranslation == nil && activeBanner == nil && !isExpanded)
+        let shouldHide = (displayMode == .mediaOrHoverOnly && !shouldShowCompactMedia && !timerRunning && activeTranslation == nil && activeBanner == nil && activeHudKind == nil && !isExpanded)
         let contentW = shouldHide ? max(150, gapW) : (isExpanded ? expandedW : collapsedW)
         let contentH = shouldHide ? max(22, collapsedH - 6) : (isExpanded ? expandedH : collapsedH)
 
@@ -1102,6 +1201,12 @@ public final class DynamicIslandManager: ObservableObject, SkyModule {
 
     private func tickPlaybackAndEQ() {
         guard isEnabled else { return }
+        if volumeBrightnessHudEnabled {
+            hudPollTickCount += 1
+            if hudPollTickCount % 2 == 0 {
+                pollVolumeAndBrightnessHUD()
+            }
+        }
         if timerRunning {
             let now = Date()
             let delta = Int(now.timeIntervalSince(lastTimerSecondTick))
@@ -1194,6 +1299,86 @@ public final class DynamicIslandManager: ObservableObject, SkyModule {
                 livePlaybackSecs = nowPlaying.positionSecs
             }
         }
+    }
+
+    private func pollVolumeAndBrightnessHUD() {
+        let (vol, muted) = Self.readDefaultOutputVolume()
+        if lastObservedVolume < 0 {
+            lastObservedVolume = vol
+            lastObservedMuted = muted
+        } else if abs(vol - lastObservedVolume) >= 0.015 || muted != lastObservedMuted {
+            lastObservedVolume = vol
+            lastObservedMuted = muted
+            showLiveHUD(kind: "volume", value: Double(vol), muted: muted)
+        }
+
+        if let bright = Self.readBuiltInDisplayBrightness() {
+            if lastObservedBrightness < 0 {
+                lastObservedBrightness = bright
+            } else if abs(bright - lastObservedBrightness) >= 0.015 {
+                lastObservedBrightness = bright
+                showLiveHUD(kind: "brightness", value: Double(bright), muted: false)
+            }
+        }
+    }
+
+    private func showLiveHUD(kind: String, value: Double, muted: Bool) {
+        hudDismissWork?.cancel()
+        activeHudKind = kind
+        activeHudValue = max(0, min(1, value))
+        activeHudMuted = muted
+        updateWindowGeometry(animated: true)
+        let work = DispatchWorkItem { [weak self] in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.activeHudKind = nil
+                self.updateWindowGeometry(animated: true)
+            }
+        }
+        hudDismissWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.8, execute: work)
+    }
+
+    private nonisolated static func readDefaultOutputVolume() -> (volume: Float, muted: Bool) {
+        var devID = AudioDeviceID(0)
+        var size = UInt32(MemoryLayout<AudioDeviceID>.size)
+        var addr = AudioObjectPropertyAddress(
+            mSelector: kAudioHardwarePropertyDefaultOutputDevice,
+            mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain
+        )
+        guard AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &addr, 0, nil, &size, &devID) == noErr,
+              devID != 0 else { return (0, false) }
+
+        var vol: Float32 = 0
+        var volSize = UInt32(MemoryLayout<Float32>.size)
+        var volAddr = AudioObjectPropertyAddress(
+            mSelector: kAudioHardwareServiceDeviceProperty_VirtualMainVolume,
+            mScope: kAudioDevicePropertyScopeOutput,
+            mElement: kAudioObjectPropertyElementMain
+        )
+        _ = AudioObjectGetPropertyData(devID, &volAddr, 0, nil, &volSize, &vol)
+
+        var muted: UInt32 = 0
+        var muteSize = UInt32(MemoryLayout<UInt32>.size)
+        var muteAddr = AudioObjectPropertyAddress(
+            mSelector: kAudioDevicePropertyMute,
+            mScope: kAudioDevicePropertyScopeOutput,
+            mElement: kAudioObjectPropertyElementMain
+        )
+        _ = AudioObjectGetPropertyData(devID, &muteAddr, 0, nil, &muteSize, &muted)
+        return (vol, muted != 0)
+    }
+
+    private nonisolated static func readBuiltInDisplayBrightness() -> Float? {
+        typealias DSGetBrightnessFn = @convention(c) (CGDirectDisplayID, UnsafeMutablePointer<Float>) -> Int32
+        guard let handle = dlopen("/System/Library/PrivateFrameworks/DisplayServices.framework/DisplayServices", RTLD_LAZY),
+              let sym = dlsym(handle, "DisplayServicesGetBrightness") else { return nil }
+        let fn = unsafeBitCast(sym, to: DSGetBrightnessFn.self)
+        var b: Float = 0
+        let mainID = CGMainDisplayID()
+        guard fn(mainID, &b) == 0, b >= 0, b <= 1 else { return nil }
+        return b
     }
 
     private func pollMediaAndClock() {
@@ -2058,8 +2243,24 @@ private struct DynamicIslandRootView: View {
     @ViewBuilder
     private var collapsedLeftWing: some View {
         let accent = manager.visualTheme.accentColor
-        HStack(spacing: 6) {
-            if let banner = manager.activeBanner {
+        HStack(spacing: 5) {
+            if let hudKind = manager.activeHudKind {
+                let isVol = hudKind == "volume"
+                Image(systemName: isVol ? (manager.activeHudMuted || manager.activeHudValue <= 0.01 ? "speaker.slash.fill" : "speaker.wave.2.fill") : "sun.max.fill")
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundColor(isVol ? accent : .yellow)
+                    .shadow(color: (isVol ? accent : Color.yellow).opacity(0.75), radius: 4)
+                GeometryReader { g in
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(Color.white.opacity(0.20)).frame(height: 5)
+                        Capsule()
+                            .fill(LinearGradient(colors: isVol ? [accent, manager.visualTheme.secondaryGlow] : [.yellow, .orange], startPoint: .leading, endPoint: .trailing))
+                            .frame(width: max(4, g.size.width * (manager.activeHudMuted ? 0 : manager.activeHudValue)), height: 5)
+                    }
+                    .frame(maxHeight: .infinity)
+                }
+                .frame(height: 12)
+            } else if let banner = manager.activeBanner {
                 Image(systemName: banner.icon)
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundColor(banner.tintColor)
@@ -2070,11 +2271,18 @@ private struct DynamicIslandRootView: View {
                     color: .white
                 )
             } else if manager.shouldShowCompactMedia {
+                Button(action: { manager.openSkyAI(startVoice: false) }) {
+                    Image(systemName: "sparkles")
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundStyle(LinearGradient(colors: [accent, manager.visualTheme.secondaryGlow], startPoint: .topLeading, endPoint: .bottomTrailing))
+                }
+                .buttonStyle(.plain)
+                .help(tr("Mở Trợ lý SkyAI (Giọng nói / Nhìn màn hình / Tóm tắt)", "Open SkyAI Assistant"))
                 if let art = manager.albumArtImage {
                     Image(nsImage: art)
                         .resizable()
                         .aspectRatio(contentMode: .fill)
-                        .frame(width: 18, height: 18)
+                        .frame(width: 17, height: 17)
                         .clipShape(RoundedRectangle(cornerRadius: 4.5, style: .continuous))
                         .overlay(
                             RoundedRectangle(cornerRadius: 4.5, style: .continuous)
@@ -2110,14 +2318,20 @@ private struct DynamicIslandRootView: View {
                     color: .white
                 )
             } else {
-                Image(systemName: "sparkles")
-                    .font(.system(size: 10.5, weight: .bold))
-                    .foregroundStyle(LinearGradient(colors: [accent, manager.visualTheme.secondaryGlow], startPoint: .topLeading, endPoint: .bottomTrailing))
-                    .shadow(color: accent.opacity(0.65), radius: 4)
-                Text("SkyMac")
-                    .font(.system(size: 10.5, weight: .bold))
-                    .foregroundColor(.white.opacity(0.94))
-                    .lineLimit(1)
+                Button(action: { manager.openSkyAI(startVoice: true) }) {
+                    HStack(spacing: 5) {
+                        Image(systemName: "sparkles")
+                            .font(.system(size: 11, weight: .bold))
+                            .foregroundStyle(LinearGradient(colors: [accent, manager.visualTheme.secondaryGlow], startPoint: .topLeading, endPoint: .bottomTrailing))
+                            .shadow(color: accent.opacity(0.75), radius: 4)
+                        Text("SkyAI")
+                            .font(.system(size: 10.5, weight: .bold))
+                            .foregroundColor(.white.opacity(0.94))
+                            .lineLimit(1)
+                    }
+                }
+                .buttonStyle(.plain)
+                .help(tr("Bấm để nói chuyện với SkyAI ngay trên Tai Thỏ", "Click to talk to SkyAI on the Notch"))
             }
         }
     }
@@ -2126,7 +2340,13 @@ private struct DynamicIslandRootView: View {
     private var collapsedRightWing: some View {
         let accent = manager.visualTheme.accentColor
         let secondary = manager.visualTheme.secondaryGlow
-        if manager.timerRunning {
+        if let hudKind = manager.activeHudKind {
+            let pct = manager.activeHudMuted ? 0 : Int((manager.activeHudValue * 100).rounded())
+            Text(hudKind == "volume" && manager.activeHudMuted ? "Mute" : "\(pct)%")
+                .font(.system(size: 10.5, weight: .bold, design: .monospaced))
+                .foregroundColor(hudKind == "volume" ? accent : .yellow)
+                .lineLimit(1)
+        } else if manager.timerRunning {
             Text(manager.timerLabel)
                 .font(.system(size: 10.5, weight: .bold, design: .monospaced))
                 .foregroundColor(manager.isPomodoroBreak ? .green : .orange)
@@ -2542,14 +2762,15 @@ private struct DynamicIslandRootView: View {
                 .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.orange.opacity(0.15)))
             }
 
-            // Dropped Files Quick Convert & Compress Bar
+            // Dropped Files Quick Convert & Compress Bar (Images + Videos + ZIP)
             if !manager.droppedFiles.isEmpty {
                 let hasImage = manager.droppedFiles.contains {
                     ["png", "jpg", "jpeg", "heic", "webp", "tiff", "bmp"].contains($0.pathExtension.lowercased())
                 }
+                let hasVideo = manager.droppedFiles.contains { MediaDropConverter.isVideoURL($0) }
                 VStack(alignment: .leading, spacing: 5) {
                     HStack {
-                        Image(systemName: "wand.and.stars")
+                        Image(systemName: hasVideo ? "film.stack" : "wand.and.stars")
                             .font(.system(size: 10))
                             .foregroundColor(theme.accentColor)
                         Text(tr("Đã thả \(manager.droppedFiles.count) tệp — chọn thao tác:", "Dropped \(manager.droppedFiles.count) file(s) — quick action:"))
@@ -2561,6 +2782,11 @@ private struct DynamicIslandRootView: View {
                             .foregroundColor(.white.opacity(0.7))
                     }
                     HStack(spacing: 4) {
+                        if hasVideo {
+                            islandMiniAction(tr("🗜 Nén MP4", "Compress")) { manager.performDroppedFileAction("vid_compress") }
+                            islandMiniAction(tr("🎞 Đổi GIF", "To GIF")) { manager.performDroppedFileAction("vid_gif") }
+                            islandMiniAction(tr("🎵 Tách nhạc", "Audio")) { manager.performDroppedFileAction("vid_audio") }
+                        }
                         if hasImage {
                             islandMiniAction("→ JPG") { manager.performDroppedFileAction("jpg") }
                             islandMiniAction("→ PNG") { manager.performDroppedFileAction("png") }
@@ -2579,6 +2805,37 @@ private struct DynamicIslandRootView: View {
                         .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(theme.accentColor.opacity(0.42), lineWidth: 0.7))
                 )
                 .transition(.opacity.combined(with: .scale(scale: 0.94, anchor: .top)))
+            }
+
+            // Live Notch Mirror (Quick Webcam Preview)
+            if manager.showMirror {
+                VStack(spacing: 4) {
+                    HStack {
+                        Image(systemName: "person.crop.rectangle.fill")
+                            .font(.system(size: 10))
+                            .foregroundColor(theme.accentColor)
+                        Text(tr("Gương soi Camera (Notch Mirror)", "Notch Mirror Camera"))
+                            .font(.system(size: 10, weight: .bold))
+                            .foregroundColor(.white)
+                        Spacer()
+                        Button("×") { manager.showMirror = false }
+                            .buttonStyle(.plain)
+                            .foregroundColor(.white.opacity(0.78))
+                    }
+                    NotchMirrorCameraView()
+                        .frame(height: 138)
+                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Color.white.opacity(0.22), lineWidth: 0.8))
+                }
+                .padding(7)
+                .background(RoundedRectangle(cornerRadius: 11, style: .continuous).fill(Color.white.opacity(0.08)))
+                .transition(.opacity.combined(with: .scale(scale: 0.94, anchor: .top)))
+            }
+
+            // SkyAI Hybrid Pro Assistant Section (Voice + Vision + Browser Summary + Writing Tools)
+            if manager.showSkyAI {
+                SkyAIIslandPanelView(theme: theme, onClose: { manager.showSkyAI = false })
+                    .transition(.opacity.combined(with: .scale(scale: 0.94, anchor: .top)))
             }
 
             // Quick Notes & To-Do Scratchpad inside Dynamic Island
@@ -2656,7 +2913,17 @@ private struct DynamicIslandRootView: View {
             }
 
             // SkyMyMac Tactile Quick Action Strip
-            HStack(spacing: 4) {
+            HStack(spacing: 3.5) {
+                islandQuickBtn(icon: "sparkles", title: "AI", tint: Color(red: 1.0, green: 0.35, blue: 0.85)) {
+                    withAnimation(.spring(response: 0.36, dampingFraction: 0.76)) {
+                        manager.showSkyAI.toggle()
+                    }
+                }
+                islandQuickBtn(icon: "person.crop.rectangle", title: "Cam", tint: theme.accentColor) {
+                    withAnimation(.spring(response: 0.36, dampingFraction: 0.76)) {
+                        manager.showMirror.toggle()
+                    }
+                }
                 islandQuickBtn(icon: "text.viewfinder", title: "OCR", tint: theme.accentColor) {
                     ScreenOCRManager.shared.captureInteractiveAndRecognize()
                 }
@@ -2670,9 +2937,6 @@ private struct DynamicIslandRootView: View {
                 }
                 islandQuickBtn(icon: "eyedropper.halffull", title: "HEX", tint: theme.secondaryGlow) {
                     ColorPickerManager.shared.pickScreenColor()
-                }
-                islandQuickBtn(icon: "tray.and.arrow.down.fill", title: tr("Khay", "Shelf"), tint: theme.accentColor) {
-                    DropShelfManager.shared.toggleShelf()
                 }
                 islandQuickBtn(icon: audio.isMicMuted ? "mic.slash.fill" : "mic.fill", title: "Mic", tint: audio.isMicMuted ? .red : theme.secondaryGlow) {
                     audio.toggleMicMute()

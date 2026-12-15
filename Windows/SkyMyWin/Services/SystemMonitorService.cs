@@ -8,6 +8,14 @@ using Microsoft.Win32;
 
 namespace SkyMyWin.Services;
 
+public sealed class BtBatteryItem
+{
+    public string Name { get; set; } = "";
+    public int BatteryPercent { get; set; }
+    public string PercentLabel => $"{BatteryPercent}%";
+    public bool IsLow => BatteryPercent <= 15;
+}
+
 public sealed class ProcessEntryModel
 {
     public int Pid { get; set; }
@@ -324,6 +332,41 @@ public sealed class SystemMonitorService
         }
         catch { }
         return "127.0.0.1";
+    }
+
+    public static async Task<List<BtBatteryItem>> GetBluetoothBatteryDevicesAsync()
+    {
+        var results = new List<BtBatteryItem>();
+        try
+        {
+            string cmd = "-NoProfile -Command \"Get-PnpDevice -Class Bluetooth -Status OK -ErrorAction SilentlyContinue | ForEach-Object { $p = Get-PnpDeviceProperty -InstanceId $_.InstanceId -KeyName '{104EA319-6EE2-4701-BD47-8DDBF425BBE5} 2' -ErrorAction SilentlyContinue; if ($p -and $p.Data -ne $null) { Write-Output ($_.FriendlyName + '|||' + $p.Data) } }\"";
+            var psi = new ProcessStartInfo("powershell.exe", cmd)
+            {
+                RedirectStandardOutput = true,
+                StandardOutputEncoding = System.Text.Encoding.UTF8,
+                UseShellExecute = false,
+                CreateNoWindow = true
+            };
+            using var proc = Process.Start(psi);
+            if (proc == null) return results;
+            string output = await proc.StandardOutput.ReadToEndAsync();
+            await proc.WaitForExitAsync();
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var rawLine in output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            {
+                var parts = rawLine.Split("|||", 2);
+                if (parts.Length == 2 && int.TryParse(parts[1].Trim(), out int pct) && pct is >= 0 and <= 100)
+                {
+                    string name = parts[0].Trim();
+                    if (!string.IsNullOrEmpty(name) && seen.Add(name))
+                    {
+                        results.Add(new BtBatteryItem { Name = name, BatteryPercent = pct });
+                    }
+                }
+            }
+        }
+        catch { }
+        return results.OrderBy(r => r.BatteryPercent).ToList();
     }
 
     private static string FormatRate(double bytesPerSec)

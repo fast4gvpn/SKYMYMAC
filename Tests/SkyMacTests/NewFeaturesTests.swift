@@ -478,4 +478,29 @@ struct NewFeaturesTests {
         #expect(items.first?.name == "BigFolder")
         #expect((items.first?.sizeBytes ?? 0) > (items.last?.sizeBytes ?? 0))
     }
+
+    @Test
+    func v22SkyAIMathHtmlBluetoothAndVideoDetection() {
+        // SkyAI local math & HTML stripping
+        #expect(SkyAIManager.evaluateSimpleMath("1500 * 2") == "3000")
+        #expect(SkyAIManager.evaluateSimpleMath("(10 + 20) / 3") == "10")
+        #expect(SkyAIManager.evaluateSimpleMath("hello world") == nil)
+
+        let html = "<html><head><style>body{color:red;}</style></head><body><h1>Xin chao</h1><script>alert(1)</script><p>SkyMyMac &amp; AI</p></body></html>"
+        let stripped = SkyAIManager.stripHTMLToPlainText(html)
+        #expect(stripped.contains("Xin chao"))
+        #expect(stripped.contains("SkyMyMac & AI"))
+        #expect(!stripped.contains("alert(1)"))
+
+        // Bluetooth accessory classifier
+        #expect(BluetoothBatteryManager.classifyDeviceKind(name: "MX Master 3S Mouse") == .mouse)
+        #expect(BluetoothBatteryManager.classifyDeviceKind(name: "Keychron K2 Keyboard") == .keyboard)
+        #expect(BluetoothBatteryManager.classifyDeviceKind(name: "Magic Trackpad") == .trackpad)
+        #expect(BluetoothBatteryManager.classifyDeviceKind(name: "AirPods Pro") == .headphones)
+
+        // Video drop extension detection
+        #expect(MediaDropConverter.isVideoURL(URL(fileURLWithPath: "/tmp/demo.mp4")) == true)
+        #expect(MediaDropConverter.isVideoURL(URL(fileURLWithPath: "/tmp/clip.MOV")) == true)
+        #expect(MediaDropConverter.isVideoURL(URL(fileURLWithPath: "/tmp/photo.png")) == false)
+    }
 }

@@ -10,9 +10,9 @@
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
     <AssemblyName>SkyMyMac-Windows</AssemblyName>
     <Product>SkyMyMac for Windows</Product>
-    <Version>2.1.1</Version>
-    <FileVersion>2.1.1.0</FileVersion>
-    <AssemblyVersion>2.1.1.0</AssemblyVersion>
+    <Version>2.2.0</Version>
+    <FileVersion>2.2.0.0</FileVersion>
+    <AssemblyVersion>2.2.0.0</AssemblyVersion>
     <Company>SkyMyMac Open Source</Company>
     <Copyright>Copyright © 2026 Doanh (SkyMyMac)</Copyright>
     <Description>All-in-One Windows &amp; Mac Continuity Toolkit (Display, System, Clipboard, AdBlock, Cleaner)</Description>
