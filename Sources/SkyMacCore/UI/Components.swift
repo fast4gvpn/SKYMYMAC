@@ -369,7 +369,17 @@ public struct TopTabBar: View {
                         selectedTab = tab.id
                     }
                 }) {
-                    ZStack {
+                    VStack(spacing: 3) {
+                        Image(systemName: tab.icon)
+                            .font(.system(size: FS.body, weight: isSelected ? .bold : .medium))
+                            .scaleEffect(isSelected ? 1.06 : 1.0)
+                        Text(tab.title)
+                            .font(.system(size: FS.caption, weight: isSelected ? .semibold : .medium))
+                            .lineLimit(1)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 6)
+                    .background {
                         if isSelected {
                             RoundedRectangle(cornerRadius: Rad.sm + 2, style: .continuous)
                                 .fill(
@@ -396,18 +406,7 @@ public struct TopTabBar: View {
                             RoundedRectangle(cornerRadius: Rad.sm + 2, style: .continuous)
                                 .fill(Color.primary.opacity(0.06))
                         }
-
-                        VStack(spacing: 3) {
-                            Image(systemName: tab.icon)
-                                .font(.system(size: FS.body, weight: isSelected ? .bold : .medium))
-                                .scaleEffect(isSelected ? 1.06 : 1.0)
-                            Text(tab.title)
-                                .font(.system(size: FS.caption, weight: isSelected ? .semibold : .medium))
-                                .lineLimit(1)
-                        }
-                        .padding(.vertical, 6)
                     }
-                    .frame(maxWidth: .infinity)
                     .foregroundColor(isSelected ? Tone.accent : (isHovered ? .primary : Tone.muted))
                     .contentShape(Rectangle())
                 }
@@ -416,6 +415,7 @@ public struct TopTabBar: View {
                 .onHover { hoveredTab = $0 ? tab.id : (hoveredTab == tab.id ? nil : hoveredTab) }
             }
         }
+        .fixedSize(horizontal: false, vertical: true)
         .padding(.horizontal, 10)
         .padding(.bottom, 7)
     }

@@ -402,22 +402,22 @@ public struct UniformSegmentedBar<Value: Hashable>: View {
                         selection = item.value
                     }
                 }) {
-                    ZStack {
-                        if isSelected {
-                            RoundedRectangle(cornerRadius: Rad.sm + 1, style: .continuous)
-                                .fill(Tone.accentGradient)
-                                .shadow(color: Tone.accent.opacity(0.42), radius: 5, y: 1)
-                                .matchedGeometryEffect(id: "segActivePill", in: segNS)
+                    Text(item.title)
+                        .font(.system(size: FS.label, weight: isSelected ? .bold : .medium))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
+                        .foregroundColor(isSelected ? .white : Tone.muted)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 26)
+                        .background {
+                            if isSelected {
+                                RoundedRectangle(cornerRadius: Rad.sm + 1, style: .continuous)
+                                    .fill(Tone.accentGradient)
+                                    .shadow(color: Tone.accent.opacity(0.42), radius: 5, y: 1)
+                                    .matchedGeometryEffect(id: "segActivePill", in: segNS)
+                            }
                         }
-                        Text(item.title)
-                            .font(.system(size: FS.label, weight: isSelected ? .bold : .medium))
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.85)
-                            .foregroundColor(isSelected ? .white : Tone.muted)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 26)
-                    .contentShape(Rectangle())
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
             }
