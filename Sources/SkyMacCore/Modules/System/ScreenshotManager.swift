@@ -1,6 +1,7 @@
 import Foundation
 import AppKit
 import SwiftUI
+import CoreImage
 
 @MainActor
 public final class ScreenshotManager: ObservableObject, SkyModule {
@@ -66,6 +67,12 @@ public final class ScreenshotManager: ObservableObject, SkyModule {
                 self?.editorWindow?.close()
                 self?.editorWindow = nil
             },
+            onPin: { [weak self] strokes in
+                let rendered = Self.renderAnnotated(image: image, strokes: strokes)
+                PinScreenshotManager.shared.pinImage(rendered)
+                self?.editorWindow?.close()
+                self?.editorWindow = nil
+            },
             onClose: { [weak self] in
                 self?.editorWindow?.close()
                 self?.editorWindow = nil
@@ -109,10 +116,36 @@ public final class ScreenshotManager: ObservableObject, SkyModule {
                 path.lineWidth = stroke.lineWidth
                 stroke.color.setStroke()
                 path.stroke()
+            case .ellipse:
+                let rect = NSRect(x: min(p1.x, p2.x), y: min(p1.y, p2.y), width: abs(p2.x - p1.x), height: abs(p2.y - p1.y))
+                let path = NSBezierPath(ovalIn: rect)
+                path.lineWidth = stroke.lineWidth
+                stroke.color.setStroke()
+                path.stroke()
             case .blur:
                 let rect = NSRect(x: min(p1.x, p2.x), y: min(p1.y, p2.y), width: abs(p2.x - p1.x), height: abs(p2.y - p1.y))
-                NSColor.black.withAlphaComponent(0.88).setFill()
-                rect.fill()
+                if let pixelated = Self.pixelatedCrop(from: image, rect: rect, imageSize: size) {
+                    pixelated.draw(in: rect)
+                } else {
+                    NSColor.black.withAlphaComponent(0.88).setFill()
+                    rect.fill()
+                }
+            case .text:
+                if let text = stroke.text, !text.isEmpty {
+                    let fontSize = max(14, stroke.lineWidth * 5.0)
+                    let font = NSFont.systemFont(ofSize: fontSize, weight: .bold)
+                    let shadow = NSShadow()
+                    shadow.shadowColor = NSColor.black.withAlphaComponent(0.75)
+                    shadow.shadowOffset = NSSize(width: 1.5, height: -1.5)
+                    shadow.shadowBlurRadius = 2
+                    let attrs: [NSAttributedString.Key: Any] = [
+                        .font: font,
+                        .foregroundColor: stroke.color,
+                        .shadow: shadow
+                    ]
+                    let drawPoint = NSPoint(x: p1.x, y: p1.y - fontSize)
+                    (text as NSString).draw(at: drawPoint, withAttributes: attrs)
+                }
             case .arrow:
                 let path = NSBezierPath()
                 path.lineWidth = stroke.lineWidth
@@ -132,6 +165,29 @@ public final class ScreenshotManager: ObservableObject, SkyModule {
 
         result.unlockFocus()
         return result
+    }
+
+    private static func pixelatedCrop(from image: NSImage, rect: NSRect, imageSize: NSSize) -> NSImage? {
+        guard rect.width >= 4, rect.height >= 4,
+              let tiff = image.tiffRepresentation,
+              let ciInput = CIImage(data: tiff) else { return nil }
+        let scaleX = ciInput.extent.width / max(1, imageSize.width)
+        let scaleY = ciInput.extent.height / max(1, imageSize.height)
+        let ciRect = CGRect(
+            x: rect.minX * scaleX,
+            y: rect.minY * scaleY,
+            width: rect.width * scaleX,
+            height: rect.height * scaleY
+        ).intersection(ciInput.extent)
+        guard !ciRect.isEmpty else { return nil }
+        let cropped = ciInput.cropped(to: ciRect)
+        let filter = CIFilter(name: "CIPixellate")
+        filter?.setValue(cropped.clampedToExtent(), forKey: kCIInputImageKey)
+        filter?.setValue(max(12.0, min(32.0, min(ciRect.width, ciRect.height) * 0.12)), forKey: kCIInputScaleKey)
+        guard let outCI = filter?.outputImage?.cropped(to: ciRect) else { return nil }
+        let context = CIContext(options: nil)
+        guard let cg = context.createCGImage(outCI, from: ciRect) else { return nil }
+        return NSImage(cgImage: cg, size: rect.size)
     }
 
     private static func saveToDownloads(_ image: NSImage) {

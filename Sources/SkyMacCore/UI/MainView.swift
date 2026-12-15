@@ -3,6 +3,7 @@ import SwiftUI
 public struct MainView: View {
     @ObservedObject var displayManager: DisplayManager = .shared
     @ObservedObject var language: LanguageManager = .shared
+    @ObservedObject var theme: AppThemeManager = .shared
     public let isExpandedWindow: Bool
     public let onExpandWindow: (() -> Void)?
 
@@ -57,7 +58,9 @@ public struct MainView: View {
             Divider().padding(.horizontal, 10)
             FooterView(isExpandedWindow: isExpandedWindow, onExpandWindow: onExpandWindow)
         }
-        .id(language.currentLanguage)
+        .id("\(language.currentLanguage.rawValue)_\(theme.colorTheme.rawValue)")
+        .tint(theme.colorTheme.color)
+        .preferredColorScheme(theme.appearanceMode.colorScheme)
         .modifier(MainContainerFrameModifier(isExpandedWindow: isExpandedWindow))
         .background(Color(nsColor: .windowBackgroundColor))
     }

@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Imaging;
 using System.IO;
+using System.IO.Compression;
 using System.Text;
 using System.Windows;
 using System.Windows.Controls;
@@ -66,6 +67,123 @@ public static class StudioToolsService
         string hex = $"#{c.R:X2}{c.G:X2}{c.B:X2}";
         System.Windows.Clipboard.SetText(hex);
         return hex;
+    }
+
+    public static Bitmap? CaptureRegionBitmap(string hint = "Kéo chuột chọn vùng cần Chụp & Chú thích (ESC để huỷ)")
+    {
+        using Bitmap? fullScreen = CaptureVirtualScreen(out Rect virtualBounds);
+        if (fullScreen == null) return null;
+
+        Rect? selected = PickScreenRegionOverlay(virtualBounds, hint);
+        if (selected == null || selected.Value.Width < 8 || selected.Value.Height < 8)
+            return null;
+
+        var r = selected.Value;
+        int cropX = Math.Max(0, (int)(r.X - virtualBounds.X));
+        int cropY = Math.Max(0, (int)(r.Y - virtualBounds.Y));
+        int cropW = Math.Min(fullScreen.Width - cropX, (int)r.Width);
+        int cropH = Math.Min(fullScreen.Height - cropY, (int)r.Height);
+        if (cropW <= 4 || cropH <= 4) return null;
+
+        return fullScreen.Clone(new System.Drawing.Rectangle(cropX, cropY, cropW, cropH), System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+    }
+
+    /// <summary>
+    /// Converts or compresses arbitrary dropped files (mode: "jpg", "png", "compress", "zip").
+    /// </summary>
+    public static string ProcessDroppedFiles(string[] files, string mode)
+    {
+        if (files == null || files.Length == 0) return "Chưa có tệp nào.";
+        string[] imgExts = { ".png", ".jpg", ".jpeg", ".bmp", ".webp", ".gif", ".tiff" };
+
+        if (mode == "zip")
+        {
+            try
+            {
+                string first = files[0];
+                string dir = Path.GetDirectoryName(first) ?? Environment.GetFolderPath(Environment.SpecialFolder.Desktop);
+                string baseName = files.Length == 1
+                    ? Path.GetFileNameWithoutExtension(first)
+                    : $"SkyMyMac_Archive_{DateTime.Now:HHmmss}";
+                string zipPath = Path.Combine(dir, $"{baseName}.zip");
+                if (File.Exists(zipPath))
+                    zipPath = Path.Combine(dir, $"{baseName}_{DateTime.Now:HHmmss}.zip");
+
+                using (var archive = ZipFile.Open(zipPath, ZipArchiveMode.Create))
+                {
+                    foreach (var item in files)
+                    {
+                        if (File.Exists(item))
+                        {
+                            archive.CreateEntryFromFile(item, Path.GetFileName(item), CompressionLevel.Optimal);
+                        }
+                        else if (Directory.Exists(item))
+                        {
+                            string rootName = Path.GetFileName(item);
+                            foreach (var f in Directory.EnumerateFiles(item, "*", SearchOption.AllDirectories))
+                            {
+                                string rel = Path.Combine(rootName, Path.GetRelativePath(item, f));
+                                archive.CreateEntryFromFile(f, rel, CompressionLevel.Optimal);
+                            }
+                        }
+                    }
+                }
+                return $"Đã nén {files.Length} mục → {Path.GetFileName(zipPath)}";
+            }
+            catch (Exception ex)
+            {
+                return $"Lỗi nén ZIP: {ex.Message}";
+            }
+        }
+
+        int okCount = 0;
+        long savedBytes = 0;
+        long quality = mode == "compress" ? 68L : 90L;
+        var jpgCodec = ImageCodecInfo.GetImageEncoders().First(c => c.FormatID == ImageFormat.Jpeg.Guid);
+        using var encParams = new EncoderParameters(1);
+        encParams.Param[0] = new EncoderParameter(System.Drawing.Imaging.Encoder.Quality, quality);
+
+        foreach (var file in files)
+        {
+            if (!File.Exists(file)) continue;
+            string ext = Path.GetExtension(file).ToLowerInvariant();
+            if (!imgExts.Contains(ext)) continue;
+
+            try
+            {
+                long origLen = new FileInfo(file).Length;
+                string dir = Path.GetDirectoryName(file)!;
+                string stem = Path.GetFileNameWithoutExtension(file);
+
+                using var img = System.Drawing.Image.FromFile(file);
+                if (mode == "png")
+                {
+                    string outPath = Path.Combine(dir, $"{stem}_converted.png");
+                    img.Save(outPath, ImageFormat.Png);
+                }
+                else
+                {
+                    string suffix = mode == "compress" ? "_compressed.jpg" : "_converted.jpg";
+                    string outPath = Path.Combine(dir, stem + suffix);
+                    using var rgb = new Bitmap(img.Width, img.Height, System.Drawing.Imaging.PixelFormat.Format24bppRgb);
+                    using (var g = Graphics.FromImage(rgb))
+                    {
+                        g.Clear(System.Drawing.Color.White);
+                        g.DrawImage(img, 0, 0, img.Width, img.Height);
+                    }
+                    rgb.Save(outPath, jpgCodec, encParams);
+                    long newLen = new FileInfo(outPath).Length;
+                    if (origLen > newLen) savedBytes += (origLen - newLen);
+                }
+                okCount++;
+            }
+            catch { }
+        }
+
+        if (okCount == 0) return "Chỉ hỗ trợ ảnh (PNG/JPG/BMP/GIF) cho chế độ này.";
+        return mode == "compress"
+            ? $"Đã nén {okCount} ảnh (giảm {savedBytes / 1024.0:F0} KB)"
+            : $"Đã chuyển đổi {okCount} ảnh sang {mode.ToUpperInvariant()}";
     }
 
     public static string CompressOrConvertImages(bool convertOnlyToJpg)

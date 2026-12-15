@@ -31,6 +31,20 @@ public partial class MainWindow : Window
     private readonly System.Windows.Threading.DispatcherTimer _tickTimer;
     private System.Windows.Forms.NotifyIcon? _trayIcon;
     private HwndSource? _hwndSource;
+    private DynamicIslandWindow? _islandWindow;
+
+    private static readonly (string Name, System.Windows.Media.Color Accent)[] AppAccentThemes =
+    {
+        ("Xanh Đại Dương", System.Windows.Media.Color.FromRgb(10, 132, 255)),
+        ("Tím Neon", System.Windows.Media.Color.FromRgb(139, 92, 246)),
+        ("Ngọc Lục Bảo", System.Windows.Media.Color.FromRgb(16, 185, 129)),
+        ("Hoàng Hôn", System.Windows.Media.Color.FromRgb(249, 115, 22)),
+        ("Hồng Sakura", System.Windows.Media.Color.FromRgb(236, 72, 153)),
+        ("Đỏ Ruby", System.Windows.Media.Color.FromRgb(239, 68, 68))
+    };
+    private int _accentThemeIndex;
+    private int _currentMainTabIdx;
+    private bool _islandEnabled = true;
 
     private bool _isExpandedWindow;
     private bool _suppressBrightnessEvent;
@@ -70,6 +84,10 @@ public partial class MainWindow : Window
         TxtSkyLinkPin.Text = _skyLinkSvc.PairingPin;
         BtnToggleSkyLink.Content = _skyLinkSvc.IsRunning ? "Đang Bật" : "Đang Tắt";
 
+        ComboIslandTheme.ItemsSource = DynamicIslandWindow.Themes.Select(t => t.Name).ToList();
+        ComboIslandTheme.SelectedIndex = 0;
+        EnsureIslandWindowVisible();
+
         LoadDisplayControls();
         RefreshClipboardList();
         RefreshAdBlockUI(0);
@@ -78,7 +96,6 @@ public partial class MainWindow : Window
         _tickTimer.Start();
 
         _skyLinkSvc.Start();
-        SelectMainTab(1); // Default like Mac or Displays/System
         SelectMainTab(0);
     }
 
@@ -136,12 +153,14 @@ public partial class MainWindow : Window
         _trayIcon = new System.Windows.Forms.NotifyIcon
         {
             Icon = icon ?? System.Drawing.SystemIcons.Application,
-            Text = "SkyMyMac for Windows v1.6.5",
+            Text = "SkyMyMac for Windows v2.0.0",
             Visible = true
         };
 
         var menu = new System.Windows.Forms.ContextMenuStrip();
         menu.Items.Add("Mở SkyMyMac", null, (_, _) => Dispatcher.Invoke(ToggleWindowFromTray));
+        menu.Items.Add("Bật / Tắt Dynamic Island", null, (_, _) => Dispatcher.Invoke(() => ToggleDynamicIsland()));
+        menu.Items.Add("Chụp & Vẽ chú thích", null, (_, _) => Dispatcher.Invoke(LaunchScreenshotAnnotator));
         menu.Items.Add("Lịch sử Copy", null, (_, _) => Dispatcher.Invoke(ShowWindowAndOpenClipboard));
         menu.Items.Add(new System.Windows.Forms.ToolStripSeparator());
         menu.Items.Add("Thoát hoàn toàn", null, (_, _) => Dispatcher.Invoke(QuitCompletely));
@@ -189,6 +208,8 @@ public partial class MainWindow : Window
         _tickTimer.Stop();
         _displaySvc.SetNightLight(false);
         _skyLinkSvc.Stop();
+        try { _islandWindow?.Close(); } catch { }
+        _islandWindow = null;
         var hwnd = new WindowInteropHelper(this).Handle;
         if (hwnd != IntPtr.Zero) UnregisterHotKey(hwnd, HOTKEY_CLIPBOARD_ID);
         if (_trayIcon != null)
@@ -215,14 +236,16 @@ public partial class MainWindow : Window
 
     private void SelectMainTab(int idx)
     {
+        _currentMainTabIdx = idx;
         PanelDisplays.Visibility = idx == 0 ? Visibility.Visible : Visibility.Collapsed;
         PanelSystem.Visibility = idx == 1 ? Visibility.Visible : Visibility.Collapsed;
         PanelProductivity.Visibility = idx == 2 ? Visibility.Visible : Visibility.Collapsed;
         PanelStartup.Visibility = idx == 3 ? Visibility.Visible : Visibility.Collapsed;
         PanelCleaner.Visibility = idx == 4 ? Visibility.Visible : Visibility.Collapsed;
 
-        var activeBg = new SolidColorBrush(System.Windows.Media.Color.FromArgb(40, 10, 132, 255));
-        var activeFg = new SolidColorBrush(System.Windows.Media.Color.FromRgb(10, 132, 255));
+        var ac = AppAccentThemes[_accentThemeIndex].Accent;
+        var activeBg = new SolidColorBrush(System.Windows.Media.Color.FromArgb(44, ac.R, ac.G, ac.B));
+        var activeFg = new SolidColorBrush(ac);
         var mutedFg = new SolidColorBrush(System.Windows.Media.Color.FromRgb(152, 162, 179));
 
         System.Windows.Controls.Button[] tabs = { TabBtnDisplays, TabBtnSystem, TabBtnProductivity, TabBtnStartup, TabBtnCleaner };
@@ -251,7 +274,61 @@ public partial class MainWindow : Window
         }
     }
 
-    // MARK: - Header Actions
+    // MARK: - Header Actions & Dynamic Island
+
+    private void BtnHeaderTheme_Click(object sender, RoutedEventArgs e)
+    {
+        _accentThemeIndex = (_accentThemeIndex + 1) % AppAccentThemes.Length;
+        var (name, ac) = AppAccentThemes[_accentThemeIndex];
+        BtnHeaderTheme.ToolTip = $"Chủ đề hiện tại: {name}";
+        SelectMainTab(_currentMainTabIdx);
+        TxtBrightnessVal.Foreground = new SolidColorBrush(ac);
+        TxtCpuStat.Foreground = new SolidColorBrush(ac);
+        _islandWindow?.ShowBanner($"🎨 Đã đổi chủ đề: {name}");
+    }
+
+    private void EnsureIslandWindowVisible()
+    {
+        if (!_islandEnabled) return;
+        if (_islandWindow == null)
+        {
+            _islandWindow = new DynamicIslandWindow();
+            _islandWindow.AnnotateRequested += () => Dispatcher.Invoke(LaunchScreenshotAnnotator);
+            _islandWindow.OcrRequested += () => Dispatcher.Invoke(() => BtnOcr_Click(this, new RoutedEventArgs()));
+        }
+        if (!_islandWindow.IsVisible) _islandWindow.Show();
+        _islandWindow.PositionTopCenter();
+        SyncIslandButtons();
+    }
+
+    private void ToggleDynamicIsland()
+    {
+        _islandEnabled = !_islandEnabled;
+        if (_islandEnabled)
+        {
+            EnsureIslandWindowVisible();
+        }
+        else
+        {
+            _islandWindow?.Hide();
+        }
+        SyncIslandButtons();
+    }
+
+    private void SyncIslandButtons()
+    {
+        BtnToggleIsland.Content = _islandEnabled ? "Đang Bật" : "Đang Tắt";
+        BtnToggleIsland.Style = (Style)FindResource(_islandEnabled ? "PrimaryBtn" : "SecondaryBtn");
+        BtnHeaderIsland.Style = (Style)FindResource(_islandEnabled ? "PrimaryBtn" : "SecondaryBtn");
+    }
+
+    private void BtnToggleIsland_Click(object sender, RoutedEventArgs e) => ToggleDynamicIsland();
+
+    private void ComboIslandTheme_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (!IsLoaded || ComboIslandTheme.SelectedIndex < 0) return;
+        _islandWindow?.SetThemeIndex(ComboIslandTheme.SelectedIndex);
+    }
 
     private void BtnHeaderClipboard_Click(object sender, RoutedEventArgs e) => SelectMainTab(2);
 
@@ -261,7 +338,7 @@ public partial class MainWindow : Window
     {
         bool next = !_sysMon.IsCaffeinateActive;
         _sysMon.SetCaffeinate(next);
-        BtnCaffeinate.Content = next ? "☕ Giữ sáng: Bật" : "☕ Giữ sáng";
+        BtnCaffeinate.Content = next ? "☕ Bật" : "☕";
         BtnCaffeinate.Style = (Style)FindResource(next ? "PrimaryBtn" : "SecondaryBtn");
     }
 
@@ -348,6 +425,7 @@ public partial class MainWindow : Window
         TxtPowerWatts.Text = snap.PowerWatts.HasValue ? $"{snap.PowerWatts.Value:F1} W" : "—";
         TxtNetStat.Text = $"↓ {snap.NetDownFormatted}   ↑ {snap.NetUpFormatted}";
         TxtLocalIp.Text = snap.LocalLanIp;
+        _islandWindow?.UpdateSystemTelemetry(snap);
 
         TxtBatteryStatus.Text = snap.BatterySummary;
         if (snap.HasBattery)
@@ -391,6 +469,20 @@ public partial class MainWindow : Window
     {
         if (sender is System.Windows.Controls.Button btn && btn.Tag is string mode)
             SystemMonitorService.SetPowerPlan(mode);
+    }
+
+    private async void BtnOptimizeRam_Click(object sender, RoutedEventArgs e)
+    {
+        TxtOptimizerStatus.Text = "Đang tối ưu bộ nhớ RAM...";
+        var (trimmed, mb) = await Task.Run(() => StartupAndCleanerService.OptimizeRamWorkingSet());
+        TxtOptimizerStatus.Text = $"⚡ Đã giải phóng {mb:F0} MB RAM từ {trimmed} tiến trình!";
+        _islandWindow?.ShowBanner($"⚡ Đã giải phóng {mb:F0} MB RAM");
+    }
+
+    private void BtnWingetUpgrade_Click(object sender, RoutedEventArgs e)
+    {
+        StartupAndCleanerService.LaunchWingetUpgradeAll();
+        TxtOptimizerStatus.Text = "📦 Đã mở Winget để cập nhật toàn bộ phần mềm Windows.";
     }
 
     private void RefreshTasksList() => ListProcesses.ItemsSource = SystemMonitorService.GetTopProcesses(30);
@@ -492,6 +584,28 @@ public partial class MainWindow : Window
     }
 
     // Studio Nhanh
+    private async void LaunchScreenshotAnnotator()
+    {
+        bool wasVisible = IsVisible;
+        if (wasVisible) Hide();
+        await Task.Delay(180);
+        var bmp = StudioToolsService.CaptureRegionBitmap();
+        if (bmp != null)
+        {
+            var editor = new ScreenshotAnnotationWindow(bmp);
+            editor.Show();
+            editor.Activate();
+            TxtStudioStatus.Text = "Đã mở trình chú thích ảnh (vẽ, mũi tên, che mờ Mosaic).";
+        }
+        else if (wasVisible)
+        {
+            Show();
+            Activate();
+        }
+    }
+
+    private void BtnAnnotateScreenshot_Click(object sender, RoutedEventArgs e) => LaunchScreenshotAnnotator();
+
     private async void BtnOcr_Click(object sender, RoutedEventArgs e)
     {
         Hide();
@@ -695,19 +809,26 @@ public partial class MainWindow : Window
 
     // MARK: - Tab 4: Cleaner
 
-    private void BtnScanJunk_Click(object sender, RoutedEventArgs e)
+    private async void BtnScanJunk_Click(object sender, RoutedEventArgs e)
     {
-        var (temp, browser) = StartupAndCleanerService.ScanJunkSize();
-        TxtJunkScanSummary.Text = $"Phát hiện Temp: {temp / (1024.0 * 1024):F1} MB • Cache trình duyệt: {browser / (1024.0 * 1024):F1} MB.";
+        TxtJunkScanSummary.Text = "Đang quét rác hệ thống, Cache lập trình, AI Models & Bộ cài cũ...";
+        var (temp, browser, dev, ai, inst) = await Task.Run(() => StartupAndCleanerService.ScanExtendedJunkSize());
+        double mb = 1024.0 * 1024.0;
+        TxtJunkScanSummary.Text = $"Temp: {temp / mb:F1} MB • Trình duyệt: {browser / mb:F1} MB • Dev: {dev / mb:F1} MB • AI: {ai / mb:F1} MB • Bộ cài cũ: {inst / mb:F1} MB.";
     }
 
-    private void BtnCleanJunkNow_Click(object sender, RoutedEventArgs e)
+    private async void BtnCleanJunkNow_Click(object sender, RoutedEventArgs e)
     {
-        var (cnt, freed) = StartupAndCleanerService.CleanJunk(
-            ChkCleanTemp.IsChecked == true,
-            ChkCleanBrowser.IsChecked == true,
-            ChkCleanRecycle.IsChecked == true);
-        TxtCleanResult.Text = $"Đã dọn {cnt} tệp, giải phóng {freed / (1024.0 * 1024):F1} MB.";
+        bool cTemp = ChkCleanTemp.IsChecked == true;
+        bool cBrowser = ChkCleanBrowser.IsChecked == true;
+        bool cDev = ChkCleanDev.IsChecked == true;
+        bool cAi = ChkCleanAi.IsChecked == true;
+        bool cInst = ChkCleanInstallers.IsChecked == true;
+        bool cRec = ChkCleanRecycle.IsChecked == true;
+        TxtCleanResult.Text = "Đang dọn dẹp...";
+        var (cnt, freed) = await Task.Run(() => StartupAndCleanerService.CleanExtendedJunk(cTemp, cBrowser, cDev, cAi, cInst, cRec));
+        TxtCleanResult.Text = $"✨ Đã dọn {cnt:N0} tệp, giải phóng {freed / (1024.0 * 1024):F1} MB.";
+        _islandWindow?.ShowBanner($"🧹 Đã dọn {freed / (1024.0 * 1024):F1} MB rác!");
     }
 
     private void BtnScanLargeFiles_Click(object sender, RoutedEventArgs e)
@@ -742,7 +863,7 @@ public partial class MainWindow : Window
     private void BtnServicesInfo_Click(object sender, RoutedEventArgs e)
     {
         System.Windows.MessageBox.Show(
-            "SkyMyMac for Windows v1.6.5\nTác giả: Doanh\n\n• Box Zalo Hỗ Trợ: https://zalo.me/g/ds7ajncilihx3uzd1syg\n• Zalo Tư Vấn: 08 6832 6832\n• Chuyên: Tài khoản AI, Đồ họa, Cloud, Phần mềm bản quyền.",
+            "SkyMyMac for Windows v2.0.0 — BIG UPDATE\nTác giả: Doanh\n\n• Box Zalo Hỗ Trợ: https://zalo.me/g/ds7ajncilihx3uzd1syg\n• Zalo Tư Vấn: 08 6832 6832\n• Chuyên: Tài khoản AI, Đồ họa, Cloud, Phần mềm bản quyền.",
             "Giới thiệu & Dịch vụ TK",
             MessageBoxButton.OK,
             MessageBoxImage.Information);

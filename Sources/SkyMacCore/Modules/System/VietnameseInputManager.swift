@@ -297,7 +297,7 @@ public final class VietnameseInputManager: ObservableObject, SkyModule {
         }
 
         if keyCode == 49 || keyCode == 36 || keyCode == 76 {
-            if let snippetResult = engine.processWordBoundarySnippet() {
+            if let snippetResult = engine.processWordBoundarySnippet(isSpace: keyCode == 49) {
                 injectReplacement(snippetResult, appendSpace: keyCode == 49, mode: mode, proxy: proxy)
                 if keyCode != 49 {
                     postReturnKey()

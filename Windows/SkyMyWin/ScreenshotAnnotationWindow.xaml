@@ -1,0 +1,64 @@
+<Window x:Class="SkyMyWin.ScreenshotAnnotationWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Chú thích ảnh chụp — SkyMyMac v2.0"
+        Icon="Assets/app.ico"
+        Width="860" Height="600"
+        MinWidth="640" MinHeight="440"
+        WindowStartupLocation="CenterScreen"
+        Background="#14161A"
+        Foreground="#F2F4F7"
+        FontFamily="Segoe UI">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
+
+        <!-- Toolbar -->
+        <Border Grid.Row="0" Background="#1D2027" BorderBrush="#2D323D" BorderThickness="0,0,0,1" Padding="10,8">
+            <DockPanel>
+                <StackPanel Orientation="Horizontal" DockPanel.Dock="Left" VerticalAlignment="Center">
+                    <Button x:Name="ToolArrow" Content="↗ Mũi tên" Tag="arrow" Click="Tool_Click" Background="#0A84FF" Foreground="White" BorderThickness="0" Padding="9,5" Margin="0,0,4,0" Cursor="Hand"/>
+                    <Button x:Name="ToolRect" Content="▢ Khung" Tag="rect" Click="Tool_Click" Background="#272B34" Foreground="#E4E7EC" BorderThickness="0" Padding="9,5" Margin="0,0,4,0" Cursor="Hand"/>
+                    <Button x:Name="ToolPen" Content="✏ Bút vẽ" Tag="pen" Click="Tool_Click" Background="#272B34" Foreground="#E4E7EC" BorderThickness="0" Padding="9,5" Margin="0,0,4,0" Cursor="Hand"/>
+                    <Button x:Name="ToolText" Content="A Chữ" Tag="text" Click="Tool_Click" Background="#272B34" Foreground="#E4E7EC" BorderThickness="0" Padding="9,5" Margin="0,0,4,0" Cursor="Hand"/>
+                    <Button x:Name="ToolBlur" Content="▦ Che mờ" Tag="blur" Click="Tool_Click" Background="#272B34" Foreground="#E4E7EC" BorderThickness="0" Padding="9,5" Margin="0,0,10,0" Cursor="Hand"/>
+
+                    <!-- Color swatches -->
+                    <Button Tag="#EF4444" Click="Color_Click" Background="#EF4444" Width="20" Height="20" BorderBrush="White" BorderThickness="1.5" Margin="0,0,4,0" Cursor="Hand"/>
+                    <Button Tag="#FACC15" Click="Color_Click" Background="#FACC15" Width="20" Height="20" BorderBrush="#44FFFFFF" BorderThickness="1" Margin="0,0,4,0" Cursor="Hand"/>
+                    <Button Tag="#38BDF8" Click="Color_Click" Background="#38BDF8" Width="20" Height="20" BorderBrush="#44FFFFFF" BorderThickness="1" Margin="0,0,4,0" Cursor="Hand"/>
+                    <Button Tag="#32D583" Click="Color_Click" Background="#32D583" Width="20" Height="20" BorderBrush="#44FFFFFF" BorderThickness="1" Margin="0,0,4,0" Cursor="Hand"/>
+                    <Button Tag="#FFFFFF" Click="Color_Click" Background="#FFFFFF" Width="20" Height="20" BorderBrush="#44FFFFFF" BorderThickness="1" Margin="0,0,10,0" Cursor="Hand"/>
+                </StackPanel>
+
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                    <Button Content="↩ Hoàn tác" Click="BtnUndo_Click" Background="#272B34" Foreground="#E4E7EC" BorderThickness="0" Padding="9,5" Margin="0,0,6,0" Cursor="Hand"/>
+                    <Button Content="💾 Lưu PNG" Click="BtnSave_Click" Background="#272B34" Foreground="#32D583" BorderThickness="0" Padding="10,5" Margin="0,0,6,0" FontWeight="SemiBold" Cursor="Hand"/>
+                    <Button Content="📋 Chép &amp; Đóng" Click="BtnCopy_Click" Background="#0A84FF" Foreground="White" BorderThickness="0" Padding="11,5" FontWeight="SemiBold" Cursor="Hand"/>
+                </StackPanel>
+            </DockPanel>
+        </Border>
+
+        <!-- Optional text input row when Text tool is selected -->
+        <Border x:Name="TextInputBar" Grid.Row="1" Visibility="Collapsed" Background="#1A1E26" BorderBrush="#2D323D" BorderThickness="0,0,0,1" Padding="10,6">
+            <DockPanel>
+                <TextBlock Text="Nội dung chữ (nhấp lên ảnh để đặt):" VerticalAlignment="Center" Foreground="#98A2B3" FontSize="11.5" Margin="0,0,8,0"/>
+                <TextBox x:Name="TxtNoteContent" Text="Chú thích" Background="#14161A" Foreground="White" BorderBrush="#363C49" Padding="6,4" FontSize="12"/>
+            </DockPanel>
+        </Border>
+
+        <!-- Interactive Image + Overlay Canvas -->
+        <ScrollViewer Grid.Row="2" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto" Background="#0E1014">
+            <Grid x:Name="EditorContainer" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="14">
+                <Image x:Name="ImgScreenshot" Stretch="None"/>
+                <Canvas x:Name="OverlayCanvas" Background="Transparent" Cursor="Cross"
+                        MouseLeftButtonDown="Canvas_MouseDown"
+                        MouseMove="Canvas_MouseMove"
+                        MouseLeftButtonUp="Canvas_MouseUp"/>
+            </Grid>
+        </ScrollViewer>
+    </Grid>
+</Window>

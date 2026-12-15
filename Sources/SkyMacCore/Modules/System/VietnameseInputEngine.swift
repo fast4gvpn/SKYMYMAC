@@ -33,25 +33,42 @@ public final class VietnameseInputEngine: @unchecked Sendable {
 
     private var rawBuffer: String = ""
     private var renderedBuffer: String = ""
+    private var committedHistory: [(raw: String, rendered: String, spacesAfter: Int)] = []
 
     public init(method: InputMethodMode = .telex, snippets: [String: String] = [:]) {
         self.method = method
         self.snippets = snippets
     }
 
-    public func reset() {
+    public func reset(clearHistory: Bool = true) {
         rawBuffer.removeAll(keepingCapacity: true)
         renderedBuffer.removeAll(keepingCapacity: true)
+        if clearHistory {
+            committedHistory.removeAll(keepingCapacity: true)
+        }
     }
 
     public func handleBackspace() {
         guard !renderedBuffer.isEmpty else {
             rawBuffer.removeAll(keepingCapacity: true)
+            if !committedHistory.isEmpty {
+                let idx = committedHistory.count - 1
+                if committedHistory[idx].spacesAfter > 0 {
+                    committedHistory[idx].spacesAfter -= 1
+                    if committedHistory[idx].spacesAfter == 0 {
+                        let restored = committedHistory.removeLast()
+                        rawBuffer = restored.raw
+                        renderedBuffer = restored.rendered
+                    }
+                } else {
+                    committedHistory.removeLast()
+                }
+            }
             return
         }
         let remaining = String(renderedBuffer.dropLast())
         if remaining.isEmpty {
-            reset()
+            reset(clearHistory: false)
             return
         }
         rawBuffer = Self.decomposeToRaw(remaining, method: method)
@@ -111,19 +128,38 @@ public final class VietnameseInputEngine: @unchecked Sendable {
         return out
     }
 
-    public func processWordBoundarySnippet() -> KeyTransformResult? {
-        guard !rawBuffer.isEmpty, let expansion = snippets[rawBuffer.lowercased()] else {
-            reset()
-            return nil
+    public func processWordBoundarySnippet(isSpace: Bool = false) -> KeyTransformResult? {
+        if !rawBuffer.isEmpty, let expansion = snippets[rawBuffer.lowercased()] {
+            let backspaces = renderedBuffer.count
+            reset(clearHistory: true)
+            return KeyTransformResult(backspaceCount: backspaces, replacement: expansion)
         }
-        let backspaces = renderedBuffer.count
-        reset()
-        return KeyTransformResult(backspaceCount: backspaces, replacement: expansion)
+
+        if isSpace {
+            if !renderedBuffer.isEmpty {
+                committedHistory.append((raw: rawBuffer, rendered: renderedBuffer, spacesAfter: 1))
+                if committedHistory.count > 10 {
+                    committedHistory.removeFirst()
+                }
+                reset(clearHistory: false)
+            } else if !committedHistory.isEmpty {
+                committedHistory[committedHistory.count - 1].spacesAfter += 1
+            }
+        } else {
+            reset(clearHistory: true)
+        }
+        return nil
     }
 
     public func process(character: Character) -> KeyTransformResult? {
         guard character.isLetter || (method == .vni && character.isNumber) || (character == ";" && rawBuffer.isEmpty) else {
-            reset()
+            if ",.!?:;".contains(character) && !renderedBuffer.isEmpty {
+                committedHistory.append((raw: rawBuffer, rendered: renderedBuffer, spacesAfter: 1))
+                if committedHistory.count > 10 { committedHistory.removeFirst() }
+                reset(clearHistory: false)
+            } else {
+                reset()
+            }
             return nil
         }
 

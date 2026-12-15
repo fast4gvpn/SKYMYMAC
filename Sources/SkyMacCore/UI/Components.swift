@@ -8,6 +8,7 @@ public struct HeaderBar: View {
     @ObservedObject var airpods: AirPodsManager = .shared
     @ObservedObject var dropShelf: DropShelfManager = .shared
     @ObservedObject var updater: AppUpdaterManager = .shared
+    @ObservedObject var theme: AppThemeManager = .shared
     @State private var hoveredHint: String? = nil
 
     public init(caffeinate: CaffeinateManager, language: LanguageManager) {
@@ -116,6 +117,53 @@ public struct HeaderBar: View {
                 .buttonStyle(.plain)
                 .help(tr("Đổi ngôn ngữ giao diện (VI / EN)", "Switch UI language (VI / EN)"))
                 .onHover { hoveredHint = $0 ? tr("Đổi ngôn ngữ giao diện (VI / EN)", "Switch UI language (VI / EN)") : nil }
+
+                Menu {
+                    Section(tr("Màu chủ đạo (Theme)", "Accent Color Theme")) {
+                        ForEach(AppColorTheme.allCases) { item in
+                            Button {
+                                theme.colorTheme = item
+                            } label: {
+                                Text((theme.colorTheme == item ? "✓ " : "   ") + item.displayName)
+                            }
+                        }
+                    }
+                    Section(tr("Chế độ Sáng / Tối", "Appearance")) {
+                        ForEach(AppAppearanceMode.allCases) { mode in
+                            Button {
+                                theme.appearanceMode = mode
+                            } label: {
+                                Text((theme.appearanceMode == mode ? "✓ " : "   ") + mode.displayName)
+                            }
+                        }
+                    }
+                    Section(tr("Biểu tượng ứng dụng (Icon App)", "Custom App Icon")) {
+                        ForEach(AppIconStyle.allCases) { style in
+                            Button {
+                                theme.iconStyle = style
+                            } label: {
+                                Text((theme.iconStyle == style ? "✓ " : "   ") + style.displayName)
+                            }
+                        }
+                    }
+                } label: {
+                    Image(systemName: "paintpalette.fill")
+                        .font(.system(size: 11))
+                        .foregroundStyle(
+                            LinearGradient(
+                                colors: [theme.colorTheme.color, theme.colorTheme.gradientEnd],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            )
+                        )
+                        .padding(4)
+                        .background(Circle().fill(theme.colorTheme.color.opacity(0.14)))
+                }
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .help(tr("Tuỳ biến màu giao diện, Sáng/Tối & Icon App", "Customize App Theme, Dark/Light & App Icon"))
+                .onHover { hoveredHint = $0 ? tr("Tuỳ biến màu sắc, giao diện & Icon App", "Customize Theme & App Icon") : nil }
 
                 Spacer()
 

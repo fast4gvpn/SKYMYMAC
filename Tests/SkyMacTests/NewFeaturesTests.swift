@@ -389,4 +389,89 @@ struct NewFeaturesTests {
         #expect(fm.fileExists(atPath: dir.appendingPathComponent("Doc_01.txt").path))
         #expect(fm.fileExists(atPath: dir.appendingPathComponent("Doc_02.txt").path))
     }
+
+    @Test
+    func vietnameseRestoreAfterSpaceAndBackspace() {
+        let engine = VietnameseInputEngine(method: .telex)
+        for ch in "vieet" {
+            _ = engine.process(character: ch)
+        }
+        // Commit space, then delete space with Backspace, then type 'j' -> "việt"
+        _ = engine.processWordBoundarySnippet(isSpace: true)
+        engine.handleBackspace()
+        let res = engine.process(character: "j")
+        #expect(res?.backspaceCount == 2)
+        #expect(res?.replacement == "ệt")
+
+        // Also verify punctuation boundary + backspace restore
+        engine.reset()
+        for ch in "vieet" {
+            _ = engine.process(character: ch)
+        }
+        _ = engine.process(character: ".")
+        engine.handleBackspace()
+        let res2 = engine.process(character: "j")
+        #expect(res2?.backspaceCount == 2)
+        #expect(res2?.replacement == "ệt")
+    }
+
+    @Test
+    func v2DynamicIslandThemesAndTodos() throws {
+        #expect(IslandVisualTheme.allCases.count == 12)
+        #expect(IslandVisualTheme.afterDark.hasLandscapeSkin == true)
+        #expect(IslandVisualTheme.neonPulse.hasLandscapeSkin == false)
+
+        let todo = IslandTodoItem(text: "Review v2.0.0 release", isDone: false)
+        let encoded = try JSONEncoder().encode([todo])
+        let decoded = try JSONDecoder().decode([IslandTodoItem].self, from: encoded)
+        #expect(decoded.count == 1)
+        #expect(decoded.first?.text == "Review v2.0.0 release")
+    }
+
+    @Test
+    @MainActor
+    func v2AppThemesIconsAndScreenshotMosaicBlur() throws {
+        #expect(AppColorTheme.allCases.count == 6)
+        #expect(AppIconStyle.allCases.count == 6)
+        for style in AppIconStyle.allCases {
+            let img = try #require(AppThemeManager.renderIcon(style: style, size: 128))
+            #expect(img.size.width == 128)
+            #expect(img.size.height == 128)
+        }
+
+        // Verify ScreenshotManager.renderAnnotated handles blur mosaic + arrow + rect + text cleanly
+        let baseImg = NSImage(size: NSSize(width: 240, height: 160))
+        baseImg.lockFocus()
+        NSColor.systemBlue.setFill()
+        NSRect(x: 0, y: 0, width: 240, height: 160).fill()
+        baseImg.unlockFocus()
+
+        let strokes: [AnnotationStroke] = [
+            AnnotationStroke(tool: .blur, color: .red, lineWidth: 3, points: [CGPoint(x: 20, y: 20), CGPoint(x: 120, y: 90)]),
+            AnnotationStroke(tool: .arrow, color: .yellow, lineWidth: 4, points: [CGPoint(x: 10, y: 10), CGPoint(x: 200, y: 130)]),
+            AnnotationStroke(tool: .text, color: .white, lineWidth: 3, points: [CGPoint(x: 40, y: 120)], text: "SkyMyMac v2.0")
+        ]
+        let out = ScreenshotManager.renderAnnotated(image: baseImg, strokes: strokes)
+        #expect(out.size.width == 240)
+        #expect(out.size.height == 160)
+    }
+
+    @Test
+    func v2FolderSpaceAnalyzerMeasuresChildren() throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent("skymac_space_\(UUID().uuidString)")
+        let subA = root.appendingPathComponent("BigFolder")
+        let subB = root.appendingPathComponent("SmallFolder")
+        try fm.createDirectory(at: subA, withIntermediateDirectories: true)
+        try fm.createDirectory(at: subB, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: root) }
+
+        try Data(repeating: 0x55, count: 60_000).write(to: subA.appendingPathComponent("big.bin"))
+        try Data(repeating: 0x33, count: 8_000).write(to: subB.appendingPathComponent("small.bin"))
+
+        let items = SystemCleanerManager.measureTopChildren(in: root)
+        #expect(items.count == 2)
+        #expect(items.first?.name == "BigFolder")
+        #expect((items.first?.sizeBytes ?? 0) > (items.last?.sizeBytes ?? 0))
+    }
 }

@@ -30,6 +30,8 @@ let package = Package(
                 .linkedFramework("CoreMedia"),
                 .linkedFramework("CoreVideo"),
                 .linkedFramework("ImageIO"),
+                .linkedFramework("CoreImage"),
+                .linkedFramework("EventKit"),
                 .linkedFramework("UniformTypeIdentifiers"),
                 .linkedLibrary("sqlite3")
             ]

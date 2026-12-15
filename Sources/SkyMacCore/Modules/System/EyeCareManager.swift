@@ -1,5 +1,6 @@
 import Foundation
 import AppKit
+import CoreGraphics
 import SwiftUI
 import Combine
 
@@ -39,6 +40,7 @@ public final class EyeCareManager: ObservableObject, SkyModule {
     @Published public private(set) var remainingSeconds: Int = 20 * 60
     @Published public private(set) var isOnBreak: Bool = false
     @Published public private(set) var breakRemainingSeconds: Int = 20
+    @Published public private(set) var isPausedDueToIdle: Bool = false
 
     public var remainingFormatted: String {
         let m = remainingSeconds / 60
@@ -47,6 +49,8 @@ public final class EyeCareManager: ObservableObject, SkyModule {
     }
 
     private let breakDurationSeconds = 20
+    private let idlePauseThresholdSeconds: TimeInterval = 30
+    private let idleAutoResetThresholdSeconds: TimeInterval = 120
     private var timer: Timer?
     private var hudPanel: NSPanel?
 
@@ -93,6 +97,7 @@ public final class EyeCareManager: ObservableObject, SkyModule {
     private func resetWorkTimer() {
         dismissHUD()
         isOnBreak = false
+        isPausedDueToIdle = false
         remainingSeconds = intervalMinutes * 60
         ensureTimerRunning()
     }
@@ -101,6 +106,7 @@ public final class EyeCareManager: ObservableObject, SkyModule {
         timer?.invalidate()
         timer = nil
         isOnBreak = false
+        isPausedDueToIdle = false
         dismissHUD()
     }
 
@@ -130,11 +136,31 @@ public final class EyeCareManager: ObservableObject, SkyModule {
             stopAll()
             return
         }
+
+        // Only count down while user is actively interacting (mouse/keyboard idle < 30s).
+        // If user stepped away for >= 2 minutes, treat that as a natural break and reset the timer.
+        let idleSecs = Self.systemIdleSeconds()
+        if idleSecs >= idleAutoResetThresholdSeconds {
+            isPausedDueToIdle = true
+            remainingSeconds = intervalMinutes * 60
+            return
+        }
+        if idleSecs >= idlePauseThresholdSeconds {
+            isPausedDueToIdle = true
+            return
+        }
+        isPausedDueToIdle = false
+
         if remainingSeconds > 1 {
             remainingSeconds -= 1
         } else {
             startBreak()
         }
+    }
+
+    private nonisolated static func systemIdleSeconds() -> TimeInterval {
+        let anyEvent = CGEventType(rawValue: ~0)!
+        return CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: anyEvent)
     }
 
     private func startBreak() {

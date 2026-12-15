@@ -446,17 +446,18 @@ public struct ProductivityTabView: View {
                             .font(.system(size: FS.label))
                             .toggleStyle(.switch)
                             .controlSize(.small)
+                    }
 
-                        HStack {
-                            Text(tr("Tốc độ cuộn:", "Scroll speed:"))
-                                .font(.system(size: FS.caption))
-                                .foregroundColor(Tone.muted)
-                            Slider(value: $mouseFix.scrollMultiplier, in: 1.0...3.0, step: 0.25)
-                                .controlSize(.mini)
-                            Text(String(format: "%.2gx", mouseFix.scrollMultiplier))
-                                .font(.system(size: FS.caption, design: .monospaced))
-                                .frame(width: 36, alignment: .trailing)
-                        }
+                    HStack {
+                        Text(tr("Tốc độ cuộn con lăn:", "Scroll speed:"))
+                            .font(.system(size: FS.caption))
+                            .foregroundColor(Tone.muted)
+                        Slider(value: $mouseFix.scrollMultiplier, in: 0.5...8.0, step: 0.25)
+                            .controlSize(.mini)
+                        Text(String(format: "%.2gx", mouseFix.scrollMultiplier))
+                            .font(.system(size: FS.caption, weight: .semibold, design: .monospaced))
+                            .foregroundColor(abs(mouseFix.scrollMultiplier - 1.0) > 0.01 ? Tone.accent : Tone.muted)
+                            .frame(width: 40, alignment: .trailing)
                     }
 
                     Toggle(tr("Nút hông chuột Back / Forward (⌘[ / ⌘])", "Side buttons Back / Forward (⌘[ / ⌘])"), isOn: $mouseFix.isSideButtonsEnabled)
@@ -947,6 +948,37 @@ private struct DynamicIslandCardView: View {
                         .controlSize(.mini)
                 }
 
+                HStack(spacing: 10) {
+                    Toggle(tr("Live Lock Screen", "Lock Screen Live"), isOn: $island.isLockScreenActivityEnabled)
+                        .font(.system(size: FS.caption))
+                        .toggleStyle(.switch)
+                        .controlSize(.mini)
+
+                    Toggle(tr("Lịch họp Calendar", "Calendar"), isOn: $island.calendarMeetingEnabled)
+                        .font(.system(size: FS.caption))
+                        .toggleStyle(.switch)
+                        .controlSize(.mini)
+
+                    Toggle(tr("Nhắc uống nước", "Hydration"), isOn: $island.hydrationReminderEnabled)
+                        .font(.system(size: FS.caption))
+                        .toggleStyle(.switch)
+                        .controlSize(.mini)
+                }
+
+                HStack(spacing: 8) {
+                    Text(tr("12 Hiệu ứng & Skin:", "12 Themes & Skins:"))
+                        .font(.system(size: FS.caption))
+                        .foregroundColor(Tone.muted)
+                    Picker("", selection: $island.visualTheme) {
+                        ForEach(IslandVisualTheme.allCases) { theme in
+                            Text(theme.displayName).tag(theme)
+                        }
+                    }
+                    .labelsHidden()
+                    .pickerStyle(.menu)
+                    .controlSize(.mini)
+                }
+
                 HStack(spacing: 8) {
                     Text(tr("Độ mờ Glass:", "Glass Opacity:"))
                         .font(.system(size: FS.caption))
@@ -1009,6 +1041,7 @@ private struct DynamicIslandCardView: View {
 
 private struct SkyLinkCardView: View {
     @ObservedObject var skyLink: SkyLinkManager
+    @ObservedObject var webPortal: SkyLinkWebPortal = .shared
     @State private var handoffText: String = ""
     @State private var manualIP: String = ""
     @State private var showManualIP: Bool = false
@@ -1020,7 +1053,7 @@ private struct SkyLinkCardView: View {
                     .foregroundColor(skyLink.isEnabled ? Tone.accent : Tone.muted)
                 VStack(alignment: .leading, spacing: 1) {
                     HStack(spacing: 5) {
-                        Text(tr("SkyLink — Đồng bộ Windows & iPhone", "SkyLink — Windows & iPhone Continuity"))
+                        Text(tr("SkyLink — Share File Mac / Win / Android / iOS", "SkyLink — Mac / Win / Android / iOS Share"))
                             .font(.system(size: FS.title, weight: .semibold))
                         if skyLink.isEnabled {
                             Text(skyLink.peers.isEmpty ? tr("Đang dò...", "Scanning...") : "\(skyLink.peers.count) PC")
@@ -1152,6 +1185,69 @@ private struct SkyLinkCardView: View {
                         .font(.system(size: 9.5))
                         .foregroundColor(Tone.accent)
                         .lineLimit(1)
+                }
+
+                Divider().opacity(0.4)
+
+                // Web Drop Portal + QR Code for Android / iOS / iPad / Windows (zero app install)
+                HStack(spacing: 6) {
+                    Image(systemName: "qrcode")
+                        .foregroundColor(webPortal.isRunning ? Tone.good : Tone.muted)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(tr("Cổng QR chia sẻ Android / iOS / Windows", "QR Web Drop (Android / iOS / Windows)"))
+                            .font(.system(size: FS.caption, weight: .semibold))
+                        Text(tr("Quét QR bằng Camera điện thoại — gửi/nhận file & chữ không cần cài app", "Scan QR with phone camera — send/receive files & clipboard without app"))
+                            .font(.system(size: 9))
+                            .foregroundColor(Tone.muted)
+                    }
+                    Spacer()
+                    Button(webPortal.isRunning ? tr("Tắt QR", "Stop QR") : tr("Bật QR", "Start QR")) {
+                        webPortal.toggle()
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.mini)
+                }
+
+                if webPortal.isRunning {
+                    HStack(alignment: .top, spacing: 10) {
+                        if let qr = webPortal.qrCodeImage(size: 96) {
+                            Image(nsImage: qr)
+                                .interpolation(.none)
+                                .resizable()
+                                .frame(width: 96, height: 96)
+                                .padding(4)
+                                .background(RoundedRectangle(cornerRadius: 8).fill(Color.white))
+                        }
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text(webPortal.portalURLString)
+                                .font(.system(size: 9.5, design: .monospaced))
+                                .foregroundColor(Tone.accent)
+                                .textSelection(.enabled)
+                                .lineLimit(2)
+                            HStack(spacing: 5) {
+                                Button(tr("Chọn tệp chia sẻ (\(webPortal.sharedFiles.count))", "Share Files (\(webPortal.sharedFiles.count))")) {
+                                    webPortal.pickFilesToShare()
+                                }
+                                .buttonStyle(.bordered)
+                                .controlSize(.mini)
+                                if !webPortal.sharedFiles.isEmpty {
+                                    Button(tr("Xoá DS", "Clear")) {
+                                        webPortal.clearSharedFiles()
+                                    }
+                                    .buttonStyle(.bordered)
+                                    .controlSize(.mini)
+                                }
+                            }
+                            if let msg = webPortal.lastPortalMessage {
+                                Text(msg)
+                                    .font(.system(size: 9))
+                                    .foregroundColor(Tone.good)
+                                    .lineLimit(2)
+                            }
+                        }
+                    }
+                    .padding(6)
+                    .background(RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(0.04)))
                 }
             }
         }

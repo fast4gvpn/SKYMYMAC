@@ -50,6 +50,9 @@ public struct JunkCategoryItem: Identifiable, Equatable, Sendable {
         case "logs": return tr("Nhật ký & Báo cáo lỗi", "Logs & Crash Reports")
         case "trash": return tr("Thùng rác hệ thống", "System Trash")
         case "developer": return tr("Dữ liệu rác Xcode", "Xcode DerivedData")
+        case "dev_cache": return tr("Cache Dev (npm / pip / Brew / Cargo)", "Dev Caches (npm / pip / Brew / Cargo)")
+        case "ai_models": return tr("Model AI (HuggingFace / Ollama)", "AI Models (HuggingFace / Ollama)")
+        case "installers": return tr("Bộ cài cũ (.dmg / .pkg)", "Old Installers (.dmg / .pkg)")
         default: return id
         }
     }
@@ -125,6 +128,16 @@ public struct LargeFileItem: Identifiable, Equatable, Sendable {
     public var sizeFormatted: String { SystemCleanerManager.formatBytes(sizeBytes) }
 }
 
+public struct FolderSpaceItem: Identifiable, Equatable, Sendable {
+    public let id: String
+    public let name: String
+    public let url: URL
+    public let sizeBytes: Int64
+    public let isDirectory: Bool
+
+    public var sizeFormatted: String { SystemCleanerManager.formatBytes(sizeBytes) }
+}
+
 @MainActor
 public final class SystemCleanerManager: ObservableObject, SkyModule {
     public static let shared = SystemCleanerManager()
@@ -150,6 +163,9 @@ public final class SystemCleanerManager: ObservableObject, SkyModule {
     @Published public private(set) var duplicateGroups: [DuplicateGroupItem] = []
     @Published public private(set) var isScanningDuplicates: Bool = false
     @Published public var duplicateScanDirectory: URL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Downloads")
+    @Published public private(set) var folderSpaceItems: [FolderSpaceItem] = []
+    @Published public private(set) var isScanningFolderSpace: Bool = false
+    @Published public var folderSpaceRoot: URL = FileManager.default.homeDirectoryForCurrentUser
     public var onModalPanelStateChange: ((Bool) -> Void)?
 
     private let homeDirectory: URL
@@ -188,19 +204,40 @@ public final class SystemCleanerManager: ObservableObject, SkyModule {
         lastCleanMessage = nil
         let home = homeDirectory
 
-        let definitions: [(id: String, icon: String, urls: [URL])] = [
-            ("caches", "archivebox", [home.appendingPathComponent("Library/Caches")]),
-            ("media_cache", "film.stack", [
+        let definitions: [(id: String, icon: String, defaultSelected: Bool, urls: [URL])] = [
+            ("caches", "archivebox", true, [home.appendingPathComponent("Library/Caches")]),
+            ("media_cache", "film.stack", true, [
                 home.appendingPathComponent("Library/Application Support/Adobe/Common/Media Cache Files"),
                 home.appendingPathComponent("Library/Application Support/Adobe/Common/Media Cache"),
                 home.appendingPathComponent("Library/Application Support/Adobe/Common/Peak Files")
             ]),
-            ("logs", "doc.text.magnifyingglass", [
+            ("logs", "doc.text.magnifyingglass", true, [
                 home.appendingPathComponent("Library/Logs"),
                 home.appendingPathComponent("Library/Logs/DiagnosticReports")
             ]),
-            ("trash", "trash", [home.appendingPathComponent(".Trash")]),
-            ("developer", "hammer", [home.appendingPathComponent("Library/Developer/Xcode/DerivedData")])
+            ("trash", "trash", true, [home.appendingPathComponent(".Trash")]),
+            ("developer", "hammer", true, [
+                home.appendingPathComponent("Library/Developer/Xcode/DerivedData"),
+                home.appendingPathComponent("Library/Developer/CoreSimulator/Caches")
+            ]),
+            ("dev_cache", "shippingbox", true, [
+                home.appendingPathComponent(".npm/_cacache"),
+                home.appendingPathComponent("Library/Caches/pip"),
+                home.appendingPathComponent(".cache/uv"),
+                home.appendingPathComponent("Library/Caches/CocoaPods"),
+                home.appendingPathComponent(".gradle/caches"),
+                home.appendingPathComponent(".cargo/registry/cache"),
+                home.appendingPathComponent("Library/Caches/Yarn"),
+                home.appendingPathComponent("Library/Caches/Homebrew"),
+                home.appendingPathComponent("Library/pnpm/store")
+            ]),
+            ("ai_models", "cpu", false, [
+                home.appendingPathComponent(".cache/huggingface/hub"),
+                home.appendingPathComponent(".ollama/models")
+            ]),
+            ("installers", "opticaldisc", false, [
+                home.appendingPathComponent("Downloads")
+            ])
         ]
 
         DispatchQueue.global(qos: .userInitiated).async {
@@ -208,17 +245,23 @@ public final class SystemCleanerManager: ObservableObject, SkyModule {
             for def in definitions {
                 var totalBytes: Int64 = 0
                 var count = 0
-                for url in def.urls {
-                    let stats = Self.measureDirectory(at: url)
-                    totalBytes += stats.bytes
-                    count += stats.files
+                if def.id == "installers" {
+                    let dlStats = Self.measureInstallerFiles(in: def.urls[0])
+                    totalBytes = dlStats.bytes
+                    count = dlStats.files
+                } else {
+                    for url in def.urls {
+                        let stats = Self.measureDirectory(at: url)
+                        totalBytes += stats.bytes
+                        count += stats.files
+                    }
                 }
                 results.append(JunkCategoryItem(
                     id: def.id,
                     icon: def.icon,
                     sizeBytes: totalBytes,
                     fileCount: count,
-                    isSelected: totalBytes > 0,
+                    isSelected: def.defaultSelected && totalBytes > 0,
                     directoryURLs: def.urls
                 ))
             }
@@ -246,6 +289,10 @@ public final class SystemCleanerManager: ObservableObject, SkyModule {
                         options: []
                     ) else { continue }
                     for child in children {
+                        if cat.id == "installers" {
+                            let ext = child.pathExtension.lowercased()
+                            guard ext == "dmg" || ext == "pkg" else { continue }
+                        }
                         let size = Self.measureDirectory(at: child).bytes
                         if cat.id == "trash" {
                             if (try? fm.removeItem(at: child)) != nil {
@@ -616,6 +663,27 @@ public final class SystemCleanerManager: ObservableObject, SkyModule {
 
     // MARK: - Directory Size Helper
 
+    private nonisolated static func measureInstallerFiles(in dir: URL) -> (bytes: Int64, files: Int) {
+        let fm = FileManager.default
+        guard let children = try? fm.contentsOfDirectory(
+            at: dir,
+            includingPropertiesForKeys: [.isRegularFileKey, .totalFileAllocatedSizeKey, .fileSizeKey],
+            options: [.skipsHiddenFiles]
+        ) else { return (0, 0) }
+        var total: Int64 = 0
+        var count = 0
+        for child in children {
+            let ext = child.pathExtension.lowercased()
+            guard ext == "dmg" || ext == "pkg" else { continue }
+            if let vals = try? child.resourceValues(forKeys: [.isRegularFileKey, .totalFileAllocatedSizeKey, .fileSizeKey]),
+               vals.isRegularFile == true {
+                total += Int64(vals.totalFileAllocatedSize ?? vals.fileSize ?? 0)
+                count += 1
+            }
+        }
+        return (total, count)
+    }
+
     public nonisolated static func measureDirectory(at url: URL) -> (bytes: Int64, files: Int) {
         let fm = FileManager.default
         var isDir: ObjCBool = false
@@ -777,5 +845,75 @@ public final class SystemCleanerManager: ObservableObject, SkyModule {
         }) {}
         let digest = hasher.finalize()
         return digest.map { String(format: "%02x", $0) }.joined()
+    }
+
+    // MARK: - 5. Folder Space Analyzer (Kleaner-style Tree)
+
+    public func scanFolderSpace(at root: URL? = nil) {
+        guard !isScanningFolderSpace else { return }
+        let target = root ?? folderSpaceRoot
+        folderSpaceRoot = target
+        isScanningFolderSpace = true
+
+        DispatchQueue.global(qos: .userInitiated).async {
+            let items = Self.measureTopChildren(in: target)
+            Task { @MainActor [weak self] in
+                self?.folderSpaceItems = items
+                self?.isScanningFolderSpace = false
+            }
+        }
+    }
+
+    public func navigateFolderSpaceUp() {
+        let parent = folderSpaceRoot.deletingLastPathComponent()
+        guard parent.path != folderSpaceRoot.path else { return }
+        scanFolderSpace(at: parent)
+    }
+
+    public func trashFolderSpaceItem(_ item: FolderSpaceItem) {
+        do {
+            try trashItemOperation(item.url)
+            folderSpaceItems.removeAll { $0.id == item.id }
+            lastCleanMessage = tr(
+                "Đã đưa \(item.name) (\(item.sizeFormatted)) vào Thùng rác.",
+                "Moved \(item.name) (\(item.sizeFormatted)) to Trash."
+            )
+        } catch {
+            lastCleanMessage = tr("Không thể xóa \(item.name): \(error.localizedDescription)", "Could not trash \(item.name): \(error.localizedDescription)")
+        }
+    }
+
+    public nonisolated static func measureTopChildren(in directory: URL) -> [FolderSpaceItem] {
+        let fm = FileManager.default
+        let protectedNames: Set<String> = ["CloudDocs", "Mobile Documents", "Google Drive", "Dropbox", "OneDrive"]
+        guard let children = try? fm.contentsOfDirectory(
+            at: directory,
+            includingPropertiesForKeys: [.isDirectoryKey, .isSymbolicLinkKey, .totalFileAllocatedSizeKey, .fileSizeKey],
+            options: [.skipsHiddenFiles]
+        ) else { return [] }
+
+        var results: [FolderSpaceItem] = []
+        for child in children {
+            if protectedNames.contains(child.lastPathComponent) { continue }
+            guard let vals = try? child.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey, .totalFileAllocatedSizeKey, .fileSizeKey]),
+                  vals.isSymbolicLink != true else { continue }
+            let isDir = vals.isDirectory == true
+            let sz: Int64
+            if isDir {
+                sz = measureDirectory(at: child).bytes
+            } else {
+                sz = Int64(vals.totalFileAllocatedSize ?? vals.fileSize ?? 0)
+            }
+            if sz > 0 {
+                results.append(FolderSpaceItem(
+                    id: child.path,
+                    name: child.lastPathComponent,
+                    url: child,
+                    sizeBytes: sz,
+                    isDirectory: isDir
+                ))
+            }
+        }
+        return results.sorted { $0.sizeBytes > $1.sizeBytes }.prefix(30).map { $0 }
     }
 }

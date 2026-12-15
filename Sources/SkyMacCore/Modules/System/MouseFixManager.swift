@@ -12,14 +12,15 @@ public enum MouseScrollTransform {
         let isContinuous = event.getIntegerValueField(.scrollWheelEventIsContinuous) != 0
         guard !isContinuous else { return } // Never touch MacBook Trackpad!
 
-        if reverseVertical {
+        let scale = max(0.5, min(8.0, multiplier))
+        if reverseVertical || abs(scale - 1.0) > 0.01 {
+            let sign = reverseVertical ? -1.0 : 1.0
             let d1 = event.getIntegerValueField(.scrollWheelEventDeltaAxis1)
             let p1 = event.getIntegerValueField(.scrollWheelEventPointDeltaAxis1)
             let f1 = event.getIntegerValueField(.scrollWheelEventFixedPtDeltaAxis1)
-            let scale = max(1.0, min(3.0, multiplier))
-            event.setIntegerValueField(.scrollWheelEventDeltaAxis1, value: Int64((Double(-d1) * scale).rounded()))
-            event.setIntegerValueField(.scrollWheelEventPointDeltaAxis1, value: Int64((Double(-p1) * scale).rounded()))
-            event.setIntegerValueField(.scrollWheelEventFixedPtDeltaAxis1, value: Int64((Double(-f1) * scale).rounded()))
+            event.setIntegerValueField(.scrollWheelEventDeltaAxis1, value: Int64((Double(d1) * sign * scale).rounded()))
+            event.setIntegerValueField(.scrollWheelEventPointDeltaAxis1, value: Int64((Double(p1) * sign * scale).rounded()))
+            event.setIntegerValueField(.scrollWheelEventFixedPtDeltaAxis1, value: Int64((Double(f1) * sign * scale).rounded()))
         }
 
         if reverseHorizontal {
@@ -61,9 +62,10 @@ public final class MouseFixManager: ObservableObject, SkyModule {
 
     @Published public var scrollMultiplier: Double {
         didSet {
-            let clamped = min(3.0, max(1.0, scrollMultiplier))
+            let clamped = min(8.0, max(0.5, scrollMultiplier))
             if scrollMultiplier != clamped { scrollMultiplier = clamped; return }
             UserDefaults.standard.set(clamped, forKey: Keys.scrollMultiplier)
+            syncInterceptorFlags()
         }
     }
 
@@ -86,7 +88,7 @@ public final class MouseFixManager: ObservableObject, SkyModule {
         self.isReverseScrollEnabled = UserDefaults.standard.bool(forKey: Keys.reverseScroll)
         self.isReverseHorizontalEnabled = UserDefaults.standard.bool(forKey: Keys.reverseHorizontal)
         let savedMult = UserDefaults.standard.double(forKey: Keys.scrollMultiplier)
-        self.scrollMultiplier = savedMult >= 1.0 ? min(3.0, savedMult) : 1.0
+        self.scrollMultiplier = savedMult >= 0.5 ? min(8.0, savedMult) : 1.0
         self.isSideButtonsEnabled = UserDefaults.standard.bool(forKey: Keys.sideButtons)
         if UserDefaults.standard.object(forKey: Keys.missionControlChord) != nil {
             self.isMissionControlChordEnabled = UserDefaults.standard.bool(forKey: Keys.missionControlChord)
@@ -100,8 +102,9 @@ public final class MouseFixManager: ObservableObject, SkyModule {
     }
 
     private func syncInterceptorFlags() {
+        let needScrollTap = isReverseScrollEnabled || abs(scrollMultiplier - 1.0) > 0.01
         KeyInterceptor.shared.updateMouseFixFlags(
-            reverseScroll: isReverseScrollEnabled,
+            reverseScroll: needScrollTap,
             sideButtons: isSideButtonsEnabled,
             missionControlChord: isMissionControlChordEnabled
         )
@@ -110,11 +113,12 @@ public final class MouseFixManager: ObservableObject, SkyModule {
     public func stop() {}
 
     public func handleScrollEvent(_ event: CGEvent) {
-        guard isReverseScrollEnabled else { return }
+        let needScrollTap = isReverseScrollEnabled || abs(scrollMultiplier - 1.0) > 0.01
+        guard needScrollTap else { return }
         MouseScrollTransform.apply(
             to: event,
-            reverseVertical: true,
-            reverseHorizontal: isReverseHorizontalEnabled,
+            reverseVertical: isReverseScrollEnabled,
+            reverseHorizontal: isReverseScrollEnabled && isReverseHorizontalEnabled,
             multiplier: scrollMultiplier
         )
     }

@@ -1,4 +1,6 @@
 import Foundation
+import AppKit
+import CoreWLAN
 import Darwin
 import Combine
 
@@ -23,6 +25,10 @@ public final class NetworkMonitorManager: ObservableObject, SkyModule {
     @Published public private(set) var lastUploadMbps: Double?
     @Published public private(set) var lastPingMs: Double?
     @Published public private(set) var speedTestError: String?
+    @Published public private(set) var wifiSSID: String?
+    @Published public private(set) var revealedWifiPassword: String?
+    @Published public private(set) var wifiPasswordError: String?
+    @Published public private(set) var isLoadingWifiPassword: Bool = false
 
     public var onStatsUpdate: (() -> Void)?
 
@@ -49,8 +55,234 @@ public final class NetworkMonitorManager: ObservableObject, SkyModule {
         isPopoverVisible = visible
         if visible {
             localIPAddress = Self.readLocalIPv4() ?? "—"
+            refreshWifiSSID()
+        } else {
+            revealedWifiPassword = nil
+            wifiPasswordError = nil
         }
         syncTimer()
+    }
+
+    public func refreshWifiSSID() {
+        DispatchQueue.global(qos: .utility).async {
+            let ssid = Self.detectCurrentWifiSSID()
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                if self.wifiSSID != ssid {
+                    self.revealedWifiPassword = nil
+                    self.wifiPasswordError = nil
+                }
+                self.wifiSSID = ssid
+            }
+        }
+    }
+
+    public func fetchWifiPassword(reveal: Bool) {
+        if reveal, revealedWifiPassword != nil {
+            revealedWifiPassword = nil
+            return
+        }
+        guard !isLoadingWifiPassword else { return }
+        isLoadingWifiPassword = true
+        wifiPasswordError = nil
+
+        let currentSSID = wifiSSID
+        DispatchQueue.global(qos: .userInitiated).async {
+            guard let ssid = currentSSID ?? Self.detectCurrentWifiSSID(), !ssid.isEmpty else {
+                Task { @MainActor [weak self] in
+                    self?.isLoadingWifiPassword = false
+                    self?.wifiSSID = nil
+                    self?.wifiPasswordError = tr("Chưa kết nối mạng Wi-Fi nào.", "Not connected to any Wi-Fi network.")
+                }
+                return
+            }
+
+            let res = Self.readWifiPasswordFromKeychain(ssid: ssid)
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.isLoadingWifiPassword = false
+                self.wifiSSID = ssid
+                switch res {
+                case .success(let password):
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(password, forType: .string)
+                    if reveal {
+                        self.revealedWifiPassword = password
+                    }
+                    self.wifiPasswordError = nil
+                    HUDToastManager.shared.show(
+                        icon: "wifi",
+                        title: tr("Đã copy mật khẩu Wi-Fi \"\(ssid)\"", "Copied password for \"\(ssid)\""),
+                        tint: Tone.good
+                    )
+                case .canceled:
+                    break
+                case .notFound:
+                    self.wifiPasswordError = tr(
+                        "Không thấy mật khẩu trong Keychain (Wi-Fi mở hoặc mạng doanh nghiệp).",
+                        "No password found in Keychain (open or enterprise Wi-Fi)."
+                    )
+                case .failure(let msg):
+                    self.wifiPasswordError = msg.isEmpty
+                        ? tr("Không đọc được mật khẩu Wi-Fi từ Keychain.", "Could not read Wi-Fi password from Keychain.")
+                        : msg
+                }
+            }
+        }
+    }
+
+    private enum WifiKeychainResult {
+        case success(String)
+        case notFound
+        case canceled
+        case failure(String)
+    }
+
+    private nonisolated static func readWifiPasswordFromKeychain(ssid: String) -> WifiKeychainResult {
+        let proc = Process()
+        proc.executableURL = URL(fileURLWithPath: "/usr/bin/security")
+        proc.arguments = ["find-generic-password", "-D", "AirPort network password", "-a", ssid, "-w"]
+        let outPipe = Pipe()
+        let errPipe = Pipe()
+        proc.standardOutput = outPipe
+        proc.standardError = errPipe
+        do {
+            try proc.run()
+            proc.waitUntilExit()
+        } catch {
+            return .failure(error.localizedDescription)
+        }
+        let out = String(data: outPipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8)?
+            .trimmingCharacters(in: .newlines) ?? ""
+        let err = String(data: errPipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8)?
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+
+        if proc.terminationStatus == 0 {
+            return out.isEmpty ? .notFound : .success(out)
+        }
+        if proc.terminationStatus == 44 {
+            return .notFound
+        }
+        let lowerErr = err.lowercased()
+        if proc.terminationStatus == 128 || lowerErr.contains("canceled") || lowerErr.contains("user interaction is not allowed") {
+            return .canceled
+        }
+        return .failure(err)
+    }
+
+    public nonisolated static func detectCurrentWifiSSID() -> String? {
+        if let cwSSID = CWWiFiClient.shared().interface()?.ssid()?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !cwSSID.isEmpty,
+           cwSSID != "<redacted>" {
+            return cwSSID
+        }
+
+        let iface = detectWifiInterfaceName() ?? "en0"
+
+        // ipconfig getsummary works on macOS 14/15 without Location Services permission
+        let ipProc = Process()
+        ipProc.executableURL = URL(fileURLWithPath: "/usr/sbin/ipconfig")
+        ipProc.arguments = ["getsummary", iface]
+        let ipPipe = Pipe()
+        ipProc.standardOutput = ipPipe
+        ipProc.standardError = FileHandle.nullDevice
+        if (try? ipProc.run()) != nil {
+            ipProc.waitUntilExit()
+            let out = String(data: ipPipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+            for line in out.split(whereSeparator: \.isNewline) {
+                let trimmed = line.trimmingCharacters(in: .whitespaces)
+                if trimmed.hasPrefix("SSID : ") {
+                    let val = String(trimmed.dropFirst("SSID : ".count)).trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !val.isEmpty && val != "<redacted>" {
+                        return val
+                    }
+                }
+            }
+        }
+
+        // Fallback to networksetup -getairportnetwork
+        let nsProc = Process()
+        nsProc.executableURL = URL(fileURLWithPath: "/usr/sbin/networksetup")
+        nsProc.arguments = ["-getairportnetwork", iface]
+        let nsPipe = Pipe()
+        nsProc.standardOutput = nsPipe
+        nsProc.standardError = FileHandle.nullDevice
+        if (try? nsProc.run()) != nil {
+            nsProc.waitUntilExit()
+            let out = String(data: nsPipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8)?
+                .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            if let range = out.range(of: "Current Wi-Fi Network: ") {
+                let val = String(out[range.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines)
+                if !val.isEmpty && val != "<redacted>" {
+                    return val
+                }
+            }
+        }
+        // Fallback 3 (macOS 15+ without Location Services): check if Wi-Fi interface is active,
+        // then read the #1 most-recently-connected network from `networksetup -listpreferredwirelessnetworks`
+        if isWifiInterfaceActive(iface), let preferred = firstPreferredWirelessNetwork(iface: iface) {
+            return preferred
+        }
+        return nil
+    }
+
+    private nonisolated static func isWifiInterfaceActive(_ iface: String) -> Bool {
+        let proc = Process()
+        proc.executableURL = URL(fileURLWithPath: "/sbin/ifconfig")
+        proc.arguments = [iface]
+        let pipe = Pipe()
+        proc.standardOutput = pipe
+        proc.standardError = FileHandle.nullDevice
+        guard (try? proc.run()) != nil else { return false }
+        proc.waitUntilExit()
+        let out = String(data: pipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+        return out.contains("status: active")
+    }
+
+    private nonisolated static func firstPreferredWirelessNetwork(iface: String) -> String? {
+        let proc = Process()
+        proc.executableURL = URL(fileURLWithPath: "/usr/sbin/networksetup")
+        proc.arguments = ["-listpreferredwirelessnetworks", iface]
+        let pipe = Pipe()
+        proc.standardOutput = pipe
+        proc.standardError = FileHandle.nullDevice
+        guard (try? proc.run()) != nil else { return nil }
+        proc.waitUntilExit()
+        let out = String(data: pipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+        for line in out.split(whereSeparator: \.isNewline) {
+            let raw = String(line)
+            if raw.hasPrefix("\t") || raw.hasPrefix("    ") {
+                let ssid = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !ssid.isEmpty && ssid != "<redacted>" {
+                    return ssid
+                }
+            }
+        }
+        return nil
+    }
+
+    private nonisolated static func detectWifiInterfaceName() -> String? {
+        let proc = Process()
+        proc.executableURL = URL(fileURLWithPath: "/usr/sbin/networksetup")
+        proc.arguments = ["-listallhardwareports"]
+        let pipe = Pipe()
+        proc.standardOutput = pipe
+        proc.standardError = FileHandle.nullDevice
+        guard (try? proc.run()) != nil else { return nil }
+        proc.waitUntilExit()
+        let out = String(data: pipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+        var sawWifi = false
+        for line in out.split(whereSeparator: \.isNewline) {
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            if trimmed.contains("Hardware Port: Wi-Fi") || trimmed.contains("Hardware Port: AirPort") {
+                sawWifi = true
+            } else if sawWifi && trimmed.hasPrefix("Device: ") {
+                return String(trimmed.dropFirst("Device: ".count)).trimmingCharacters(in: .whitespacesAndNewlines)
+            } else if trimmed.hasPrefix("Hardware Port:") {
+                sawWifi = false
+            }
+        }
+        return nil
     }
 
     public func formattedMenuBarSummary() -> String? {

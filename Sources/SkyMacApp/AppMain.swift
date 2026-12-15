@@ -76,6 +76,7 @@ final class SkyMacApp: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
+        AppThemeManager.shared.applyAppIcon()
 
         let pop = NSPopover()
         pop.contentSize = NSSize(width: 380, height: 570)

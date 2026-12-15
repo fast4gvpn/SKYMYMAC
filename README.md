@@ -1,6 +1,6 @@
 # ⚡ SkyMyMac — All-in-One Toolkit cho macOS & Windows
 
-**SkyMyMac** là hệ sinh thái công cụ hệ thống tất-cả-trong-một siêu nhẹ dành cho cả **macOS 14.0+ (Apple Silicon & Intel)** và **Windows 10/11 (x64)** — gom hơn **22 tiện ích thiết yếu** cùng cầu nối **SkyLink (Universal Clipboard 2 chiều, Handoff Web & Gửi Tệp giữa Mac ↔ Windows ↔ iPhone)** vào một ứng dụng gọn nhẹ duy nhất.
+**SkyMyMac v2.0.0** là hệ sinh thái công cụ hệ thống tất-cả-trong-một siêu nhẹ dành cho cả **macOS 14.0+ (Apple Silicon & Intel)** và **Windows 10/11 (x64)** — gom hơn **30 tiện ích thiết yếu** gồm **Dynamic Island `SkyIsland` 12 chủ đề sóng nhạc** (cho cả Mac & Windows), **Chụp ảnh vẽ chú thích & Che mờ Mosaic**, **Chia sẻ tệp đa nền tảng Mac ↔ Windows ↔ Android ↔ iOS qua mã QR**, **Bộ gõ Tiếng Việt chuẩn `Gõ Nhanh`**, **Tuỳ biến màu giao diện & Icon ứng dụng**, và **Dọn rác chuyên sâu + Phân tích cây thư mục**.
 
 <p align="center">
   <a href="https://github.com/fast4gvpn/SKYMYMAC/releases/latest"><b>⬇️ Tải bản macOS (SkyMyMac.zip) & Windows (SkyMyMac-Windows-x64.exe)</b></a><br/>
@@ -18,7 +18,7 @@
 - **Màn hình ảo (`Dummy Display / CGVirtualDisplay`):** Tạo màn hình ảo tăng tốc GPU cho điều khiển từ xa (Parsec, TeamViewer, RustDesk, Mac mini headless) với 8 preset (`1080p`, `2K QHD`, `4K UHD`, `MacBook 16:10`, `iPad Retina 4:3`, `1080p 120Hz`, `Ultrawide`) kèm chế độ làm tối màn hình thật.
 
 ### 2. 🔋 Hệ thống, Khóa sạc Pin, Quạt & Đọc/Ghi Trực Tiếp Ổ NTFS
-- **Giám sát Thời gian thực (`iStat Menus-style`):** Hiển thị `% CPU`, `% RAM (+ Cache)`, `% GPU`, nhiệt độ SoC, biểu đồ công suất `60s`, tốc độ Mạng + **Speedtest trực tiếp**, và trình **Quản lý Tác vụ (Task Manager)** đo RAM, Cache đĩa, CPU, GPU, mức tiêu thụ điện (Watt) từng ứng dụng.
+- **Giám sát Thời gian thực (`iStat Menus-style`):** Hiển thị `% CPU`, `% RAM (+ Cache)`, `% GPU`, nhiệt độ SoC, biểu đồ công suất `60s`, tốc độ Mạng + **Speedtest trực tiếp**, **Xem & Copy mật khẩu Wi-Fi đang kết nối** (hỗ trợ macOS 14/15), và trình **Quản lý Tác vụ (Task Manager)** đo RAM, Cache đĩa, CPU, GPU, mức tiêu thụ điện (Watt) từng ứng dụng.
 - **Khóa sạc Pin thông minh (`AlDente-style`):** Giới hạn mức sạc (`60%–100%`) qua AppleSMC (`CHTE / bfF0 / CH0B / BCLM`), sơ đồ dòng điện trực quan (`Adapter W → System W + Battery W`), tự động xả pin về ngưỡng đặt sẵn sau khi mở máy.
 - **Điều khiển Quạt tản nhiệt (`Macs Fan Control-style`):** Chế độ Tự động, Trung bình, Cao hoặc chỉnh tay tốc độ quạt theo `% / RPM`.
 - **Quản lý Ổ đĩa & Đọc/Ghi Trực tiếp Ổ cứng NTFS (`Tuxera / Mounty-style`):**
@@ -27,26 +27,32 @@
 - **Tiện ích Thiết bị & Sức khỏe:**
   - **AirPods thông minh:** Tự hiện mức pin `L / R / Case` khi kết nối, khóa cố định chế độ **Chống ồn (ANC)** chống tự nhảy sang Xuyên âm, và **Ngắt âm 1 bên tai (`Tắt âm Trái / Phải`)** mà vẫn giữ nguyên chống ồn cả 2 tai.
   - **Chuyển nhanh Loa / Micro & Tắt Mic toàn cục (`⌃⇧M`)** bằng `CoreAudio`.
-  - **Đèn nền bàn phím (`CoreBrightness`)**, **Chống ngủ màn hình (`Caffeinate`)**, **Hẹn giờ Ngủ / Tắt máy (`1–720 phút`)**, và **Nhắc nghỉ mắt `20-20-20`**.
+  - **Đèn nền bàn phím (`CoreBrightness`)**, **Chống ngủ màn hình (`Caffeinate`)**, **Hẹn giờ Ngủ / Tắt máy (`1–720 phút`)**, và **Nhắc nghỉ mắt `20-20-20` theo thao tác chuột/phím thật** (tự tạm dừng khi treo máy quá `30s` và tự reset sau `2 phút` rời máy).
 
 ### 3. ⌨️ Năng suất, Bộ gõ Tiếng Việt & Menu Chuột Phải Finder
 - **Bộ gõ Tiếng Việt `Gõ Nhanh` siêu nhẹ (`Telex / VNI`):**
-  - Hỗ trợ gõ tắt (`Snippets`), bỏ dấu tự do, chuyển mũ/móc linh hoạt, tương thích hoàn hảo trình duyệt, Spotlight, IDE và bộ Office.
+  - Hỗ trợ gõ tắt (`Snippets`), bỏ dấu tự do, chuyển mũ/móc linh hoạt, **khôi phục từ khi xóa dấu cách hoặc dấu câu (`viêt ` + `Backspace` + `j` → `việt`)**, tương thích hoàn hảo trình duyệt, Spotlight, IDE và bộ Office.
   - **Tự động chuyển `EN` theo từng ứng dụng:** Tự về `EN` khi vào các ứng dụng dựng phim, đồ họa, Terminal, IDE để không bao giờ kẹt phím tắt đơn, và tự nhớ chế độ `VI / EN` riêng cho từng phần mềm.
 - **Menu Chuột Phải Finder (`MouseBoost Pro-style`):**
   - Kích hoạt bằng `⌥ + Chuột phải` (hoặc `⌃ + Chuột phải` / `Chuột giữa` / `⌃⇧F` / menu `Services` gốc của Finder).
   - Tạo nhanh tệp mới (`.txt`, `.md`, `.docx`, `.csv` chuẩn tiếng Việt Excel, `.sh`, `.py`, `.json`, `.html`), tạo nhanh cây thư mục dự án, sao chép đường dẫn POSIX/Terminal, mở thư mục bằng Terminal/VS Code/Cursor, cắt-chuyển file bằng chuột, gỡ chặn Gatekeeper (`xattr -cr`) và xóa vĩnh viễn bỏ qua Thùng rác.
   - **Nén & Giải nén đa định dạng (`.zip`, `.tar.gz`, `.7z`) & Giải nén tại đây**, kèm phím tắt tuỳ biến **`⌃⇧Z`** nén nhanh mục đang chọn.
   - **Đổi tên hàng loạt (`Batch Rename`), Tạo lối tắt ra Desktop & Gửi qua AirDrop** ngay trong menu chuột phải.
-- **🏝️ Dynamic Island Tai Thỏ (`SkyIsland` — Liquid Glass iOS 27):**
+- **🏝️ Dynamic Island Tai Thỏ (`SkyIsland` v2.0 — 12 Theme Sóng Nhạc & Live Activities):**
   - Tự đo kích thước tai thỏ phần cứng trên từng dòng MacBook (`auxiliaryTopLeftArea` / `auxiliaryTopRightArea`), tuỳ chỉnh **Độ mờ Glass (`0%–90%`)**, **Độ dài & độ dày Tai Thỏ tỉ lệ 1×3 (`75%–220%`)**, và **Kích thước Popup (`75%–170%`)**.
-  - **Đồng bộ nhạc thời gian thực (`<50ms` qua `MediaRemote` Stream + đồng bộ 1:1 Spotify/Apple Music):** Hiển thị ảnh bìa, tên bài hát chạy chữ vô tận (`Marquee`), **thanh tiến độ hỗ trợ bấm/kéo tua trực tiếp (`MM:SS / MM:SS`)**, nút Play/Pause/Prev/Next và **Live Synced Lyrics** từ `lrclib.net` (hỗ trợ cả `plainLyrics` dự phòng và nút bù trễ **`-0.5s / +0.5s`**) cho mọi trình phát (Spotify, Apple Music, YouTube, TikTok, trình duyệt...).
-  - **Kéo chữ thả vào Tai Thỏ để Dịch nhanh** (tự nhận diện ngôn ngữ → Tiếng Việt hoặc Việt → Anh, khung cuộn mượt) & **Đếm ngược `SkyTimer` (`5p / 15p / 25p`)** chạy từng giây ở cánh phải tai thỏ.
-  - Dải nút thao tác nhanh ngay trên đảo: `OCR`, `Dịch ảnh`, `HEX`, `Khay kéo-thả`, `Mic`, `Quay MP4`.
+  - **12 Chủ đề ánh sáng & Skin phong cảnh (`Neon Pulse`, `Aurora Wave`, `Cyber Bass`, `Sunset Glow`, `Ocean Deep`, `Sakura Night`, `Starlight`, `Matrix Glow`, `Fire Beat`, `After Dark` phong cảnh đêm, `Liquid Glass`, `Monochrome Pro`):** Hiệu ứng ánh sáng neon + sóng nhạc 5 cột nhún theo nhịp bass/drop đối xứng hai bên tai thỏ, đổi nhanh 1 chạm ngay trên đảo.
+  - **Đồng bộ nhạc thời gian thực (`<50ms` qua `MediaRemote` Stream + đồng bộ 1:1 Spotify/Apple Music):** Hiển thị ảnh bìa, tên bài hát chạy chữ vô tận (`Marquee`), **thanh tiến độ hỗ trợ bấm/kéo tua trực tiếp (`MM:SS / MM:SS`)**, nút Play/Pause/Prev/Next và **Karaoke Synced Lyrics** từ `lrclib.net` (chạy chữ sáng theo nhịp, hỗ trợ `plainLyrics` dự phòng & nút bù trễ **`-0.5s / +0.5s`**). **Tự động ẩn sau 10 giây tạm dừng** để tab YouTube treo không chiếm chỗ tai thỏ.
+  - **Live Activities ngoài màn hình khóa (Alcove-style):** Hiện nhạc đang phát và đếm ngược ngay trên màn hình khóa Lock Screen.
+  - **Lịch họp (`EventKit` Apple/Google Calendar), Pomodoro (`25p / 5p`) & Nhắc uống nước:** Tự hiện đếm ngược cuộc họp sắp tới, đồng hồ Pomodoro tự chuyển chu kỳ nghỉ giải lao và nhắc uống nước định kỳ.
+  - **Báo kết nối & Pin phụ kiện trực quan:** Hiện banner hiệu ứng khi kết nối AirPods (kèm `% Pin L/R/Hộp`) hoặc khi cắm / rút sạc.
+  - **Kéo-thả tệp trực tiếp lên Tai Thỏ để Chuyển đổi & Nén:** Kéo ảnh hoặc tệp bất kỳ thả lên notch để đổi sang `JPG / PNG`, resize `1920px`, nén giảm dung lượng, nén `.ZIP` hoặc cất vào Khay kéo-thả.
+  - **Ghi chú nhanh & Việc cần làm (`Quick Notes / To-Do Scratchpad`):** Gõ nhanh ý tưởng, số điện thoại và danh sách việc cần làm ngay trong tai thỏ mà không cần mở app Notes.
+  - **Kéo chữ thả vào Tai Thỏ để Dịch nhanh** (tự nhận diện ngôn ngữ → Tiếng Việt hoặc Việt → Anh, khung cuộn mượt) + dải nút nhanh `OCR`, `Dịch ảnh`, `HEX`, `Khay kéo-thả`, `Mic`, `Quay MP4`.
 - **🛡️ Chặn Quảng Cáo Toàn Máy (`System-Wide AdBlock`):**
   - Chặn quảng cáo & tracker trên toàn hệ thống (trình duyệt & app) bằng tệp `/etc/hosts` kết hợp DNS AdGuard / Cloudflare với 3 mức lọc (*Cơ bản*, *Chuẩn ~80k+ domain*, *Mạnh*) và danh sách **Ngoại lệ (Whitelist)**.
-- **🔗 SkyLink — Đồng bộ Mac ↔ Windows ↔ iPhone (`AES-256-GCM`):**
-  - Copy–Paste 2 chiều tự động (Văn bản & Ảnh Full HD), gửi Link Handoff và gửi Tệp qua mạng Wi-Fi/LAN bằng mã PIN 6 số (hiển thị sẵn IP LAN trên máy Mac); bản Windows hỗ trợ thêm **cổng QR kết nối trực tiếp iPhone/iPad**.
+- **🔗 SkyLink v2.0 — Chia sẻ tệp & Clipboard đa thiết bị (`Mac ↔ Windows ↔ Android ↔ iOS`):**
+  - Copy–Paste 2 chiều tự động (Văn bản & Ảnh Full HD), gửi Link Handoff và gửi Tệp qua mạng Wi-Fi/LAN bằng mã PIN 6 số (`AES-256-GCM`).
+  - **Cổng Web Drop & Mã QR tích hợp sẵn trên cả macOS & Windows (cổng `49590`):** Chỉ cần quét mã QR bằng điện thoại Android / iPhone cùng Wi-Fi để gửi/nhận tệp và đồng bộ Clipboard tức thì **không cần cài ứng dụng trên điện thoại**.
 - **Studio Nhanh (OCR • OCR + Dịch • Chấm Màu • Quay MP4 • Nén Ảnh):**
   - **Bóc chữ màn hình tức thì (`Screen OCR` — `⌘⇧O`):** Quét vùng bất kỳ trên màn hình (video, PDF khóa copy, ảnh) bằng Neural Engine `Vision.framework`, nhận diện chuẩn Tiếng Việt có dấu & Tiếng Anh và chép thẳng vào Clipboard.
   - **Quét ảnh & Dịch sang Tiếng Việt (`OCR + Dịch` — `⌥⇧O`, tuỳ biến phím tắt):** Bóc chữ đa ngôn ngữ (Việt, Anh, Trung, Nhật, Hàn), tự động dịch sang Tiếng Việt, chép vào Clipboard và hiển thị ngay trên **Tai Thỏ `SkyIsland`**.
@@ -55,20 +61,24 @@
   - **Đổi đuôi & Nén ảnh nhanh ngay trong Chuột phải Finder:** Chọn 1 hoặc hàng loạt ảnh `.heic / .webp / .png / .tiff` → nén giảm ~70% dung lượng, thu nhỏ chuẩn Full HD `1920px`, đổi sang `.jpg` / `.png` hoặc bóc chữ OCR ngay lập tức.
   - **Thông báo nổi siêu gọn (`HUD Toast`):** Hiển thị viên thuốc trong suốt xuyên chuột khi chuyển `Gõ VI ↔ Gõ EN`, `Tắt/Bật Mic`, `OCR`, `Chấm màu`.
 - **Khay Kéo-Thả Tệp Tạm Thời (`Dropover / Yoink-style` — `⌃⇧D`):** Lắc nhẹ chuột khi đang kéo file để mở khay nổi, gom nhiều tệp từ nhiều thư mục rồi kéo thả một lượt sang ứng dụng đích.
-- **Chụp & Ghim Ảnh Nổi Trên Cùng (`⌘⇧2`) & Chụp Chú Thích (`⌘⇧1`):** Ghim ảnh tham chiếu nổi trên mọi cửa sổ với thanh chỉnh độ mờ và chế độ **Xuyên chuột** (giữ phím `⌥` để tương tác lại).
+- **Chụp & Vẽ chú thích nâng cao (`⌘⇧1`) & Chụp Ghim Nổi (`⌘⇧2`):** Bộ công cụ 7 món gồm **Mũi tên, Khung chữ nhật, Hình tròn/Elip, Bút vẽ tự do, Bút dạ quang (Highlighter), Chữ chú thích, và Che mờ khảm Mosaic thực tế (`CIPixellate`)** kèm bảng 7 màu, 3 cỡ nét, Hoàn tác / Làm lại, Ghim nổi, Lưu PNG và Chép Clipboard.
+- **🎨 Tuỳ biến Giao diện & Icon Ứng dụng:** 6 bảng màu chủ đề (*Ocean Blue, Neon Purple, Emerald Mint, Sunset Amber, Sakura Rose, Cyber Cyan*), chế độ Sáng / Tối / Theo hệ thống và 6 kiểu Icon ứng dụng tự thiết kế ngay trên thanh tiêu đề.
 - **Lịch sử Clipboard (`Maccy-style` — `⌘⇧C`):** Lưu văn bản, liên kết, mã màu, hình ảnh, tệp tin; tự lọc mật khẩu nhạy cảm; **giữ chuột `0.4s` trên dòng bất kỳ để hiện bảng xem trước nội dung lớn bên cạnh**.
-- **Mac Mouse Fix & Quản lý Cửa sổ:** Đảo chiều cuộn riêng chuột rời (giữ nguyên Trackpad), nút hông chuột Back/Forward, **bấm đồng thời Chuột Trái + Phải để mở Mission Control (như vuốt 3 ngón Trackpad)**, thu gọn icon Menu Bar (`Hidden Bar — ⌥⌘B`), chia cửa sổ nhanh (`Rectangle`), chuyển cửa sổ có ảnh xem trước (`Alt+Tab`), cắt dán `⌘X → ⌘V` trong Finder và **Khóa bàn phím vệ sinh máy (`⌃⌥⌘L`)**.
+- **Mac Mouse Fix & Quản lý Cửa sổ:** Đảo chiều cuộn riêng chuột rời (giữ nguyên Trackpad), **tuỳ chỉnh tốc độ cuộn con lăn độc lập `0.5x–8.0x`**, nút hông chuột Back/Forward, **bấm đồng thời Chuột Trái + Phải để mở Mission Control (như vuốt 3 ngón Trackpad)**, thu gọn icon Menu Bar (`Hidden Bar — ⌥⌘B`), chia cửa sổ nhanh (`Rectangle`), chuyển cửa sổ có ảnh xem trước (`Alt+Tab`), cắt dán `⌘X → ⌘V` trong Finder và **Khóa bàn phím vệ sinh máy (`⌃⌥⌘L`)**.
 
-### 4. 🧹 Quản lý Khởi động & Dọn dẹp Hệ thống
+### 4. 🧹 Quản lý Khởi động & Dọn dẹp Hệ thống (Kleaner-style)
 - **Quản lý `LaunchAgents` & Khởi động cùng macOS (`SMAppService`).**
-- **Quét & Dọn rác an toàn:** Bộ nhớ đệm ứng dụng, Media/Render Cache, Logs, Xcode DerivedData, Thùng rác.
+- **Quét & Dọn rác chuyên sâu:** Bộ nhớ đệm ứng dụng, Media/Render Cache, Logs, Xcode DerivedData, **Cache Lập trình (`npm / pip / uv / CocoaPods / Gradle / Cargo / Yarn / Homebrew / pnpm`)**, **Cache Mô hình AI (`HuggingFace / Ollama`)**, **Bộ cài cũ (`.dmg / .pkg`)** và Thùng rác.
+- **Phân tích Cây thư mục (`Folder Space Analyzer`):** Soi trực quan các thư mục/tệp chiếm nhiều dung lượng nhất kèm thanh tỉ lệ, duyệt sâu từng cấp và đưa vào Thùng rác 1 chạm.
 - **Gỡ ứng dụng sạch (`AppCleaner-style`):** Tự quét kèm dữ liệu/cache tàn dư trong `~/Library` với nút kiểm tra trực tiếp trên Finder.
 - **Tìm tệp dung lượng lớn:** Chọn quét bất kỳ thư mục hoặc ổ cứng rời nào, lọc theo dung lượng (`≥ 50MB` đến `≥ 1GB`), quét đa luồng không gây đơ ứng dụng.
 - **Quét tệp & ảnh trùng lặp (`SHA-256`):** Chọn thư mục bất kỳ (`Downloads`, `Pictures`, `Desktop`...), nhóm chính xác các tệp giống hệt nhau và xoá hàng loạt bản thừa vào Thùng rác.
 
-### 5. 🪟 Phiên bản cho Windows 10/11 (`SkyMyMac-Windows-x64.exe`)
-- Thiết kế đồng bộ 5 tab như bản Mac (`Màn hình`, `Hệ thống`, `Tiện ích`, `Khởi động`, `Dọn dẹp`) dạng cửa sổ gọn cạnh System Tray.
-- Tự nhận biết **Máy tính bàn (Desktop PC)** vs **Laptop** trong `Pin & Nguồn`, chỉnh độ sáng, Night Light, độ phân giải/Hz, chia cửa sổ, **Lịch sử Copy đổi được phím tắt toàn cục**, OCR, Chấm màu `#HEX`, Nén ảnh, AdBlock toàn máy, Quản lý khởi động, Dọn rác & Tìm tệp lớn, và **SkyLink** đồng bộ với Mac/iPhone.
+### 5. 🪟 Phiên bản cho Windows 10/11 (`SkyMyMac-Windows-x64.exe` — BIG UPDATE v2.0.0)
+- **🏝️ Dynamic Island `SkyIsland` cho Windows:** Thanh đảo nổi trên cùng màn hình với **12 chủ đề ánh sáng & sóng nhạc đối xứng**, nhận diện nhạc Spotify/YouTube/Chrome/Edge kèm điều khiển nhạc & lời bài hát `lrclib.net`, **Pomodoro (`5p/15p/25p`)**, **Ghi chú nhanh & To-Do List**, **Kéo-thả tệp trực tiếp lên đảo để đổi sang JPG/PNG, nén 70% hoặc nén `.ZIP`**, và thông báo cắm/rút sạc + CPU/RAM thời gian thực.
+- **📸 Chụp ảnh & Chú thích nâng cao trên Windows:** Kéo chọn vùng màn hình → vẽ Mũi tên, Khung, Bút vẽ tự do, Chữ chú thích và **Che mờ khảm Mosaic thực tế**, Hoàn tác, Chép Clipboard hoặc Lưu PNG.
+- **🚀 Bộ tối ưu Windows & Dọn rác Kleaner:** **Giải phóng RAM tức thì (`EmptyWorkingSet`)**, **Cập nhật toàn bộ ứng dụng qua `Winget`**, chuyển Power Plan (`Tiết kiệm / Cân bằng / Hiệu năng cao`), làm sạch DNS, khởi động lại Explorer, dọn rác 6 nhóm (**Temp, Trình duyệt, Dev Cache `npm/pip/uv/Cargo/Gradle`, AI Models `HuggingFace/Ollama`, Bộ cài cũ >30 ngày, Thùng rác**) & đổi 6 màu giao diện Accent ngay trên header.
+- Thiết kế đồng bộ 5 tab như bản Mac (`Màn hình`, `Hệ thống`, `Tiện ích`, `Khởi động`, `Dọn dẹp`), tự nhận biết **Desktop PC vs Laptop**, **Lịch sử Copy đổi được phím tắt toàn cục**, OCR, Chấm màu `#HEX`, Nén ảnh, AdBlock toàn máy, và **SkyLink + QR Web Drop** đồng bộ Mac/Android/iOS.
 
 ---
 

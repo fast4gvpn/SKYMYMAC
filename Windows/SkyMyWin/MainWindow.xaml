@@ -98,14 +98,16 @@
                 <Image Source="Assets/app.ico" Width="26" Height="26" Margin="0,0,8,0"/>
                 <StackPanel VerticalAlignment="Center">
                     <TextBlock Text="SkyMyMac" FontSize="13.5" FontWeight="Bold" Foreground="#F2F4F7"/>
-                    <TextBlock Text="Windows v1.6.5" FontSize="10" Foreground="#98A2B3"/>
+                    <TextBlock Text="Windows v2.0.0" FontSize="10" Foreground="#98A2B3"/>
                 </StackPanel>
             </StackPanel>
 
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-                <Button x:Name="BtnHeaderClipboard" Content="📋" ToolTip="Mở nhanh Lịch sử Copy" Style="{StaticResource SecondaryBtn}" Padding="8,4" Margin="0,0,5,0" Click="BtnHeaderClipboard_Click"/>
-                <Button x:Name="BtnHeaderMic" Content="🎙" ToolTip="Tắt/Bật âm lượng hệ thống" Style="{StaticResource SecondaryBtn}" Padding="8,4" Margin="0,0,5,0" Click="BtnHeaderMic_Click"/>
-                <Button x:Name="BtnCaffeinate" Content="☕ Giữ sáng" ToolTip="Giữ màn hình không ngủ" Style="{StaticResource SecondaryBtn}" Padding="9,4" Click="BtnCaffeinate_Click"/>
+                <Button x:Name="BtnHeaderTheme" Content="🎨" ToolTip="Đổi màu giao diện (6 chủ đề)" Style="{StaticResource SecondaryBtn}" Padding="7,4" Margin="0,0,4,0" Click="BtnHeaderTheme_Click"/>
+                <Button x:Name="BtnHeaderIsland" Content="🏝" ToolTip="Bật / Tắt Dynamic Island (SkyIsland)" Style="{StaticResource PrimaryBtn}" Padding="7,4" Margin="0,0,4,0" Click="BtnToggleIsland_Click"/>
+                <Button x:Name="BtnHeaderClipboard" Content="📋" ToolTip="Mở nhanh Lịch sử Copy" Style="{StaticResource SecondaryBtn}" Padding="7,4" Margin="0,0,4,0" Click="BtnHeaderClipboard_Click"/>
+                <Button x:Name="BtnHeaderMic" Content="🎙" ToolTip="Tắt/Bật âm lượng hệ thống" Style="{StaticResource SecondaryBtn}" Padding="7,4" Margin="0,0,4,0" Click="BtnHeaderMic_Click"/>
+                <Button x:Name="BtnCaffeinate" Content="☕" ToolTip="Giữ màn hình không ngủ" Style="{StaticResource SecondaryBtn}" Padding="7,4" Click="BtnCaffeinate_Click"/>
             </StackPanel>
         </DockPanel>
 
@@ -254,6 +256,17 @@
                             <TextBlock x:Name="TxtNetStat" Text="↓ 0 KB/s   ↑ 0 KB/s" FontSize="13" FontWeight="SemiBold" Foreground="#32D583"/>
                         </StackPanel>
                     </Border>
+
+                    <Border Style="{StaticResource CardBorder}">
+                        <StackPanel>
+                            <TextBlock Text="🚀 Tối ưu Windows nhanh" FontWeight="SemiBold" FontSize="12.5" Margin="0,0,0,6"/>
+                            <UniformGrid Columns="2">
+                                <Button Content="⚡ Giải phóng RAM" Style="{StaticResource PrimaryBtn}" Margin="0,0,3,0" Click="BtnOptimizeRam_Click"/>
+                                <Button Content="📦 Cập nhật App (Winget)" Style="{StaticResource SecondaryBtn}" Margin="3,0,0,0" Click="BtnWingetUpgrade_Click"/>
+                            </UniformGrid>
+                            <TextBlock x:Name="TxtOptimizerStatus" Text="" FontSize="10.5" Foreground="#32D583" Margin="0,5,0,0" TextWrapping="Wrap"/>
+                        </StackPanel>
+                    </Border>
                 </StackPanel>
             </ScrollViewer>
 
@@ -320,9 +333,26 @@
             </Grid>
         </Grid>
 
-        <!-- TAB 2: TIỆN ÍCH (Clipboard + Studio + AdBlock + Quick Actions + SkyLink ở cuối) -->
+        <!-- TAB 2: TIỆN ÍCH (Dynamic Island + Clipboard + Studio + AdBlock + Quick Actions + SkyLink ở cuối) -->
         <ScrollViewer x:Name="PanelProductivity" Grid.Row="2" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
             <StackPanel>
+                <!-- 0. Dynamic Island (SkyIsland for Windows) -->
+                <Border Style="{StaticResource CardBorder}">
+                    <StackPanel>
+                        <DockPanel Margin="0,0,0,6">
+                            <StackPanel>
+                                <TextBlock Text="🏝 SkyIsland (Dynamic Island Windows)" FontWeight="SemiBold" FontSize="12.5"/>
+                                <TextBlock Text="Nhạc &amp; Lời bài hát • 12 Theme sóng bass • Pomodoro • Ghi chú • Kéo-thả nén ảnh" FontSize="10" Foreground="#8E96A4" TextWrapping="Wrap" MaxWidth="265"/>
+                            </StackPanel>
+                            <Button x:Name="BtnToggleIsland" Content="Đang Bật" Style="{StaticResource PrimaryBtn}" HorizontalAlignment="Right" Click="BtnToggleIsland_Click"/>
+                        </DockPanel>
+                        <DockPanel>
+                            <TextBlock Text="Chủ đề hiệu ứng:" VerticalAlignment="Center" FontSize="11" Foreground="#98A2B3" Margin="0,0,8,0"/>
+                            <ComboBox x:Name="ComboIslandTheme" Background="#14161A" Foreground="Black" FontSize="11.5" SelectionChanged="ComboIslandTheme_SelectionChanged"/>
+                        </DockPanel>
+                    </StackPanel>
+                </Border>
+
                 <!-- 1. Clipboard History + Customizable Hotkey -->
                 <Border Style="{StaticResource CardBorder}">
                     <StackPanel>
@@ -359,9 +389,10 @@
                 <!-- 2. Studio Nhanh -->
                 <Border Style="{StaticResource CardBorder}">
                     <StackPanel>
-                        <TextBlock Text="✨ Studio Nhanh: OCR • Chấm Màu • Nén Ảnh" FontWeight="SemiBold" FontSize="12.5" Margin="0,0,0,6"/>
+                        <TextBlock Text="✨ Studio Nhanh: Chụp &amp; Vẽ • OCR • Màu • Nén Ảnh" FontWeight="SemiBold" FontSize="12.5" Margin="0,0,0,6"/>
+                        <Button Content="📸 Chụp ảnh &amp; Vẽ chú thích (Che mờ Mosaic)" Style="{StaticResource PrimaryBtn}" Margin="0,0,0,5" Click="BtnAnnotateScreenshot_Click"/>
                         <UniformGrid Columns="2">
-                            <Button Content="🔍 Bóc chữ OCR" Style="{StaticResource PrimaryBtn}" Margin="0,0,3,4" Click="BtnOcr_Click"/>
+                            <Button Content="🔍 Bóc chữ OCR" Style="{StaticResource SecondaryBtn}" Margin="0,0,3,4" Click="BtnOcr_Click"/>
                             <Button Content="🎨 Chấm màu #HEX" Style="{StaticResource SecondaryBtn}" Margin="3,0,0,4" Click="BtnColorPicker_Click"/>
                             <Button Content="🗜 Nén ảnh (~70%)" Style="{StaticResource SecondaryBtn}" Margin="0,2,3,0" Click="BtnCompressImg_Click"/>
                             <Button Content="🖼 Đổi sang JPG" Style="{StaticResource SecondaryBtn}" Margin="3,2,0,0" Click="BtnConvertJpg_Click"/>
@@ -505,9 +536,12 @@
                             <TextBlock Text="🧹 Dọn dẹp rác hệ thống" FontWeight="SemiBold" FontSize="12.5"/>
                             <Button Content="Quét lại" Style="{StaticResource SecondaryBtn}" HorizontalAlignment="Right" Click="BtnScanJunk_Click"/>
                         </DockPanel>
-                        <TextBlock x:Name="TxtJunkScanSummary" Text="Bấm Quét lại để kiểm tra Temp &amp; Cache trình duyệt." FontSize="11" Foreground="#98A2B3" Margin="0,0,0,8" TextWrapping="Wrap"/>
+                        <TextBlock x:Name="TxtJunkScanSummary" Text="Bấm Quét lại để kiểm tra Temp, Trình duyệt, Dev Cache &amp; AI Models." FontSize="11" Foreground="#98A2B3" Margin="0,0,0,8" TextWrapping="Wrap"/>
                         <CheckBox x:Name="ChkCleanTemp" Content="Dọn tệp tạm Windows (%TEMP%)" IsChecked="True" Foreground="#E4E7EC" FontSize="11.5" Margin="0,0,0,4"/>
                         <CheckBox x:Name="ChkCleanBrowser" Content="Dọn Cache Chrome / Edge" IsChecked="True" Foreground="#E4E7EC" FontSize="11.5" Margin="0,0,0,4"/>
+                        <CheckBox x:Name="ChkCleanDev" Content="Dọn Cache Lập trình (npm, pip, uv, Cargo, Gradle)" IsChecked="True" Foreground="#E4E7EC" FontSize="11.5" Margin="0,0,0,4"/>
+                        <CheckBox x:Name="ChkCleanAi" Content="Dọn Cache Mô hình AI (HuggingFace, Ollama)" IsChecked="False" Foreground="#E4E7EC" FontSize="11.5" Margin="0,0,0,4"/>
+                        <CheckBox x:Name="ChkCleanInstallers" Content="Dọn bộ cài cũ &gt;30 ngày (.exe, .msi trong Downloads)" IsChecked="False" Foreground="#E4E7EC" FontSize="11.5" Margin="0,0,0,4"/>
                         <CheckBox x:Name="ChkCleanRecycle" Content="Làm sạch Thùng rác (Recycle Bin)" IsChecked="False" Foreground="#E4E7EC" FontSize="11.5" Margin="0,0,0,8"/>
                         <Button Content="✨ Dọn dẹp ngay" Style="{StaticResource PrimaryBtn}" Click="BtnCleanJunkNow_Click"/>
                         <TextBlock x:Name="TxtCleanResult" Text="" FontSize="11" Foreground="#32D583" Margin="0,6,0,0"/>

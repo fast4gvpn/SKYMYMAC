@@ -1,5 +1,198 @@
 import SwiftUI
 import AppKit
+import Combine
+
+// MARK: - App Color Theme & Custom App Icon Manager
+
+public enum AppColorTheme: String, CaseIterable, Identifiable, Sendable {
+    case oceanBlue
+    case cyberNeon
+    case emeraldMint
+    case sunsetAmber
+    case roseQuartz
+    case obsidianMono
+
+    public var id: String { rawValue }
+
+    @MainActor
+    public var displayName: String {
+        switch self {
+        case .oceanBlue: return tr("Xanh Biển (Mặc định)", "Ocean Blue (Default)")
+        case .cyberNeon: return "Cyber Neon (Tím Hồng)"
+        case .emeraldMint: return tr("Ngọc Lục Bảo", "Emerald Mint")
+        case .sunsetAmber: return tr("Hoàng Hôn Cam", "Sunset Amber")
+        case .roseQuartz: return tr("Hồng Thạch Anh", "Rose Quartz")
+        case .obsidianMono: return tr("Tối Giản Slate", "Obsidian Mono")
+        }
+    }
+
+    public var color: Color {
+        switch self {
+        case .oceanBlue: return Color(red: 0.14, green: 0.52, blue: 1.0)
+        case .cyberNeon: return Color(red: 0.68, green: 0.28, blue: 1.0)
+        case .emeraldMint: return Color(red: 0.10, green: 0.76, blue: 0.56)
+        case .sunsetAmber: return Color(red: 1.0, green: 0.48, blue: 0.16)
+        case .roseQuartz: return Color(red: 0.96, green: 0.30, blue: 0.56)
+        case .obsidianMono: return Color(red: 0.45, green: 0.50, blue: 0.60)
+        }
+    }
+
+    public var gradientEnd: Color {
+        switch self {
+        case .oceanBlue: return Color.cyan
+        case .cyberNeon: return Color(red: 1.0, green: 0.20, blue: 0.72)
+        case .emeraldMint: return Color.teal
+        case .sunsetAmber: return Color.pink
+        case .roseQuartz: return Color.purple
+        case .obsidianMono: return Color.gray
+        }
+    }
+}
+
+public enum AppAppearanceMode: String, CaseIterable, Identifiable, Sendable {
+    case system
+    case dark
+    case light
+
+    public var id: String { rawValue }
+
+    @MainActor
+    public var displayName: String {
+        switch self {
+        case .system: return tr("Tự động theo máy", "System")
+        case .dark: return tr("Tối (Dark)", "Dark")
+        case .light: return tr("Sáng (Light)", "Light")
+        }
+    }
+
+    public var colorScheme: ColorScheme? {
+        switch self {
+        case .system: return nil
+        case .dark: return .dark
+        case .light: return .light
+        }
+    }
+}
+
+public enum AppIconStyle: String, CaseIterable, Identifiable, Sendable {
+    case classicBlue
+    case neonCyber
+    case darkObsidian
+    case sunsetGold
+    case emeraldPro
+    case liquidGlass
+
+    public var id: String { rawValue }
+
+    @MainActor
+    public var displayName: String {
+        switch self {
+        case .classicBlue: return "Classic Blue"
+        case .neonCyber: return "Neon Cyber"
+        case .darkObsidian: return "Dark Obsidian"
+        case .sunsetGold: return "Sunset Gold"
+        case .emeraldPro: return "Emerald Pro"
+        case .liquidGlass: return "Liquid Glass"
+        }
+    }
+
+    fileprivate var palette: (NSColor, NSColor, NSColor) {
+        switch self {
+        case .classicBlue:
+            return (NSColor(srgbRed: 0.08, green: 0.40, blue: 0.98, alpha: 1), NSColor(srgbRed: 0.05, green: 0.78, blue: 0.98, alpha: 1), .white)
+        case .neonCyber:
+            return (NSColor(srgbRed: 0.46, green: 0.12, blue: 0.96, alpha: 1), NSColor(srgbRed: 0.98, green: 0.18, blue: 0.68, alpha: 1), NSColor(srgbRed: 0.72, green: 0.98, blue: 1.0, alpha: 1))
+        case .darkObsidian:
+            return (NSColor(srgbRed: 0.10, green: 0.11, blue: 0.16, alpha: 1), NSColor(srgbRed: 0.22, green: 0.24, blue: 0.34, alpha: 1), NSColor(srgbRed: 0.38, green: 0.88, blue: 1.0, alpha: 1))
+        case .sunsetGold:
+            return (NSColor(srgbRed: 0.98, green: 0.32, blue: 0.18, alpha: 1), NSColor(srgbRed: 1.0, green: 0.74, blue: 0.18, alpha: 1), .white)
+        case .emeraldPro:
+            return (NSColor(srgbRed: 0.04, green: 0.54, blue: 0.44, alpha: 1), NSColor(srgbRed: 0.18, green: 0.88, blue: 0.62, alpha: 1), .white)
+        case .liquidGlass:
+            return (NSColor(srgbRed: 0.18, green: 0.56, blue: 0.92, alpha: 0.92), NSColor(srgbRed: 0.72, green: 0.86, blue: 1.0, alpha: 0.95), .white)
+        }
+    }
+}
+
+@MainActor
+public final class AppThemeManager: ObservableObject {
+    public static let shared = AppThemeManager()
+
+    @Published public var colorTheme: AppColorTheme {
+        didSet {
+            UserDefaults.standard.set(colorTheme.rawValue, forKey: "skymymac_app_color_theme")
+            Tone.setAccent(colorTheme.color)
+        }
+    }
+
+    @Published public var appearanceMode: AppAppearanceMode {
+        didSet {
+            UserDefaults.standard.set(appearanceMode.rawValue, forKey: "skymymac_app_appearance")
+        }
+    }
+
+    @Published public var iconStyle: AppIconStyle {
+        didSet {
+            UserDefaults.standard.set(iconStyle.rawValue, forKey: "skymymac_app_icon_style")
+            applyAppIcon()
+        }
+    }
+
+    private init() {
+        let rawColor = UserDefaults.standard.string(forKey: "skymymac_app_color_theme") ?? ""
+        let parsedColor = AppColorTheme(rawValue: rawColor) ?? .oceanBlue
+        self.colorTheme = parsedColor
+        Tone.setAccent(parsedColor.color)
+
+        let rawApp = UserDefaults.standard.string(forKey: "skymymac_app_appearance") ?? ""
+        self.appearanceMode = AppAppearanceMode(rawValue: rawApp) ?? .system
+
+        let rawIcon = UserDefaults.standard.string(forKey: "skymymac_app_icon_style") ?? ""
+        self.iconStyle = AppIconStyle(rawValue: rawIcon) ?? .classicBlue
+    }
+
+    public func applyAppIcon() {
+        guard NSApp != nil else { return }
+        if let img = Self.renderIcon(style: iconStyle, size: 256) {
+            NSApp.applicationIconImage = img
+        }
+    }
+
+    public nonisolated static func renderIcon(style: AppIconStyle, size: CGFloat = 256) -> NSImage? {
+        let img = NSImage(size: NSSize(width: size, height: size))
+        img.lockFocus()
+        defer { img.unlockFocus() }
+
+        let pad = size * 0.08
+        let rect = NSRect(x: pad, y: pad, width: size - pad * 2, height: size - pad * 2)
+        let radius = rect.width * 0.225
+        let path = NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius)
+        let (c1, c2, fg) = style.palette
+
+        if let grad = NSGradient(starting: c1, ending: c2) {
+            grad.draw(in: path, angle: -45)
+        }
+        NSColor.white.withAlphaComponent(0.28).setStroke()
+        path.lineWidth = size * 0.014
+        path.stroke()
+
+        // Draw crisp bolt / sparkles emblem
+        if let sym = NSImage(systemSymbolName: "sparkles.rectangle.stack.fill", accessibilityDescription: nil) {
+            let cfg = NSImage.SymbolConfiguration(pointSize: size * 0.38, weight: .semibold)
+            let styled = sym.withSymbolConfiguration(cfg) ?? sym
+            let symSize = styled.size
+            let dst = NSRect(
+                x: (size - symSize.width) / 2,
+                y: (size - symSize.height) / 2,
+                width: symSize.width,
+                height: symSize.height
+            )
+            fg.set()
+            styled.draw(in: dst, from: .zero, operation: .sourceOver, fraction: 1.0)
+        }
+        return img
+    }
+}
 
 /// Design tokens shared across the entire SkyMac UI.
 public enum FS {
@@ -19,7 +212,10 @@ public enum Rad {
 }
 
 public enum Tone {
-    public static let accent = Color.accentColor
+    public private(set) static var accent: Color = Color(red: 0.14, green: 0.52, blue: 1.0)
+    public static func setAccent(_ color: Color) {
+        accent = color
+    }
     public static let good = Color(nsColor: NSColor(name: nil) { appearance in
         appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
             ? NSColor(srgbRed: 0.40, green: 0.72, blue: 0.52, alpha: 1)

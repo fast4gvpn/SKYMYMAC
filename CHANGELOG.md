@@ -4,6 +4,49 @@ Tài liệu này ghi nhận toàn bộ tính năng mới, bản sửa lỗi và 
 
 ---
 
+## v2.0.0 (2026-12-15) — BIG UPDATE Toàn Diện cho macOS & Windows 🚀
+### 🏝️ Dynamic Island `SkyIsland` Thế Hệ Mới (macOS & Windows)
+- **12 Chủ đề ánh sáng & Skin phong cảnh (`Neon Pulse`, `Aurora Wave`, `Cyber Bass`, `Sunset Glow`, `Ocean Deep`, `Sakura Night`, `Starlight`, `Matrix Glow`, `Fire Beat`, `After Dark` phong cảnh đêm, `Liquid Glass`, `Monochrome Pro`):** Đổi nhanh 1 chạm ngay trên đảo hoặc trong tab *Tiện ích*, kèm viền sáng neon và sóng nhạc 5 cột nhún theo nhịp bass/drop đối xứng hai bên tai thỏ.
+- **Karaoke Synced Lyrics & Tự ẩn tab YouTube đang tạm dừng:** Nâng cấp hiển thị lời bài hát chạy chữ theo nhịp nhạc, đồng thời tự động thu gọn media trên tai thỏ sau `10s` tạm dừng để tab YouTube mở sẵn không chiếm chỗ notch.
+- **Live Activities ngoài màn hình khóa (macOS, Alcove-style):** Hiển thị thẻ nhạc & đếm ngược ngay trên màn hình khóa Lock Screen.
+- **Lịch họp (`EventKit` Apple/Google Calendar), Pomodoro (`25p → nghỉ 5p`) & Nhắc uống nước:** Đếm ngược cuộc họp sắp tới, chu kỳ tập trung Pomodoro tự động và nhắc uống nước định kỳ ngay trên tai thỏ.
+- **Báo kết nối & Pin phụ kiện:** Hiện thông báo hiệu ứng kèm `% pin` khi kết nối AirPods hoặc cắm / rút sạc.
+- **Kéo-thả tệp trực tiếp lên Tai Thỏ để Đổi đuôi & Nén:** Thả ảnh/tệp bất kỳ lên notch để đổi sang `JPG / PNG`, resize `1920px`, nén giảm dung lượng, nén `.ZIP` hoặc lưu vào Khay kéo-thả.
+- **Ghi chú nhanh & Việc cần làm (`Quick Notes / To-Do`):** Mở ghi chú & danh sách To-Do ngay trong tai thỏ, tự động lưu cục bộ.
+
+### 📸 Chụp màn hình & Chú thích nâng cao (macOS & Windows)
+- **7 công cụ vẽ & Che mờ Mosaic thực tế:** Mũi tên, Khung chữ nhật, Hình tròn/Elip, Bút vẽ tự do, Bút dạ quang, Chữ chú thích và **Che mờ khảm Mosaic (`CIPixellate` trên macOS / pixel-block averaging trên Windows)** kèm chọn màu, cỡ nét, Hoàn tác / Làm lại, Ghim nổi, Lưu PNG và Chép Clipboard.
+
+### 🔗 Chia sẻ tệp đa nền tảng (`SkyLink` v2.0 — Mac ↔ Windows ↔ Android ↔ iOS)
+- **Cổng Web Drop & Mã QR tích hợp sẵn trên macOS (`SkyLinkWebPortal`, cổng `49590`):** Chỉ cần quét mã QR trên màn hình máy Mac bằng điện thoại Android / iPhone (hoặc máy Windows cùng Wi-Fi) để gửi nhiều tệp, tải tệp từ Mac và đồng bộ Clipboard 2 chiều — không cần cài app trên điện thoại.
+
+### 🎨 Giao diện, Tuỳ biến Icon, Bộ gõ Tiếng Việt & Dọn dẹp chuyên sâu
+- **6 Chủ đề màu giao diện + 6 kiểu Icon Ứng dụng + Sáng/Tối/Theo hệ thống:** Đổi trực tiếp ngay trên thanh tiêu đề SkyMyMac.
+- **Phân tích Cây thư mục (`Folder Space Analyzer`):** Tab thứ 5 trong *Dọn dẹp* giúp soi trực quan các thư mục chiếm nhiều dung lượng nhất kèm thanh tỉ lệ, duyệt sâu nhiều cấp và đưa vào Thùng rác 1 chạm.
+- **Bộ gõ Tiếng Việt chuẩn `Gõ Nhanh`:** Hỗ trợ khôi phục từ sau cả dấu cách lẫn dấu câu (`.,!?:;`) khi bấm `Backspace` quay lại gõ thêm dấu.
+- **Bao gồm toàn bộ nâng cấp từ `v1.7.9` & `v1.8.0`:** Xem & Copy mật khẩu Wi-Fi (hỗ trợ macOS 15), Nghỉ mắt theo thao tác chuột/phím thật, tốc độ cuộn con lăn chuột rời độc lập `0.5x–8.0x`, và 3 nhóm dọn rác Kleaner (Dev Cache, AI Models, Bộ cài cũ).
+
+### 🪟 BIG UPDATE dành riêng cho Windows (`SkyMyMac-Windows-x64.exe` v2.0.0)
+- **Dynamic Island `SkyIsland` cho Windows:** Thanh đảo nổi 12 chủ đề sóng nhạc, nhận diện & điều khiển Spotify/YouTube/Chrome/Edge + lời bài hát `lrclib.net`, Pomodoro, Ghi chú nhanh / To-Do, kéo-thả chuyển đổi & nén ảnh/ZIP trực tiếp lên đảo.
+- **Trình Chụp ảnh & Chú thích (có Che mờ Mosaic)** ngay trên Windows.
+- **Tối ưu Windows & Dọn rác Kleaner:** **Giải phóng RAM tức thì (`EmptyWorkingSet`)**, **Cập nhật toàn bộ app qua `Winget`**, đổi 6 màu giao diện Accent trên header, và dọn rác 6 nhóm (Temp, Trình duyệt, Dev Cache, AI Models, Bộ cài cũ >30 ngày, Thùng rác).
+
+---
+
+## v1.8.0 (2026-12-14, local) — Sửa Wi-Fi SSID macOS 15, Nghỉ mắt theo thao tác thật, Telex Space+Backspace, Tốc độ cuộn chuột & Dọn dẹp nâng cao (Kleaner)
+- **📶 Sửa lỗi báo "Chưa kết nối Wi-Fi" trên macOS 15:** Bổ sung kiểm tra `ifconfig <iface>` (`status: active`) kết hợp `networksetup -listpreferredwirelessnetworks` khi macOS ẩn `<redacted>` ở `ipconfig getsummary` / `CoreWLAN`.
+- **👁 Nghỉ mắt (`EyeCareManager`) tính theo thao tác thật:** Sử dụng `CGEventSource.secondsSinceLastEventType` để tạm dừng đếm ngược khi không có thao tác chuột/phím quá `30s` (hiện *"Tạm dừng (đang không thao tác)"*), và tự reset lại chu kỳ làm việc nếu bạn rời máy `≥ 2 phút`.
+- **⌨️ Sửa gõ Tiếng Việt khi xóa dấu cách (`Space` → `Backspace` → gõ dấu):** `VietnameseInputEngine` lưu lịch sử các từ vừa cách (`committedHistory`) để khi xóa dấu cách quay lại cuối từ (`viêt` → cách → xóa → `j`), bộ gõ tự khôi phục từ và bỏ dấu chuẩn thành **`việt`** / **`viết`** thay vì `viêtj`.
+- **🖱 MacMouseFix — Tốc độ cuộn con lăn độc lập (`0.5x – 8.0x`):** Cho phép chỉnh tốc độ cuộn con lăn chuột rời kể cả khi không bật đảo chiều cuộn, mở rộng mức tối đa lên **`8.0x`**.
+- **🧹 Dọn dẹp nâng cao (tham khảo `sonbeat/kleaner`):** Bổ sung 3 nhóm quét mới trong `SystemCleanerManager`: **Cache Dev (`npm / pip / uv / CocoaPods / Gradle / Cargo / Yarn / Homebrew / pnpm`)**, **Model AI (`HuggingFace / Ollama`)**, và **Bộ cài cũ (`.dmg / .pkg` trong Downloads)**.
+
+---
+
+## v1.7.9 (2026-12-11, local) — Xem & Copy mật khẩu Wi-Fi đang kết nối
+- **📶 Copy & Hiện mật khẩu Wi-Fi (`Hệ thống → Hiệu năng → Tốc độ Mạng & IP`):** Tự động nhận diện tên Wi-Fi (SSID) đang kết nối (hỗ trợ macOS 14/15 qua `CoreWLAN` + `ipconfig getsummary` + `networksetup`), thêm nút **`Copy Pass`** và nút **👁 (`Hiện/Ẩn`)** đọc an toàn từ `System.keychain` (xác thực Touch ID / mật khẩu máy khi bấm) và tự xóa mật khẩu hiển thị khi đóng cửa sổ.
+
+---
+
 ## v1.7.8 (2026-12-10) — Tua nhạc trực tiếp, Đồng bộ vị trí Spotify/Music 1:1 & Bù trễ lời bài hát
 - **⏱ Đồng bộ tốc độ & vị trí phát 1:1 với Spotify / Apple Music:** Giữ nguyên luồng `MediaRemote` bắt đổi bài tức thì (`<50ms`), kết hợp tự động nhận diện đúng app (`Spotify` / `Apple Music`) và hiệu chỉnh `player position` mỗi `1.5s` nếu lệch `> 0.7s` — giúp thanh tua và lời bài hát không còn bị lệch giây.
 - **⏩ Tua nhạc trực tiếp trên `SkyIsland`:** Thanh tiến độ bài hát hỗ trợ bấm hoặc kéo thả để tua tới bất kỳ vị trí nào (AppleScript chuẩn cho Spotify/Apple Music và `MRMediaRemoteSetElapsedTime` cho trình duyệt/app khác).

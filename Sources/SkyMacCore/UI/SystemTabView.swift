@@ -234,6 +234,73 @@ public struct SystemTabView: View {
                             .foregroundColor(Tone.bad)
                     }
 
+                    Divider()
+                        .opacity(0.4)
+
+                    HStack(spacing: 6) {
+                        Image(systemName: network.wifiSSID != nil ? "wifi" : "wifi.slash")
+                            .font(.system(size: 11))
+                            .foregroundColor(network.wifiSSID != nil ? Tone.good : Tone.muted)
+                        Text(network.wifiSSID ?? tr("Chưa kết nối Wi-Fi", "No Wi-Fi connected"))
+                            .font(.system(size: FS.label, weight: .medium))
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                        Spacer()
+                        if network.wifiSSID != nil {
+                            Button(action: { network.fetchWifiPassword(reveal: false) }) {
+                                HStack(spacing: 3) {
+                                    if network.isLoadingWifiPassword {
+                                        ProgressView()
+                                            .controlSize(.mini)
+                                            .scaleEffect(0.6)
+                                    } else {
+                                        Image(systemName: "key.fill")
+                                            .font(.system(size: 9))
+                                    }
+                                    Text(tr("Copy Pass", "Copy Pass"))
+                                        .font(.system(size: 10, weight: .semibold))
+                                }
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.mini)
+                            .disabled(network.isLoadingWifiPassword)
+
+                            Button(action: { network.fetchWifiPassword(reveal: true) }) {
+                                Image(systemName: network.revealedWifiPassword != nil ? "eye.slash.fill" : "eye.fill")
+                                    .font(.system(size: 10))
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.mini)
+                            .disabled(network.isLoadingWifiPassword)
+                            .help(network.revealedWifiPassword != nil ? tr("Ẩn mật khẩu", "Hide password") : tr("Hiện mật khẩu Wi-Fi", "Show Wi-Fi password"))
+                        }
+                    }
+
+                    if let pass = network.revealedWifiPassword {
+                        HStack(spacing: 6) {
+                            Text(pass)
+                                .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                                .textSelection(.enabled)
+                                .lineLimit(1)
+                            Spacer()
+                            Button(tr("Chép", "Copy")) {
+                                NSPasteboard.general.clearContents()
+                                NSPasteboard.general.setString(pass, forType: .string)
+                                HUDToastManager.shared.show(icon: "wifi", title: tr("Đã copy mật khẩu Wi-Fi", "Copied Wi-Fi password"), tint: Tone.good)
+                            }
+                            .buttonStyle(.plain)
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundColor(Tone.accent)
+                        }
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 4)
+                        .background(RoundedRectangle(cornerRadius: 5).fill(Tone.accent.opacity(0.10)))
+                    } else if let wifiErr = network.wifiPasswordError {
+                        Text(wifiErr)
+                            .font(.system(size: 10))
+                            .foregroundColor(Tone.warn)
+                    }
+
                     Toggle(tr("Hiện tốc độ mạng trên Menu Bar", "Show network speed in Menu Bar"), isOn: $network.showInMenuBar)
                         .font(.system(size: FS.label))
                         .toggleStyle(.switch)
@@ -728,7 +795,9 @@ public struct SystemTabView: View {
                                 eyeCare.isEnabled
                                     ? (eyeCare.isOnBreak
                                         ? tr("Đang nghỉ mắt • Còn \(eyeCare.breakRemainingSeconds)s", "Resting • \(eyeCare.breakRemainingSeconds)s left")
-                                        : tr("Còn \(eyeCare.remainingFormatted) tới lần nghỉ 20s", "Next 20s break in \(eyeCare.remainingFormatted)"))
+                                        : (eyeCare.isPausedDueToIdle
+                                            ? tr("Tạm dừng (đang không thao tác) • \(eyeCare.remainingFormatted)", "Paused (idle) • \(eyeCare.remainingFormatted)")
+                                            : tr("Còn \(eyeCare.remainingFormatted) tới lần nghỉ 20s", "Next 20s break in \(eyeCare.remainingFormatted)")))
                                     : tr("Nhắc nhìn xa 20s định kỳ để đỡ mỏi mắt", "Remind every 20m to look away for 20s")
                             )
                             .font(.system(size: FS.caption))

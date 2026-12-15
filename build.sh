@@ -48,9 +48,9 @@ cat > "${CONTENTS}/Info.plist" << 'PLIST'
     <key>CFBundleIconFile</key>
     <string>AppIcon</string>
     <key>CFBundleVersion</key>
-    <string>1.7.8</string>
+    <string>2.0.0</string>
     <key>CFBundleShortVersionString</key>
-    <string>1.7.8</string>
+    <string>2.0.0</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>LSMinimumSystemVersion</key>
@@ -65,6 +65,10 @@ cat > "${CONTENTS}/Info.plist" << 'PLIST'
     <string>SkyMyMac sử dụng AppleEvents để điều khiển ứng dụng, lấy thư mục Finder cho MouseBoost và cài đặt trợ năng.</string>
     <key>NSBluetoothAlwaysUsageDescription</key>
     <string>SkyMyMac cần truy cập Bluetooth để hiển thị pin và khoá chế độ chống ồn cho AirPods khi kết nối.</string>
+    <key>NSCalendarsUsageDescription</key>
+    <string>SkyMyMac dùng quyền Lịch để đếm ngược cuộc họp sắp tới ngay trên Tai Thỏ SkyIsland.</string>
+    <key>NSCalendarsFullAccessUsageDescription</key>
+    <string>SkyMyMac dùng quyền Lịch để đếm ngược cuộc họp sắp tới ngay trên Tai Thỏ SkyIsland.</string>
     <key>NSServices</key>
     <array>
         <dict>

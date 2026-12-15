@@ -331,6 +331,66 @@ public final class DynamicIslandManager: ObservableObject, SkyModule {
         }
     }
 
+    @Published public var visualTheme: IslandVisualTheme {
+        didSet {
+            UserDefaults.standard.set(visualTheme.rawValue, forKey: "skymymac_island_theme")
+        }
+    }
+
+    @Published public var isLockScreenActivityEnabled: Bool {
+        didSet {
+            UserDefaults.standard.set(isLockScreenActivityEnabled, forKey: "skymymac_island_lock_activity")
+            applyPanelLevel()
+        }
+    }
+
+    @Published public var calendarMeetingEnabled: Bool {
+        didSet {
+            UserDefaults.standard.set(calendarMeetingEnabled, forKey: "skymymac_island_calendar")
+            if calendarMeetingEnabled {
+                CalendarMeetingReader.requestAccessIfNeeded { [weak self] granted in
+                    Task { @MainActor [weak self] in
+                        if granted { self?.refreshCalendarMeeting() }
+                    }
+                }
+            } else {
+                upcomingMeeting = nil
+            }
+        }
+    }
+
+    @Published public var hydrationReminderEnabled: Bool {
+        didSet {
+            UserDefaults.standard.set(hydrationReminderEnabled, forKey: "skymymac_island_hydration")
+            lastHydrationPromptDate = Date()
+        }
+    }
+
+    @Published public var quickNoteText: String {
+        didSet {
+            UserDefaults.standard.set(quickNoteText, forKey: "skymymac_island_note")
+        }
+    }
+
+    @Published public var todos: [IslandTodoItem] = [] {
+        didSet {
+            if let data = try? JSONEncoder().encode(todos) {
+                UserDefaults.standard.set(data, forKey: "skymymac_island_todos")
+            }
+        }
+    }
+
+    @Published public var showQuickNotes: Bool = false {
+        didSet {
+            if showQuickNotes {
+                isExpanded = true
+                panel?.makeKeyAndOrderFront(nil)
+                NSApp.activate(ignoringOtherApps: false)
+            }
+            updateWindowGeometry(animated: true)
+        }
+    }
+
     @Published public private(set) var nowPlaying = NowPlayingState()
     @Published public private(set) var albumArtImage: NSImage?
     @Published public private(set) var lyricLines: [LyricLineItem] = []
@@ -338,15 +398,32 @@ public final class DynamicIslandManager: ObservableObject, SkyModule {
     @Published public var lyricOffsetSecs: Double = 0.0
     @Published public private(set) var currentTimeLabel: String = ""
     @Published public private(set) var cpuUsagePercent: Int = 0
-    @Published public private(set) var eqHeights: [CGFloat] = [0.35, 0.75, 0.55, 0.85]
+    @Published public private(set) var eqHeights: [CGFloat] = [0.35, 0.75, 0.55, 0.85, 0.45]
+    @Published public private(set) var beatEnergy: Double = 0.0
+    @Published public private(set) var karaokeProgress: Double = 0.0
     @Published public private(set) var livePlaybackSecs: Double = 0
     @Published public private(set) var timerRemainingSecs: Int = 0
     @Published public private(set) var timerRunning: Bool = false
+    @Published public private(set) var isPomodoroBreak: Bool = false
     @Published public private(set) var activeTranslation: TranslationResult?
+    @Published public private(set) var activeBanner: IslandBannerEvent?
+    @Published public private(set) var upcomingMeeting: UpcomingMeetingInfo?
+    @Published public private(set) var droppedFiles: [URL] = []
     @Published public private(set) var hasPhysicalNotch: Bool = false
     @Published public private(set) var notchGapWidth: CGFloat = 0
     @Published public private(set) var notchTopClearance: CGFloat = 0
     @Published public private(set) var isHiddenIdle: Bool = false
+    @Published public private(set) var isScreenLocked: Bool = false
+
+    /// Hides stale paused YouTube / browser tabs on the compact notch after 10s of pause.
+    public var shouldShowCompactMedia: Bool {
+        guard nowPlaying.hasSession else { return false }
+        if nowPlaying.isPlaying { return true }
+        if let pausedAt = pausedSince, Date().timeIntervalSince(pausedAt) >= 10.0 {
+            return false
+        }
+        return true
+    }
 
     private var panel: NSPanel?
     private var hostingView: NSHostingView<DynamicIslandRootView>?
@@ -354,7 +431,17 @@ public final class DynamicIslandManager: ObservableObject, SkyModule {
     private var animTimer: Timer?
     private var hoverExpandWork: DispatchWorkItem?
     private var hoverCollapseWork: DispatchWorkItem?
+    private var bannerDismissWork: DispatchWorkItem?
     private var lastPositionAnchorDate: Date = Date()
+    private var pausedSince: Date?
+    private var lastHydrationPromptDate: Date = Date()
+    private var lastCalendarCheckDate: Date = .distantPast
+    private var beatPhase: Double = 0.0
+    private var cancellables: Set<AnyCancellable> = []
+    private var screenLockObserver: NSObjectProtocol?
+    private var screenUnlockObserver: NSObjectProtocol?
+    private var lastKnownPluggedIn: Bool?
+    private var lastKnownAirPodsConnected: Bool?
     private var lastArtKey: String = ""
     private var lastLyricsKey: String = ""
     private var lyricsCache: [String: [LyricLineItem]] = [:]
@@ -408,17 +495,222 @@ public final class DynamicIslandManager: ObservableObject, SkyModule {
         } else {
             self.collapsedWidthScale = 1.0
         }
+        let rawTheme = UserDefaults.standard.string(forKey: "skymymac_island_theme") ?? ""
+        self.visualTheme = IslandVisualTheme(rawValue: rawTheme) ?? .neonPulse
+        if UserDefaults.standard.object(forKey: "skymymac_island_lock_activity") != nil {
+            self.isLockScreenActivityEnabled = UserDefaults.standard.bool(forKey: "skymymac_island_lock_activity")
+        } else {
+            self.isLockScreenActivityEnabled = true
+        }
+        self.calendarMeetingEnabled = UserDefaults.standard.bool(forKey: "skymymac_island_calendar")
+        self.hydrationReminderEnabled = UserDefaults.standard.bool(forKey: "skymymac_island_hydration")
+        self.quickNoteText = UserDefaults.standard.string(forKey: "skymymac_island_note") ?? ""
+        if let todoData = UserDefaults.standard.data(forKey: "skymymac_island_todos"),
+           let decoded = try? JSONDecoder().decode([IslandTodoItem].self, from: todoData) {
+            self.todos = decoded
+        }
         currentTimeLabel = Self.timeFormatter.string(from: Date())
     }
 
     public func start() {
+        setupAccessoryAndLockObservers()
         if isEnabled {
             showIsland()
         }
     }
 
     public func stop() {
+        cancellables.removeAll()
+        let dnc = DistributedNotificationCenter.default()
+        if let o = screenLockObserver { dnc.removeObserver(o); screenLockObserver = nil }
+        if let o = screenUnlockObserver { dnc.removeObserver(o); screenUnlockObserver = nil }
         hideIsland()
+    }
+
+    private func setupAccessoryAndLockObservers() {
+        cancellables.removeAll()
+        lastKnownPluggedIn = BatteryManager.shared.isPluggedIn
+        lastKnownAirPodsConnected = AirPodsManager.shared.hasConnectedAirPods
+
+        BatteryManager.shared.$isPluggedIn
+            .dropFirst()
+            .sink { [weak self] plugged in
+                guard let self, self.isEnabled, self.lastKnownPluggedIn != plugged else { return }
+                self.lastKnownPluggedIn = plugged
+                let lvl = BatteryManager.shared.currentLevel
+                self.showBanner(IslandBannerEvent(
+                    icon: plugged ? "bolt.fill" : "battery.75",
+                    title: plugged
+                        ? tr("Đã cắm sạc • \(lvl)%", "Charger Connected • \(lvl)%")
+                        : tr("Đã rút sạc • \(lvl)%", "Unplugged • \(lvl)%"),
+                    tintName: plugged ? "green" : "orange"
+                ))
+            }
+            .store(in: &cancellables)
+
+        AirPodsManager.shared.$hasConnectedAirPods
+            .dropFirst()
+            .sink { [weak self] connected in
+                guard let self, self.isEnabled, self.lastKnownAirPodsConnected != connected else { return }
+                self.lastKnownAirPodsConnected = connected
+                if connected {
+                    let ap = AirPodsManager.shared
+                    let batText = [
+                        ap.leftBattery.map { "L \($0)%" },
+                        ap.rightBattery.map { "R \($0)%" },
+                        ap.caseBattery.map { "Hộp \($0)%" }
+                    ].compactMap { $0 }.joined(separator: " • ")
+                    let name = ap.deviceName.isEmpty ? "AirPods" : ap.deviceName
+                    self.showBanner(IslandBannerEvent(
+                        icon: "airpodspro",
+                        title: name,
+                        subtitle: batText.isEmpty ? tr("Đã kết nối", "Connected") : batText,
+                        tintName: "cyan"
+                    ))
+                }
+            }
+            .store(in: &cancellables)
+
+        let dnc = DistributedNotificationCenter.default()
+        screenLockObserver = dnc.addObserver(forName: NSNotification.Name("com.apple.screenIsLocked"), object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.isScreenLocked = true
+                if self.isLockScreenActivityEnabled && (self.nowPlaying.isPlaying || self.timerRunning) {
+                    self.applyPanelLevel()
+                    self.panel?.orderFrontRegardless()
+                }
+            }
+        }
+        screenUnlockObserver = dnc.addObserver(forName: NSNotification.Name("com.apple.screenIsUnlocked"), object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.isScreenLocked = false
+                self.applyPanelLevel()
+                if self.isLockScreenActivityEnabled && (self.nowPlaying.isPlaying || self.timerRunning) {
+                    self.showBanner(IslandBannerEvent(
+                        icon: self.nowPlaying.isPlaying ? "music.note" : "timer",
+                        title: self.nowPlaying.isPlaying ? self.nowPlaying.title : tr("Đếm ngược \(self.timerLabel)", "Timer \(self.timerLabel)"),
+                        subtitle: self.nowPlaying.isPlaying ? self.nowPlaying.artist : nil,
+                        tintName: "purple"
+                    ))
+                }
+            }
+        }
+    }
+
+    private func applyPanelLevel() {
+        guard let panel else { return }
+        if isLockScreenActivityEnabled && isScreenLocked {
+            panel.level = .screenSaver
+        } else {
+            panel.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.mainMenuWindow)) + 3)
+        }
+    }
+
+    public func showBanner(_ event: IslandBannerEvent, duration: TimeInterval = 4.2) {
+        bannerDismissWork?.cancel()
+        activeBanner = event
+        updateWindowGeometry(animated: true)
+        let work = DispatchWorkItem { [weak self] in
+            Task { @MainActor [weak self] in
+                guard let self, self.activeBanner?.id == event.id else { return }
+                self.activeBanner = nil
+                self.updateWindowGeometry(animated: true)
+            }
+        }
+        bannerDismissWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + duration, execute: work)
+    }
+
+    public func dismissBanner() {
+        bannerDismissWork?.cancel()
+        activeBanner = nil
+        updateWindowGeometry(animated: true)
+    }
+
+    public func addTodo(_ raw: String) {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        todos.insert(IslandTodoItem(text: trimmed), at: 0)
+        if todos.count > 20 { todos = Array(todos.prefix(20)) }
+        updateWindowGeometry(animated: true)
+    }
+
+    public func toggleTodo(_ id: UUID) {
+        guard let idx = todos.firstIndex(where: { $0.id == id }) else { return }
+        todos[idx].isDone.toggle()
+    }
+
+    public func removeTodo(_ id: UUID) {
+        todos.removeAll { $0.id == id }
+        updateWindowGeometry(animated: true)
+    }
+
+    public func setDroppedFiles(_ urls: [URL]) {
+        guard !urls.isEmpty else { return }
+        droppedFiles = urls
+        isExpanded = true
+        updateWindowGeometry(animated: true)
+    }
+
+    public func clearDroppedFiles() {
+        droppedFiles = []
+        updateWindowGeometry(animated: true)
+    }
+
+    public func performDroppedFileAction(_ action: String) {
+        let urls = droppedFiles
+        guard !urls.isEmpty else { return }
+        clearDroppedFiles()
+        switch action {
+        case "jpg":
+            ImageToolsManager.shared.processFiles(urls, operation: .toJPEG(quality: 0.88))
+            showBanner(IslandBannerEvent(icon: "photo", title: tr("Đã đổi \(urls.count) ảnh → JPG", "Converted \(urls.count) → JPG"), tintName: "green"))
+        case "png":
+            ImageToolsManager.shared.processFiles(urls, operation: .toPNG)
+            showBanner(IslandBannerEvent(icon: "photo", title: tr("Đã đổi \(urls.count) ảnh → PNG", "Converted \(urls.count) → PNG"), tintName: "green"))
+        case "webp":
+            ImageToolsManager.shared.processFiles(urls, operation: .resizeMax(pixels: 1920, quality: 0.78))
+            showBanner(IslandBannerEvent(icon: "photo", title: tr("Đã tối ưu \(urls.count) ảnh (1920px)", "Optimized \(urls.count) images (1920px)"), tintName: "green"))
+        case "compress":
+            ImageToolsManager.shared.processFiles(urls, operation: .compress(quality: 0.72))
+            showBanner(IslandBannerEvent(icon: "arrow.down.right.and.arrow.up.left", title: tr("Đã nén \(urls.count) ảnh", "Compressed \(urls.count) images"), tintName: "cyan"))
+        case "zip":
+            let dir = urls.first?.deletingLastPathComponent() ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Desktop")
+            MouseBoostManager.shared.compressItems(urls: urls, in: dir, format: "zip")
+            showBanner(IslandBannerEvent(icon: "archivebox.fill", title: tr("Đang nén .ZIP...", "Compressing .ZIP..."), tintName: "orange"))
+        case "shelf":
+            DropShelfManager.shared.addFiles(urls, showPanel: true)
+        default:
+            break
+        }
+    }
+
+    public func refreshCalendarMeeting() {
+        guard calendarMeetingEnabled else {
+            upcomingMeeting = nil
+            return
+        }
+        DispatchQueue.global(qos: .utility).async {
+            let next = CalendarMeetingReader.nextMeetingWithinHours(8.0)
+            Task { @MainActor [weak self] in
+                self?.upcomingMeeting = next
+            }
+        }
+    }
+
+    public func startPomodoro() {
+        isPomodoroBreak = false
+        startCountdown(minutes: 25)
+        showBanner(IslandBannerEvent(icon: "flame.fill", title: tr("Pomodoro 25 phút bắt đầu!", "Pomodoro 25m started!"), tintName: "orange"))
+    }
+
+    public func cycleVisualTheme() {
+        let all = IslandVisualTheme.allCases
+        if let idx = all.firstIndex(of: visualTheme) {
+            visualTheme = all[(idx + 1) % all.count]
+        }
     }
 
     public func setHovered(_ hovering: Bool) {
@@ -441,11 +733,13 @@ public final class DynamicIslandManager: ObservableObject, SkyModule {
         } else {
             hoverExpandWork?.cancel()
             hoverExpandWork = nil
-            if isExpanded {
+            // Keep expanded while user is typing notes or picking a dropped-file action
+            if isExpanded && !showQuickNotes && droppedFiles.isEmpty {
                 let work = DispatchWorkItem { [weak self] in
                     Task { @MainActor [weak self] in
+                        guard let self, !self.showQuickNotes, self.droppedFiles.isEmpty else { return }
                         withAnimation(.spring(response: 0.36, dampingFraction: 0.82)) {
-                            self?.isExpanded = false
+                            self.isExpanded = false
                         }
                     }
                 }
@@ -652,13 +946,17 @@ public final class DynamicIslandManager: ObservableObject, SkyModule {
         // 1:3 height-to-width expansion ratio when resizing the collapsed island
         let collapsedH: CGFloat = max(24, min(54, baseCollapsedH + (cw - 1.0) * 16.0))
         let expandedW: CGFloat = max(410 * s, gapW + 224 * s)
-        var baseExpandedH: CGFloat = 148
-        if nowPlaying.hasSession && nowPlaying.durationSecs > 0 { baseExpandedH += 16 }
+        var baseExpandedH: CGFloat = 152
+        if nowPlaying.hasSession && nowPlaying.durationSecs > 0 { baseExpandedH += 18 }
         if showLyrics && currentLyricText != nil { baseExpandedH += 30 }
         if activeTranslation != nil { baseExpandedH += 104 }
+        if activeBanner != nil { baseExpandedH += 34 }
+        if upcomingMeeting != nil { baseExpandedH += 24 }
+        if !droppedFiles.isEmpty { baseExpandedH += 56 }
+        if showQuickNotes { baseExpandedH += 126 }
         let expandedH: CGFloat = (baseExpandedH * s) + topClearance
 
-        let shouldHide = (displayMode == .mediaOrHoverOnly && !nowPlaying.hasSession && !timerRunning && activeTranslation == nil && !isExpanded)
+        let shouldHide = (displayMode == .mediaOrHoverOnly && !shouldShowCompactMedia && !timerRunning && activeTranslation == nil && activeBanner == nil && !isExpanded)
         let contentW = shouldHide ? max(120, gapW) : (isExpanded ? expandedW : collapsedW)
         let contentH = shouldHide ? max(18, collapsedH - 8) : (isExpanded ? expandedH : collapsedH)
 
@@ -687,7 +985,7 @@ public final class DynamicIslandManager: ObservableObject, SkyModule {
                 return
             }
         }
-        let shouldHideIdle = (displayMode == .mediaOrHoverOnly && !nowPlaying.hasSession && !timerRunning && activeTranslation == nil && !isExpanded)
+        let shouldHideIdle = (displayMode == .mediaOrHoverOnly && !shouldShowCompactMedia && !timerRunning && activeTranslation == nil && activeBanner == nil && !isExpanded)
         if isHiddenIdle != shouldHideIdle { isHiddenIdle = shouldHideIdle }
         let targetAlpha: CGFloat = shouldHideIdle ? 0.01 : 1.0
 
@@ -778,34 +1076,79 @@ public final class DynamicIslandManager: ObservableObject, SkyModule {
                     timerRemainingSecs -= delta
                 } else {
                     timerRemainingSecs = 0
-                    timerRunning = false
                     NSSound(named: "Glass")?.play()
-                    HUDToastManager.shared.show(
-                        icon: "timer",
-                        title: tr("Đã hết giờ đếm ngược!", "Countdown Finished!"),
-                        tint: Tone.good
-                    )
+                    if !isPomodoroBreak {
+                        isPomodoroBreak = true
+                        timerRemainingSecs = 5 * 60
+                        showBanner(IslandBannerEvent(
+                            icon: "cup.and.saucer.fill",
+                            title: tr("Hết giờ tập trung! Nghỉ 5 phút", "Focus done! Take a 5m break"),
+                            tintName: "green"
+                        ), duration: 6.0)
+                    } else {
+                        isPomodoroBreak = false
+                        timerRunning = false
+                        HUDToastManager.shared.show(
+                            icon: "timer",
+                            title: tr("Đã hết giờ đếm ngược!", "Countdown Finished!"),
+                            tint: Tone.good
+                        )
+                    }
                     updateWindowGeometry(animated: true)
                 }
             }
         }
+        // Hydration reminder check (every 45 min)
+        if hydrationReminderEnabled, Date().timeIntervalSince(lastHydrationPromptDate) >= 45 * 60 {
+            lastHydrationPromptDate = Date()
+            showBanner(IslandBannerEvent(
+                icon: "drop.fill",
+                title: tr("💧 Đến giờ uống nước rồi!", "💧 Time to drink water!"),
+                subtitle: tr("Uống 1 ngụm nước giúp tỉnh táo & bảo vệ mắt", "Stay hydrated & refreshed"),
+                tintName: "cyan"
+            ), duration: 7.0)
+        }
+        // Refresh calendar meeting every 3 minutes
+        if calendarMeetingEnabled, Date().timeIntervalSince(lastCalendarCheckDate) >= 180 {
+            lastCalendarCheckDate = Date()
+            refreshCalendarMeeting()
+        }
+        // Check if paused media exceeded 10s idle threshold on compact notch
+        if nowPlaying.hasSession && !nowPlaying.isPlaying, let pausedAt = pausedSince {
+            let pausedDur = Date().timeIntervalSince(pausedAt)
+            if pausedDur >= 10.0 && pausedDur < 10.4 && !isExpanded {
+                updateWindowGeometry(animated: true)
+            }
+        }
+
         if nowPlaying.hasSession && nowPlaying.isPlaying {
             let elapsed = Date().timeIntervalSince(lastPositionAnchorDate)
             let estimatedPos = nowPlaying.positionSecs + elapsed
             livePlaybackSecs = estimatedPos
-            if let line = LRCLyricsParser.activeLine(in: lyricLines, at: max(0, estimatedPos + lyricOffsetSecs)) {
+            let adjPos = max(0, estimatedPos + lyricOffsetSecs)
+            if let line = LRCLyricsParser.activeLine(in: lyricLines, at: adjPos) {
                 if currentLyricText != line {
                     currentLyricText = line
+                    karaokeProgress = 0.08
                     if isExpanded { updateWindowGeometry(animated: true) }
+                } else {
+                    karaokeProgress = min(1.0, karaokeProgress + 0.045)
                 }
             }
+            // Harmonic bass/drop reactive visualizer wave
+            beatPhase += 0.42
+            let bass = 0.5 + 0.5 * sin(beatPhase * 1.45)
+            let drop = 0.5 + 0.5 * sin(beatPhase * 0.65 + 1.1)
+            beatEnergy = min(1.0, max(0.15, bass * 0.65 + drop * 0.35))
             eqHeights = [
-                CGFloat.random(in: 0.25...0.95),
-                CGFloat.random(in: 0.30...1.00),
-                CGFloat.random(in: 0.22...0.90),
-                CGFloat.random(in: 0.35...0.98)
+                CGFloat(max(0.22, min(1.0, 0.25 + bass * 0.55 + Double.random(in: -0.10...0.15)))),
+                CGFloat(max(0.28, min(1.0, 0.35 + drop * 0.60 + Double.random(in: -0.10...0.12)))),
+                CGFloat(max(0.32, min(1.0, 0.40 + beatEnergy * 0.58 + Double.random(in: -0.08...0.12)))),
+                CGFloat(max(0.26, min(1.0, 0.32 + bass * 0.58 + Double.random(in: -0.10...0.14)))),
+                CGFloat(max(0.20, min(1.0, 0.24 + drop * 0.50 + Double.random(in: -0.10...0.14))))
             ]
         } else {
+            beatEnergy = 0.0
             livePlaybackSecs = nowPlaying.positionSecs
         }
     }
@@ -872,6 +1215,15 @@ public final class DynamicIslandManager: ObservableObject, SkyModule {
         }
         self.nowPlaying = merged
         self.lastPositionAnchorDate = Date()
+        if merged.hasSession && merged.isPlaying {
+            self.pausedSince = nil
+        } else if merged.hasSession && !merged.isPlaying {
+            if self.pausedSince == nil {
+                self.pausedSince = Date()
+            }
+        } else {
+            self.pausedSince = nil
+        }
 
         // Always update album art if artKey changed (e.g. Spotify delivers artwork slightly after track title)
         self.updateAlbumArt(for: merged)
@@ -1504,18 +1856,60 @@ private struct DynamicIslandRootView: View {
     @ObservedObject var battery: BatteryManager = .shared
     @ObservedObject var audio: AudioDeviceManager = .shared
     @State private var dragSeekProgress: Double? = nil
+    @State private var newTodoText: String = ""
 
     var body: some View {
         let radius: CGFloat = manager.isExpanded ? 26 : 18
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        let theme = manager.visualTheme
+        let glowIntensity = manager.nowPlaying.isPlaying ? (0.35 + manager.beatEnergy * 0.55) : 0.22
 
         ZStack {
             VisualEffectGlassView(cornerRadius: radius)
                 .overlay(
-                    shape.fill(Color.black.opacity(manager.glassOpacity))
+                    shape.fill(
+                        LinearGradient(
+                            colors: theme.backgroundTint,
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        )
+                    )
+                    .opacity(max(0.20, manager.glassOpacity + 0.25))
                 )
                 .overlay(
-                    // iOS 27 Liquid Glass top specular sheen
+                    Group {
+                        if theme.hasLandscapeSkin {
+                            IslandLandscapeBackdrop(theme: theme, beatEnergy: manager.beatEnergy)
+                                .clipShape(shape)
+                        }
+                    }
+                )
+                .overlay(
+                    // Symmetric bass/drop reactive neon edge glow flanking both sides of notch
+                    Group {
+                        if manager.nowPlaying.isPlaying {
+                            HStack(spacing: 0) {
+                                LinearGradient(
+                                    colors: [theme.accentColor.opacity(glowIntensity * 0.42), .clear],
+                                    startPoint: .leading,
+                                    endPoint: .trailing
+                                )
+                                .frame(width: manager.isExpanded ? 64 : 36)
+                                Spacer(minLength: 0)
+                                LinearGradient(
+                                    colors: [.clear, theme.secondaryGlow.opacity(glowIntensity * 0.42)],
+                                    startPoint: .leading,
+                                    endPoint: .trailing
+                                )
+                                .frame(width: manager.isExpanded ? 64 : 36)
+                            }
+                            .clipShape(shape)
+                            .allowsHitTesting(false)
+                        }
+                    }
+                )
+                .overlay(
+                    // Liquid Glass top specular sheen
                     shape.fill(
                         LinearGradient(
                             colors: [
@@ -1530,18 +1924,18 @@ private struct DynamicIslandRootView: View {
                 )
                 .clipShape(shape)
                 .overlay(
-                    // Liquid Glass refractive rim highlight
+                    // Refractive / Neon Beat Rim Highlight
                     shape.strokeBorder(
                         LinearGradient(
                             colors: [
-                                Color.white.opacity(manager.isExpanded ? 0.44 : 0.34),
-                                Color.white.opacity(0.10),
-                                Color.cyan.opacity(manager.isExpanded ? 0.24 : 0.14)
+                                theme.accentColor.opacity(manager.nowPlaying.isPlaying ? glowIntensity : 0.36),
+                                Color.white.opacity(0.14),
+                                theme.secondaryGlow.opacity(manager.nowPlaying.isPlaying ? glowIntensity : 0.22)
                             ],
                             startPoint: .topLeading,
                             endPoint: .bottomTrailing
                         ),
-                        lineWidth: 1.0
+                        lineWidth: manager.nowPlaying.isPlaying ? 1.4 : 1.0
                     )
                 )
 
@@ -1557,15 +1951,48 @@ private struct DynamicIslandRootView: View {
                     .transition(.opacity)
             }
         }
-        .shadow(color: Color.black.opacity(manager.isExpanded ? 0.42 : 0.26), radius: manager.isExpanded ? 10 : 5, y: 3)
+        .shadow(
+            color: (manager.nowPlaying.isPlaying ? theme.accentColor : Color.black).opacity(manager.isExpanded ? 0.42 : 0.28),
+            radius: manager.isExpanded ? 11 : 6,
+            y: 3
+        )
         .scaleEffect(manager.isHiddenIdle ? 0.86 : 1.0, anchor: .top)
         .opacity(manager.isHiddenIdle ? 0.0 : 1.0)
         .padding(.horizontal, 12)
         .padding(.bottom, 14)
         .animation(.spring(response: 0.38, dampingFraction: 0.78), value: manager.isExpanded)
         .animation(.spring(response: 0.40, dampingFraction: 0.82), value: manager.isHiddenIdle)
-        .animation(.spring(response: 0.36, dampingFraction: 0.80), value: manager.nowPlaying.hasSession)
-        .onDrop(of: [UTType.utf8PlainText, UTType.plainText, UTType.text], isTargeted: nil) { providers in
+        .animation(.spring(response: 0.36, dampingFraction: 0.80), value: manager.shouldShowCompactMedia)
+        .onDrop(of: [UTType.fileURL, UTType.utf8PlainText, UTType.plainText, UTType.text], isTargeted: nil) { providers in
+            let fileProviders = providers.filter { $0.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) }
+            if !fileProviders.isEmpty {
+                let group = DispatchGroup()
+                var collected: [URL] = []
+                let lock = NSLock()
+                for prov in fileProviders {
+                    group.enter()
+                    prov.loadItem(forTypeIdentifier: UTType.fileURL.identifier, options: nil) { item, _ in
+                        defer { group.leave() }
+                        var url: URL?
+                        if let data = item as? Data {
+                            url = URL(dataRepresentation: data, relativeTo: nil)
+                        } else if let u = item as? URL {
+                            url = u
+                        }
+                        if let url {
+                            lock.lock()
+                            collected.append(url)
+                            lock.unlock()
+                        }
+                    }
+                }
+                group.notify(queue: .main) {
+                    Task { @MainActor in
+                        manager.setDroppedFiles(collected)
+                    }
+                }
+                return true
+            }
             guard let provider = providers.first else { return false }
             _ = provider.loadDataRepresentation(forTypeIdentifier: UTType.utf8PlainText.identifier) { data, _ in
                 guard let data, let text = String(data: data, encoding: .utf8), !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
@@ -1600,8 +2027,18 @@ private struct DynamicIslandRootView: View {
 
     @ViewBuilder
     private var collapsedLeftWing: some View {
+        let accent = manager.visualTheme.accentColor
         HStack(spacing: 5) {
-            if manager.nowPlaying.hasSession {
+            if let banner = manager.activeBanner {
+                Image(systemName: banner.icon)
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundColor(banner.tintColor)
+                MarqueeText(
+                    text: banner.title,
+                    font: .system(size: 10.5, weight: .semibold),
+                    color: .white
+                )
+            } else if manager.shouldShowCompactMedia {
                 if let art = manager.albumArtImage {
                     Image(nsImage: art)
                         .resizable()
@@ -1611,17 +2048,32 @@ private struct DynamicIslandRootView: View {
                 } else {
                     Image(systemName: "music.note")
                         .font(.system(size: 11, weight: .semibold))
-                        .foregroundColor(.cyan)
+                        .foregroundColor(accent)
                 }
+                let compactText: String = {
+                    if manager.showLyrics, manager.nowPlaying.isPlaying, let lyric = manager.currentLyricText, !lyric.isEmpty {
+                        return "♪ \(lyric)"
+                    }
+                    return manager.nowPlaying.title
+                }()
                 MarqueeText(
-                    text: manager.nowPlaying.title,
+                    text: compactText,
                     font: .system(size: 10.5, weight: .semibold),
+                    color: (manager.showLyrics && manager.nowPlaying.isPlaying && manager.currentLyricText != nil) ? accent : .white
+                )
+            } else if let meeting = manager.upcomingMeeting {
+                Image(systemName: "calendar")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundColor(.orange)
+                MarqueeText(
+                    text: "\(meeting.title) • \(meeting.countdownLabel())",
+                    font: .system(size: 10, weight: .semibold),
                     color: .white
                 )
             } else {
                 Image(systemName: "bolt.fill")
                     .font(.system(size: 10))
-                    .foregroundColor(.cyan)
+                    .foregroundColor(accent)
                 Text("SkyMac")
                     .font(.system(size: 10.5, weight: .semibold))
                     .foregroundColor(.white.opacity(0.92))
@@ -1632,17 +2084,26 @@ private struct DynamicIslandRootView: View {
 
     @ViewBuilder
     private var collapsedRightWing: some View {
+        let accent = manager.visualTheme.accentColor
+        let secondary = manager.visualTheme.secondaryGlow
         if manager.timerRunning {
             Text(manager.timerLabel)
                 .font(.system(size: 10.5, weight: .bold, design: .monospaced))
-                .foregroundColor(.orange)
+                .foregroundColor(manager.isPomodoroBreak ? .green : .orange)
                 .lineLimit(1)
-        } else if manager.nowPlaying.hasSession && manager.nowPlaying.isPlaying {
+        } else if manager.shouldShowCompactMedia && manager.nowPlaying.isPlaying {
             HStack(spacing: 2) {
-                ForEach(0..<4, id: \.self) { idx in
+                ForEach(0..<5, id: \.self) { idx in
+                    let h = idx < manager.eqHeights.count ? manager.eqHeights[idx] : 0.4
                     Capsule()
-                        .fill(Color.cyan)
-                        .frame(width: 2.5, height: max(4, 14 * manager.eqHeights[idx]))
+                        .fill(
+                            LinearGradient(
+                                colors: [accent, secondary],
+                                startPoint: .top,
+                                endPoint: .bottom
+                            )
+                        )
+                        .frame(width: 2.5, height: max(4, 15 * h))
                 }
             }
             .frame(height: 15)
@@ -1664,10 +2125,20 @@ private struct DynamicIslandRootView: View {
             // Top bar: System pills + Countdown Timer + Time (flanks the physical notch cleanly)
             HStack(spacing: 6) {
                 HStack(spacing: 4) {
-                    Image(systemName: "bolt.fill").font(.system(size: 9.5)).foregroundColor(.cyan)
+                    Image(systemName: "bolt.fill").font(.system(size: 9.5)).foregroundColor(manager.visualTheme.accentColor)
                     Text("SkyIsland")
                         .font(.system(size: 10.5, weight: .bold))
                         .foregroundColor(.white)
+                    Button(action: { manager.cycleVisualTheme() }) {
+                        Image(systemName: "sparkles")
+                            .font(.system(size: 9))
+                            .foregroundColor(manager.visualTheme.accentColor)
+                            .padding(.horizontal, 4)
+                            .padding(.vertical, 1.5)
+                            .background(Capsule().fill(manager.visualTheme.accentColor.opacity(0.18)))
+                    }
+                    .buttonStyle(.plain)
+                    .help(tr("Đổi nhanh 12 hiệu ứng: \(manager.visualTheme.displayName)", "Switch theme: \(manager.visualTheme.displayName)"))
                 }
                 if manager.timerRunning {
                     Button(action: { manager.stopCountdown() }) {
@@ -1883,13 +2354,165 @@ private struct DynamicIslandRootView: View {
                 .background(RoundedRectangle(cornerRadius: 8).fill(Color.cyan.opacity(0.14)))
             }
 
+            // Live Activity Banner (AirPods / Charging / Hydration / Pomodoro)
+            if let banner = manager.activeBanner {
+                HStack(spacing: 6) {
+                    Image(systemName: banner.icon)
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundColor(banner.tintColor)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(banner.title)
+                            .font(.system(size: 10.5, weight: .bold))
+                            .foregroundColor(.white)
+                        if let sub = banner.subtitle {
+                            Text(sub)
+                                .font(.system(size: 9.5))
+                                .foregroundColor(.white.opacity(0.75))
+                        }
+                    }
+                    Spacer()
+                    Button("×") { manager.dismissBanner() }
+                        .buttonStyle(.plain)
+                        .foregroundColor(.white.opacity(0.7))
+                }
+                .padding(.horizontal, 8)
+                .padding(.vertical, 5)
+                .background(RoundedRectangle(cornerRadius: 8).fill(banner.tintColor.opacity(0.20)))
+            }
+
+            // Upcoming Calendar Meeting Countdown
+            if let meeting = manager.upcomingMeeting {
+                HStack(spacing: 6) {
+                    Image(systemName: "calendar.badge.clock")
+                        .font(.system(size: 10))
+                        .foregroundColor(.orange)
+                    Text(meeting.title)
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundColor(.white)
+                        .lineLimit(1)
+                    Spacer()
+                    Text(meeting.countdownLabel())
+                        .font(.system(size: 9.5, weight: .bold, design: .monospaced))
+                        .foregroundColor(.orange)
+                }
+                .padding(.horizontal, 8)
+                .padding(.vertical, 3)
+                .background(RoundedRectangle(cornerRadius: 7).fill(Color.orange.opacity(0.14)))
+            }
+
+            // Dropped Files Quick Convert & Compress Bar
+            if !manager.droppedFiles.isEmpty {
+                let hasImage = manager.droppedFiles.contains {
+                    ["png", "jpg", "jpeg", "heic", "webp", "tiff", "bmp"].contains($0.pathExtension.lowercased())
+                }
+                VStack(alignment: .leading, spacing: 5) {
+                    HStack {
+                        Image(systemName: "wand.and.stars")
+                            .font(.system(size: 10))
+                            .foregroundColor(manager.visualTheme.accentColor)
+                        Text(tr("Đã thả \(manager.droppedFiles.count) tệp — chọn thao tác:", "Dropped \(manager.droppedFiles.count) file(s) — quick action:"))
+                            .font(.system(size: 10, weight: .bold))
+                            .foregroundColor(.white)
+                        Spacer()
+                        Button("×") { manager.clearDroppedFiles() }
+                            .buttonStyle(.plain)
+                            .foregroundColor(.white.opacity(0.7))
+                    }
+                    HStack(spacing: 4) {
+                        if hasImage {
+                            islandMiniAction("→ JPG") { manager.performDroppedFileAction("jpg") }
+                            islandMiniAction("→ PNG") { manager.performDroppedFileAction("png") }
+                            islandMiniAction("1920px") { manager.performDroppedFileAction("webp") }
+                            islandMiniAction(tr("Nén ảnh", "Compress")) { manager.performDroppedFileAction("compress") }
+                        }
+                        islandMiniAction(tr("Nén .ZIP", "Zip")) { manager.performDroppedFileAction("zip") }
+                        islandMiniAction(tr("Vào Khay", "Shelf")) { manager.performDroppedFileAction("shelf") }
+                    }
+                }
+                .padding(.horizontal, 8)
+                .padding(.vertical, 6)
+                .background(RoundedRectangle(cornerRadius: 9).fill(manager.visualTheme.accentColor.opacity(0.16)))
+            }
+
+            // Quick Notes & To-Do Scratchpad inside Dynamic Island
+            if manager.showQuickNotes {
+                VStack(alignment: .leading, spacing: 5) {
+                    HStack {
+                        Image(systemName: "note.text")
+                            .font(.system(size: 10))
+                            .foregroundColor(manager.visualTheme.accentColor)
+                        Text(tr("Ghi chú nhanh & Việc cần làm", "Quick Notes & To-Do"))
+                            .font(.system(size: 10, weight: .bold))
+                            .foregroundColor(.white)
+                        Spacer()
+                        Button("×") { manager.showQuickNotes = false }
+                            .buttonStyle(.plain)
+                            .foregroundColor(.white.opacity(0.75))
+                    }
+                    HStack(spacing: 4) {
+                        TextField(tr("Thêm việc cần làm / ghi chú...", "Add task or quick note..."), text: $newTodoText)
+                            .textFieldStyle(.plain)
+                            .font(.system(size: 10.5))
+                            .foregroundColor(.white)
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 4)
+                            .background(RoundedRectangle(cornerRadius: 6).fill(Color.white.opacity(0.12)))
+                            .onSubmit {
+                                manager.addTodo(newTodoText)
+                                newTodoText = ""
+                            }
+                        Button("+") {
+                            manager.addTodo(newTodoText)
+                            newTodoText = ""
+                        }
+                        .buttonStyle(.plain)
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundColor(.white)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 3)
+                        .background(RoundedRectangle(cornerRadius: 6).fill(manager.visualTheme.accentColor.opacity(0.55)))
+                    }
+                    ScrollView(.vertical, showsIndicators: true) {
+                        VStack(alignment: .leading, spacing: 3) {
+                            ForEach(manager.todos) { item in
+                                HStack(spacing: 6) {
+                                    Button(action: { manager.toggleTodo(item.id) }) {
+                                        Image(systemName: item.isDone ? "checkmark.circle.fill" : "circle")
+                                            .font(.system(size: 11))
+                                            .foregroundColor(item.isDone ? .green : .white.opacity(0.65))
+                                    }
+                                    .buttonStyle(.plain)
+                                    Text(item.text)
+                                        .font(.system(size: 10.5))
+                                        .strikethrough(item.isDone)
+                                        .foregroundColor(item.isDone ? .white.opacity(0.45) : .white)
+                                        .lineLimit(2)
+                                    Spacer()
+                                    Button("×") { manager.removeTodo(item.id) }
+                                        .buttonStyle(.plain)
+                                        .font(.system(size: 10))
+                                        .foregroundColor(.white.opacity(0.5))
+                                }
+                            }
+                        }
+                    }
+                    .frame(maxHeight: 68)
+                }
+                .padding(.horizontal, 8)
+                .padding(.vertical, 6)
+                .background(RoundedRectangle(cornerRadius: 9).fill(Color.white.opacity(0.09)))
+            }
+
             // SkyMyMac Quick Action Strip
-            HStack(spacing: 5) {
+            HStack(spacing: 4) {
                 islandQuickBtn(icon: "text.viewfinder", title: "OCR") {
                     ScreenOCRManager.shared.captureInteractiveAndRecognize()
                 }
                 islandQuickBtn(icon: "character.bubble.fill", title: tr("Dịch", "Trans")) {
                     ScreenOCRManager.shared.captureInteractiveAndTranslate()
+                }
+                islandQuickBtn(icon: "note.text", title: "Note") {
+                    manager.showQuickNotes.toggle()
                 }
                 islandQuickBtn(icon: "eyedropper.halffull", title: "HEX") {
                     ColorPickerManager.shared.pickScreenColor()
@@ -1905,6 +2528,18 @@ private struct DynamicIslandRootView: View {
                 }
             }
         }
+    }
+
+    private func islandMiniAction(_ title: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: 9.5, weight: .semibold))
+                .foregroundColor(.white)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 3)
+                .background(Capsule().fill(Color.white.opacity(0.16)))
+        }
+        .buttonStyle(.plain)
     }
 
     private func islandQuickBtn(icon: String, title: String, action: @escaping () -> Void) -> some View {

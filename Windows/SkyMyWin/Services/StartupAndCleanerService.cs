@@ -37,6 +37,9 @@ public static class StartupAndCleanerService
     [DllImport("user32.dll")]
     private static extern void keybd_event(byte bVk, byte bScan, uint dwFlags, UIntPtr dwExtraInfo);
 
+    [DllImport("psapi.dll")]
+    private static extern bool EmptyWorkingSet(IntPtr hProcess);
+
     private const uint SHERB_NOCONFIRMATION = 0x00000001;
     private const uint SHERB_NOPROGRESSUI = 0x00000002;
     private const uint SHERB_NOSOUND = 0x00000004;
@@ -93,6 +96,157 @@ public static class StartupAndCleanerService
             return true;
         }
         catch { return false; }
+    }
+
+    public static (long TempBytes, long BrowserCacheBytes, long DevCacheBytes, long AiModelBytes, long OldInstallerBytes) ScanExtendedJunkSize()
+    {
+        var (temp, browser) = ScanJunkSize();
+        long dev = 0;
+        foreach (string p in GetDevCachePaths()) dev += DirSize(p);
+
+        long ai = 0;
+        foreach (string p in GetAiModelCachePaths()) ai += DirSize(p);
+
+        long installers = GetOldInstallerFiles().Sum(f => { try { return new FileInfo(f).Length; } catch { return 0L; } });
+        return (temp, browser, dev, ai, installers);
+    }
+
+    public static (int FilesDeleted, long BytesFreed) CleanExtendedJunk(
+        bool cleanTemp,
+        bool cleanBrowserCache,
+        bool cleanDevCache,
+        bool cleanAiModels,
+        bool cleanOldInstallers,
+        bool emptyRecycleBin)
+    {
+        var (count, freed) = CleanJunk(cleanTemp, cleanBrowserCache, emptyRecycleBin);
+        if (cleanDevCache)
+        {
+            foreach (string p in GetDevCachePaths())
+            {
+                var (c, b) = CleanDirectorySafe(p);
+                count += c; freed += b;
+            }
+        }
+        if (cleanAiModels)
+        {
+            foreach (string p in GetAiModelCachePaths())
+            {
+                var (c, b) = CleanDirectorySafe(p);
+                count += c; freed += b;
+            }
+        }
+        if (cleanOldInstallers)
+        {
+            foreach (string f in GetOldInstallerFiles())
+            {
+                try
+                {
+                    long sz = new FileInfo(f).Length;
+                    if (MoveToRecycleBin(f)) { count++; freed += sz; }
+                }
+                catch { }
+            }
+        }
+        return (count, freed);
+    }
+
+    private static string[] GetDevCachePaths()
+    {
+        string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        string roaming = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+        string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        return new[]
+        {
+            Path.Combine(local, "npm-cache"),
+            Path.Combine(roaming, "npm-cache"),
+            Path.Combine(local, @"pip\Cache"),
+            Path.Combine(local, @"uv\cache"),
+            Path.Combine(home, @".cargo\registry\cache"),
+            Path.Combine(home, @".gradle\caches\transforms-3"),
+            Path.Combine(local, @"Yarn\Cache")
+        };
+    }
+
+    private static string[] GetAiModelCachePaths()
+    {
+        string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        return new[]
+        {
+            Path.Combine(home, @".cache\huggingface\hub"),
+            Path.Combine(home, @".ollama\models\blobs")
+        };
+    }
+
+    private static List<string> GetOldInstallerFiles()
+    {
+        var list = new List<string>();
+        string downloads = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads");
+        if (!Directory.Exists(downloads)) return list;
+        string[] exts = { ".exe", ".msi", ".msix", ".cab" };
+        DateTime cutoff = DateTime.UtcNow.AddDays(-30);
+        try
+        {
+            foreach (string f in Directory.EnumerateFiles(downloads, "*", SearchOption.TopDirectoryOnly))
+            {
+                try
+                {
+                    string ext = Path.GetExtension(f).ToLowerInvariant();
+                    if (!exts.Contains(ext)) continue;
+                    var fi = new FileInfo(f);
+                    if (fi.LastWriteTimeUtc < cutoff) list.Add(f);
+                }
+                catch { }
+            }
+        }
+        catch { }
+        return list;
+    }
+
+    /// <summary>
+    /// Trims working sets of accessible processes to reclaim standby/unused RAM immediately.
+    /// </summary>
+    public static (int TrimmedProcesses, double ReclaimedMb) OptimizeRamWorkingSet()
+    {
+        long before = GC.GetTotalMemory(false);
+        long procBefore = 0, procAfter = 0;
+        int trimmed = 0;
+        foreach (var proc in Process.GetProcesses())
+        {
+            try
+            {
+                long ws = proc.WorkingSet64;
+                if (ws < 20L * 1024 * 1024) continue;
+                procBefore += ws;
+                if (EmptyWorkingSet(proc.Handle))
+                {
+                    proc.Refresh();
+                    procAfter += proc.WorkingSet64;
+                    trimmed++;
+                }
+                else
+                {
+                    procAfter += ws;
+                }
+            }
+            catch { }
+            finally { proc.Dispose(); }
+        }
+        GC.Collect();
+        long saved = Math.Max(0, procBefore - procAfter) + Math.Max(0, before - GC.GetTotalMemory(false));
+        return (trimmed, saved / (1024.0 * 1024.0));
+    }
+
+    public static void LaunchWingetUpgradeAll()
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo("cmd.exe", "/k winget upgrade --all --accept-source-agreements --accept-package-agreements")
+            {
+                UseShellExecute = true
+            });
+        }
+        catch { }
     }
 
     public static (long TempBytes, long BrowserCacheBytes) ScanJunkSize()

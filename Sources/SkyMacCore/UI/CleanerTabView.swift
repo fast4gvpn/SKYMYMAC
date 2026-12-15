@@ -11,10 +11,11 @@ public struct CleanerTabView: View {
         VStack(spacing: 8) {
             UniformSegmentedBar(
                 items: [
-                    (0, tr("Rác hệ thống", "Junk")),
-                    (1, tr("Gỡ ứng dụng", "Apps")),
+                    (0, tr("Rác", "Junk")),
+                    (1, tr("Ứng dụng", "Apps")),
                     (2, tr("Tệp lớn", "Large")),
-                    (3, tr("Trùng lặp", "Duplicates"))
+                    (3, tr("Trùng lặp", "Dups")),
+                    (4, tr("Thư mục", "Tree"))
                 ],
                 selection: $cleaner.selectedSection
             )
@@ -33,7 +34,8 @@ public struct CleanerTabView: View {
                     case 0: junkSection
                     case 1: appsSection
                     case 2: largeFilesSection
-                    default: duplicatesSection
+                    case 3: duplicatesSection
+                    default: folderTreeSection
                     }
                 }
                 .padding(.horizontal, 10)
@@ -501,6 +503,103 @@ public struct CleanerTabView: View {
                     }
                 }
                 .padding(10)
+                .cardBackground()
+            }
+        }
+    }
+
+    private var folderTreeSection: some View {
+        let maxBytes = max(Int64(1), cleaner.folderSpaceItems.first?.sizeBytes ?? 1)
+        return VStack(spacing: 8) {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 6) {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(tr("Phân tích dung lượng thư mục", "Folder Space Analyzer"))
+                            .font(.system(size: FS.body, weight: .semibold))
+                        Text(cleaner.folderSpaceRoot.path.replacingOccurrences(of: FileManager.default.homeDirectoryForCurrentUser.path, with: "~"))
+                            .font(.system(size: 9.5, design: .monospaced))
+                            .foregroundColor(Tone.muted)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                    }
+                    Spacer()
+                    Button(action: { cleaner.navigateFolderSpaceUp() }) {
+                        Image(systemName: "arrow.up.to.line")
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.mini)
+                    .help(tr("Lên thư mục cha", "Up to parent folder"))
+
+                    UniformActionButton(
+                        cleaner.isScanningFolderSpace ? tr("Đang quét...", "Scanning...") : tr("Quét", "Scan"),
+                        icon: "chart.bar.doc.horizontal",
+                        isPrimary: true,
+                        expandWidth: false
+                    ) {
+                        cleaner.scanFolderSpace()
+                    }
+                    .disabled(cleaner.isScanningFolderSpace)
+                }
+
+                HStack(spacing: 5) {
+                    let home = FileManager.default.homeDirectoryForCurrentUser
+                    ForEach([("Home", home), ("Downloads", home.appendingPathComponent("Downloads")), ("Documents", home.appendingPathComponent("Documents")), ("Library", home.appendingPathComponent("Library"))], id: \.0) { label, url in
+                        Button(label) {
+                            cleaner.scanFolderSpace(at: url)
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.mini)
+                    }
+                }
+            }
+            .padding(10)
+            .cardBackground()
+
+            ForEach(cleaner.folderSpaceItems) { item in
+                let ratio = min(1.0, max(0.03, Double(item.sizeBytes) / Double(maxBytes)))
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 6) {
+                        Image(nsImage: NSWorkspace.shared.icon(forFile: item.url.path))
+                            .resizable()
+                            .frame(width: 18, height: 18)
+                        Text(item.name)
+                            .font(.system(size: FS.body, weight: .medium))
+                            .lineLimit(1)
+                        Spacer()
+                        Text(item.sizeFormatted)
+                            .font(.system(size: FS.caption, weight: .bold, design: .monospaced))
+                            .foregroundColor(Tone.accent)
+                        if item.isDirectory {
+                            Button(action: { cleaner.scanFolderSpace(at: item.url) }) {
+                                Image(systemName: "chevron.right")
+                                    .font(.system(size: 10))
+                                    .foregroundColor(Tone.muted)
+                            }
+                            .buttonStyle(.plain)
+                            .help(tr("Mở sâu vào thư mục", "Drill down"))
+                        }
+                        Button(action: { NSWorkspace.shared.activateFileViewerSelecting([item.url]) }) {
+                            Image(systemName: "folder")
+                                .font(.system(size: 11))
+                                .foregroundColor(Tone.accent)
+                        }
+                        .buttonStyle(.plain)
+                        Button(action: { cleaner.trashFolderSpaceItem(item) }) {
+                            Image(systemName: "trash")
+                                .font(.system(size: 11))
+                                .foregroundColor(Tone.bad)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    GeometryReader { g in
+                        ZStack(alignment: .leading) {
+                            Capsule().fill(Color.primary.opacity(0.08)).frame(height: 4)
+                            Capsule().fill(Tone.accent).frame(width: g.size.width * ratio, height: 4)
+                        }
+                    }
+                    .frame(height: 4)
+                }
+                .padding(8)
                 .cardBackground()
             }
         }
