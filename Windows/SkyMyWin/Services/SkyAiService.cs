@@ -16,7 +16,7 @@ public sealed class SkyAiSettingsModel
 {
     public string Provider { get; set; } = "gemini"; // gemini | openai | ollama | custom
     public string ApiKey { get; set; } = "";
-    public string Model { get; set; } = "gemini-2.5-flash";
+    public string Model { get; set; } = "gemini-3.5-flash-lite";
     public string Endpoint { get; set; } = "https://generativelanguage.googleapis.com/v1beta";
 }
 
@@ -61,7 +61,15 @@ public sealed class SkyAiService
             if (File.Exists(StorePath))
             {
                 var loaded = JsonSerializer.Deserialize<SkyAiSettingsModel>(File.ReadAllText(StorePath));
-                if (loaded != null) Settings = loaded;
+                if (loaded != null)
+                {
+                    if (string.Equals(loaded.Provider, "gemini", StringComparison.OrdinalIgnoreCase)
+                        && (string.IsNullOrWhiteSpace(loaded.Model) || loaded.Model == "gemini-2.5-flash" || loaded.Model == "gemini-2.0-flash"))
+                    {
+                        loaded.Model = "gemini-3.5-flash-lite";
+                    }
+                    Settings = loaded;
+                }
             }
         }
         catch { }
@@ -86,7 +94,7 @@ public sealed class SkyAiService
         "openai" => "gpt-4o-mini",
         "ollama" => "llama3.2",
         "custom" => "deepseek-chat",
-        _ => "gemini-2.5-flash"
+        _ => "gemini-3.5-flash-lite"
     };
 
     public static string DefaultEndpointFor(string provider) => provider.ToLowerInvariant() switch
@@ -208,10 +216,49 @@ public sealed class SkyAiService
         string endpoint = string.IsNullOrWhiteSpace(Settings.Endpoint) ? DefaultEndpointFor(prov) : Settings.Endpoint;
 
         if (prov == "gemini")
-            return await CallGeminiAsync(Settings.ApiKey, model, endpoint, prompt, imageJpeg);
+            return await CallGeminiWithAutoFallbackAsync(Settings.ApiKey, model, endpoint, prompt, imageJpeg);
         if (prov == "ollama")
             return await CallOllamaAsync(model, endpoint, prompt, imageJpeg);
         return await CallOpenAiCompatibleAsync(Settings.ApiKey, model, endpoint, prompt, imageJpeg);
+    }
+
+    private async Task<string> CallGeminiWithAutoFallbackAsync(string apiKey, string model, string baseUrl, string prompt, byte[]? imageJpeg)
+    {
+        try
+        {
+            return await CallGeminiAsync(apiKey, model, baseUrl, prompt, imageJpeg);
+        }
+        catch (Exception firstEx)
+        {
+            string msgLower = firstEx.Message.ToLowerInvariant();
+            bool modelRetired = msgLower.Contains("no longer available")
+                || msgLower.Contains("not found")
+                || msgLower.Contains("not supported")
+                || msgLower.Contains("deprecated")
+                || msgLower.Contains("404");
+            if (!modelRetired) throw;
+
+            var candidates = new List<string>();
+            var suggested = Regex.Match(firstEx.Message, @"use\s+models/([a-zA-Z0-9._-]+)", RegexOptions.IgnoreCase);
+            if (suggested.Success) candidates.Add(suggested.Groups[1].Value.TrimEnd('.', ',', ';'));
+            foreach (var fb in new[] { "gemini-3.5-flash-lite", "gemini-2.5-flash-lite", "gemini-flash-latest" })
+            {
+                if (!string.Equals(fb, model, StringComparison.OrdinalIgnoreCase) && !candidates.Contains(fb))
+                    candidates.Add(fb);
+            }
+            Exception last = firstEx;
+            foreach (var cand in candidates)
+            {
+                try
+                {
+                    string reply = await CallGeminiAsync(apiKey, cand, baseUrl, prompt, imageJpeg);
+                    SaveSettings(Settings.Provider, Settings.ApiKey, cand, Settings.Endpoint);
+                    return reply;
+                }
+                catch (Exception ex) { last = ex; }
+            }
+            throw last;
+        }
     }
 
     private static async Task<string> CallGeminiAsync(string apiKey, string model, string baseUrl, string prompt, byte[]? imageJpeg)

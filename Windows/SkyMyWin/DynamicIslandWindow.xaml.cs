@@ -622,8 +622,8 @@ public partial class DynamicIslandWindow : Window
         BtnTogglePin.Content = "📌 Đang ghim";
         SetExpanded(true);
         TxtAiHeader.Text = _aiService.HasConfiguredAi
-            ? $"✨ SkyAI Copilot ({_aiService.Settings.Provider.ToUpperInvariant()})"
-            : "✨ SkyAI Copilot (Offline)";
+            ? $"✨ SkyAI ({_aiService.Settings.Provider.ToUpperInvariant()})"
+            : "✨ SkyAI (Offline)";
         TxtAiPrompt.Focus();
     }
 

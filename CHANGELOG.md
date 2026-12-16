@@ -4,6 +4,20 @@ Tài liệu này ghi nhận toàn bộ tính năng mới, bản sửa lỗi và 
 
 ---
 
+## v2.2.1 (2026-12-16) — Sửa lỗi kết nối SkyAI Gemini, phím tắt `⌘V` & vỡ Popover trên macOS 26 Tahoe 🛠️
+### 🤖 Nâng cấp & Sửa lỗi kết nối `SkyAI` (macOS & Windows)
+- **Tự động nâng cấp & tự dò model Google Gemini:** Chuyển model mặc định sang `gemini-3.5-flash-lite` (khắc phục lỗi Google ngừng hỗ trợ `gemini-2.5-flash` cho key mới), đồng thời tự động gọi `/v1beta/models` dò model khả dụng và thử lại ngầm khi Google đổi tên model trong tương lai.
+- **Giao diện cài đặt SkyAI tinh gọn & rõ ràng hơn:**
+  - Bỏ chữ `Copilot`, đổi tên gọn thành **`SkyAI`** / **`SkyAI — Trợ lý Tai Thỏ`**.
+  - Ẩn ô nhập `Model` mặc định cho Gemini & OpenAI (chỉ cần dán API Key là dùng ngay; tuỳ chọn chỉnh tay nằm gọn trong mục **`Nâng cao ▾`**).
+  - Thêm nút **`Lưu & Kiểm tra`** (test kết nối thật, tự báo model đang dùng hoặc cảnh báo lỗi Tiếng Việt rõ ràng), nút **con mắt (`👁`)** hiện/ẩn key và nút **`Dán`** 1 chạm.
+
+### ⌨️ Sửa phím tắt `⌘V` / `⌘C` / `⌘A` & Lỗi vỡ Popover trên macOS 26 (Tahoe)
+- **Khôi phục đầy đủ `⌘V`, `⌘C`, `⌘X`, `⌘A`, `⌘Z`** trong mọi ô nhập liệu của ứng dụng Menu Bar (cả Popover chính lẫn cửa sổ Tai Thỏ `SkyIslandPanel`).
+- **Sửa triệt để lỗi giao diện Popover bị kéo giãn ngang trên macOS 26 (Tahoe) ở tab *Tiện ích*:** Gỡ `.containerRelativeFrame(.horizontal)` khỏi `LazyVStack`, khoá `sizingOptions = []` và khung `380×570` + `.clipped()` cố định cho `NSPopover`, đồng thời sắp xếp lại lưới 2 cột cân đối cho các tuỳ chọn Dynamic Island.
+
+---
+
 ## v2.2.0 (2026-12-16) — SkyAI Hybrid Pro, HUD Âm Lượng/Độ Sáng Tai Thỏ, Gương Camera, Nén Video/GIF/MP3 & Báo Pin Bluetooth 🚀
 ### 🤖 Trợ Lý AI Đa Phương Thức `SkyAI Hybrid Pro` (macOS & Windows)
 - **Kích hoạt ngay trên nút `✨` của Tai Thỏ `SkyIsland`:** Lắng nghe giọng nói Tiếng Việt / Anh trực tiếp (`Speech.framework` + sóng âm thanh Siri Glow) hoặc gõ chữ nhanh.

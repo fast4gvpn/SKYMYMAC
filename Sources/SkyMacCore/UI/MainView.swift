@@ -101,6 +101,7 @@ public struct MainView: View {
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .clipped()
                 .onAppear {
                     mountedTabs.insert(activeTab)
                 }
@@ -112,11 +113,21 @@ public struct MainView: View {
                 Divider().opacity(0.55).padding(.horizontal, 10)
                 FooterView(isExpandedWindow: isExpandedWindow, onExpandWindow: onExpandWindow)
             }
+            .frame(
+                minWidth: isExpandedWindow ? 560 : 380,
+                idealWidth: isExpandedWindow ? 680 : 380,
+                maxWidth: isExpandedWindow ? .infinity : 380,
+                minHeight: isExpandedWindow ? 560 : 570,
+                idealHeight: isExpandedWindow ? 680 : 570,
+                maxHeight: isExpandedWindow ? .infinity : 570
+            )
+            .clipped()
         }
         .id("\(language.currentLanguage.rawValue)_\(theme.colorTheme.rawValue)_\(theme.reduceEffectsMode)")
         .tint(theme.colorTheme.color)
         .preferredColorScheme(theme.appearanceMode.colorScheme)
         .modifier(MainContainerFrameModifier(isExpandedWindow: isExpandedWindow))
+        .clipped()
     }
 }
 

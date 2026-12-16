@@ -1,6 +1,6 @@
 # ⚡ SkyMyMac — All-in-One Toolkit cho macOS & Windows
 
-**SkyMyMac v2.2.0** là hệ sinh thái công cụ hệ thống tất-cả-trong-một siêu nhẹ dành cho cả **macOS 14.0+ (Apple Silicon & Intel)** và **Windows 10/11 (x64)** — tích hợp **Trợ lý AI `SkyAI Hybrid Pro`** ngay trên **Dynamic Island `SkyIsland`** (giọng nói, nhìn màn hình *"Đây là gì?"*, tóm tắt trang web, viết lại & dán thay thế trực tiếp), **HUD Âm lượng/Độ sáng Neon**, **Gương soi Camera**, **Kéo-thả Nén Video/GIF/Tách nhạc**, **Báo Pin phụ kiện Bluetooth**, và hơn **35 tiện ích thiết yếu** khác.
+**SkyMyMac v2.2.1** là hệ sinh thái công cụ hệ thống tất-cả-trong-một siêu nhẹ dành cho cả **macOS 14.0+ (Apple Silicon & Intel, tương thích macOS 26 Tahoe)** và **Windows 10/11 (x64)** — tích hợp **Trợ lý AI `SkyAI`** ngay trên **Dynamic Island `SkyIsland`** (giọng nói, nhìn màn hình *"Đây là gì?"*, tóm tắt trang web, viết lại & dán thay thế trực tiếp, tự dò model Gemini mới nhất), **HUD Âm lượng/Độ sáng Neon**, **Gương soi Camera**, **Kéo-thả Nén Video/GIF/Tách nhạc**, **Báo Pin phụ kiện Bluetooth**, và hơn **35 tiện ích thiết yếu** khác.
 
 <p align="center">
   <a href="https://github.com/fast4gvpn/SKYMYMAC/releases/latest"><b>⬇️ Tải bản macOS (SkyMyMac.zip) & Windows (SkyMyMac-Windows-x64.exe)</b></a><br/>
@@ -81,7 +81,7 @@
 - **Tìm tệp dung lượng lớn:** Chọn quét bất kỳ thư mục hoặc ổ cứng rời nào, lọc theo dung lượng (`≥ 50MB` đến `≥ 1GB`), quét đa luồng không gây đơ ứng dụng.
 - **Quét tệp & ảnh trùng lặp (`SHA-256`):** Chọn thư mục bất kỳ (`Downloads`, `Pictures`, `Desktop`...), nhóm chính xác các tệp giống hệt nhau và xoá hàng loạt bản thừa vào Thùng rác.
 
-### 5. 🪟 Phiên bản cho Windows 10/11 (`SkyMyMac-Windows-x64.exe` — SkyAI Hybrid Pro v2.2.0)
+### 5. 🪟 Phiên bản cho Windows 10/11 (`SkyMyMac-Windows-x64.exe` — SkyAI v2.2.1)
 - **✨ Trợ lý `SkyAI Hybrid Pro` trên Windows Dynamic Island:** Hỗ trợ lệnh hệ thống Windows tức thì (giải phóng RAM, hẹn giờ, Power Plan, Flush DNS, dọn rác, tính toán), **Nhìn màn hình (`Screen Vision`)**, 4 nút **Writing Tools** (*Tóm tắt / Viết lại / Dịch chuẩn / Đây là gì?*), **Dán thay thế trực tiếp**, hỗ trợ Gemini Free Key / OpenAI / Ollama / Custom API.
 - **🏝️ Dynamic Island `SkyIsland` cho Windows (60 FPS Animation & Video Drop):** Hiệu ứng mở đàn hồi `BackEase` / thu gọn `CubicEase`, **viền Neon 4 sắc xoay 360°**, 4 chế độ hiệu ứng viền, 12 chủ đề màu, sóng nhạc 30 FPS + Spotify/YouTube/Chrome/Edge + lời bài hát, Pomodoro, Ghi chú/To-Do, và **kéo-thả nén ảnh / Video MP4 / GIF / Tách MP3 / Nén `.ZIP`**.
 - **🎧 Báo Pin Phụ kiện Bluetooth trên Windows** (Chuột / Bàn phím / Tai nghe qua Windows PnP) kèm cảnh báo pin yếu (`≤ 15%`) lên Dynamic Island + nút 1 chạm **Chế độ Siêu Mượt (`✨` ↔ `⚡`)**.

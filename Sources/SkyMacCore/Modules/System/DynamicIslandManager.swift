@@ -780,6 +780,8 @@ public final class DynamicIslandManager: ObservableObject, SkyModule {
             SkyAIManager.shared.startListening()
         }
         updateWindowGeometry(animated: true)
+        NSApp.activate(ignoringOtherApps: true)
+        panel?.makeKeyAndOrderFront(nil)
     }
 
     public func updateWindowGeometryPublic(animated: Bool) {
@@ -979,12 +981,13 @@ public final class DynamicIslandManager: ObservableObject, SkyModule {
             host.wantsLayer = true
             host.layer?.backgroundColor = NSColor.clear.cgColor
 
-            let p = NSPanel(
+            let p = SkyIslandPanel(
                 contentRect: computeTargetRect(),
                 styleMask: [.borderless, .nonactivatingPanel],
                 backing: .buffered,
                 defer: false
             )
+            p.becomesKeyOnlyIfNeeded = false
             p.isFloatingPanel = true
             p.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.mainMenuWindow)) + 3)
             p.collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary, .ignoresCycle]
@@ -2986,5 +2989,30 @@ private struct DynamicIslandRootView: View {
             )
         }
         .buttonStyle(IslandTactileButtonStyle(hoverColor: tint))
+    }
+}
+
+/// Borderless floating panel for SkyIsland that accepts keyboard focus & routes ⌘V / ⌘C / ⌘X / ⌘A / ⌘Z cleanly.
+private final class SkyIslandPanel: NSPanel {
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { false }
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if event.type == .keyDown {
+            let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+            if flags == .command, let chars = event.charactersIgnoringModifiers?.lowercased() {
+                switch chars {
+                case "v": if NSApp.sendAction(#selector(NSText.paste(_:)), to: nil, from: self) { return true }
+                case "c": if NSApp.sendAction(#selector(NSText.copy(_:)), to: nil, from: self) { return true }
+                case "x": if NSApp.sendAction(#selector(NSText.cut(_:)), to: nil, from: self) { return true }
+                case "a": if NSApp.sendAction(#selector(NSText.selectAll(_:)), to: nil, from: self) { return true }
+                case "z": if NSApp.sendAction(Selector(("undo:")), to: nil, from: self) { return true }
+                default: break
+                }
+            } else if flags == [.command, .shift], event.charactersIgnoringModifiers?.lowercased() == "z" {
+                if NSApp.sendAction(Selector(("redo:")), to: nil, from: self) { return true }
+            }
+        }
+        return super.performKeyEquivalent(with: event)
     }
 }

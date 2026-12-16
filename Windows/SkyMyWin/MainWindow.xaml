@@ -150,7 +150,7 @@
                 <Image Source="Assets/app.ico" Width="26" Height="26" Margin="0,0,8,0"/>
                 <StackPanel VerticalAlignment="Center">
                     <TextBlock Text="SkyMyMac" FontSize="13.5" FontWeight="Bold" Foreground="#F2F4F7"/>
-                    <TextBlock Text="Windows v2.2.0" FontSize="10" Foreground="#98A2B3"/>
+                    <TextBlock Text="Windows v2.2.1" FontSize="10" Foreground="#98A2B3"/>
                 </StackPanel>
             </StackPanel>
 
@@ -435,7 +435,7 @@
                     <StackPanel>
                         <DockPanel Margin="0,0,0,6">
                             <StackPanel>
-                                <TextBlock Text="✨ SkyAI Hybrid Pro (Trợ lý AI trên Island)" FontWeight="SemiBold" FontSize="12.5"/>
+                                <TextBlock Text="✨ SkyAI — Trợ lý Dynamic Island" FontWeight="SemiBold" FontSize="12.5"/>
                                 <TextBlock Text="Nhìn màn hình, tóm tắt, viết lại, dán thay thế &amp; ra lệnh Windows" FontSize="10" Foreground="#8E96A4"/>
                             </StackPanel>
                             <Button Content="Mở AI" Style="{StaticResource PrimaryBtn}" HorizontalAlignment="Right" Click="BtnOpenIslandAi_Click"/>
@@ -455,7 +455,7 @@
                         </DockPanel>
                         <DockPanel>
                             <Button DockPanel.Dock="Right" Content="Lưu AI" Style="{StaticResource PrimaryBtn}" Margin="4,0,0,0" Click="BtnSaveAiSettings_Click"/>
-                            <TextBox x:Name="TxtAiModel" Background="#14161A" Foreground="White" BorderBrush="#363C49" Padding="5,4" FontSize="11" ToolTip="Tên model (vd: gemini-2.5-flash, gpt-4o-mini, llama3.2)"/>
+                            <TextBox x:Name="TxtAiModel" Background="#14161A" Foreground="White" BorderBrush="#363C49" Padding="5,4" FontSize="11" ToolTip="Tự động chọn (để trống = gemini-3.5-flash-lite)"/>
                         </DockPanel>
                         <TextBlock x:Name="TxtAiConfigStatus" Text="" FontSize="10" Foreground="#32D583" Margin="0,4,0,0"/>
                     </StackPanel>

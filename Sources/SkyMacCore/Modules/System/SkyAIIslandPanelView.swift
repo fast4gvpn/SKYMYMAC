@@ -15,7 +15,7 @@ struct SkyAIIslandPanelView: View {
                 Image(systemName: "sparkles")
                     .font(.system(size: 10.5, weight: .bold))
                     .foregroundStyle(LinearGradient(colors: [.pink, theme.accentColor, .cyan], startPoint: .leading, endPoint: .trailing))
-                Text("SkyAI Copilot")
+                Text("SkyAI")
                     .font(.system(size: 10.5, weight: .bold))
                     .foregroundColor(.white)
                 Text(ai.hasConfiguredAI ? ai.provider.rawValue.uppercased() : "Offline")

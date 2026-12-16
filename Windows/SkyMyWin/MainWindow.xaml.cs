@@ -164,7 +164,7 @@ public partial class MainWindow : Window
         _trayIcon = new System.Windows.Forms.NotifyIcon
         {
             Icon = icon ?? System.Drawing.SystemIcons.Application,
-            Text = "SkyMyMac for Windows v2.2.0",
+            Text = "SkyMyMac for Windows v2.2.1",
             Visible = true
         };
 
@@ -1026,7 +1026,7 @@ public partial class MainWindow : Window
     private void BtnServicesInfo_Click(object sender, RoutedEventArgs e)
     {
         System.Windows.MessageBox.Show(
-            "SkyMyMac for Windows v2.2.0 — SkyAI Hybrid Pro, Video Drop & Bluetooth Battery\nTác giả: Doanh\n\n• Box Zalo Hỗ Trợ: https://zalo.me/g/ds7ajncilihx3uzd1syg\n• Zalo Tư Vấn: 08 6832 6832\n• Chuyên: Tài khoản AI, Đồ họa, Cloud, Phần mềm bản quyền.",
+            "SkyMyMac for Windows v2.2.1 — SkyAI, Video Drop & Bluetooth Battery\nTác giả: Doanh\n\n• Box Zalo Hỗ Trợ: https://zalo.me/g/ds7ajncilihx3uzd1syg\n• Zalo Tư Vấn: 08 6832 6832\n• Chuyên: Tài khoản AI, Đồ họa, Cloud, Phần mềm bản quyền.",
             "Giới thiệu & Dịch vụ TK",
             MessageBoxButton.OK,
             MessageBoxImage.Information);

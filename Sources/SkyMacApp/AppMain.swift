@@ -78,15 +78,19 @@ final class SkyMacApp: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
+        installStandardEditMenu()
         AppThemeManager.shared.applyAppIcon()
 
         let pop = NSPopover()
         pop.contentSize = NSSize(width: 380, height: 570)
         pop.behavior = .transient
         pop.delegate = self
-        pop.contentViewController = NSHostingController(rootView: MainView(isExpandedWindow: false, onExpandWindow: { [weak self] in
+        let popHosting = NSHostingController(rootView: MainView(isExpandedWindow: false, onExpandWindow: { [weak self] in
             self?.openExpandedWindow()
         }))
+        popHosting.sizingOptions = []
+        popHosting.preferredContentSize = NSSize(width: 380, height: 570)
+        pop.contentViewController = popHosting
         popover = pop
 
         SystemCleanerManager.shared.onModalPanelStateChange = { [weak self] isModal in
@@ -137,12 +141,40 @@ final class SkyMacApp: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         modules.reversed().forEach { $0.stop() }
     }
 
+    /// Accessory (LSUIElement) apps have no default MainMenu, which disables ⌘V / ⌘C / ⌘X / ⌘A / ⌘Z
+    /// inside SwiftUI TextField & SecureField controls. Installing a minimal hidden Edit menu restores them.
+    private func installStandardEditMenu() {
+        let mainMenu = NSMenu()
+        let appMenuItem = NSMenuItem()
+        let appMenu = NSMenu()
+        appMenu.addItem(withTitle: "Quit SkyMyMac", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        appMenuItem.submenu = appMenu
+        mainMenu.addItem(appMenuItem)
+
+        let editMenuItem = NSMenuItem(title: "Edit", action: nil, keyEquivalent: "")
+        let editMenu = NSMenu(title: "Edit")
+        editMenu.addItem(withTitle: "Undo", action: Selector(("undo:")), keyEquivalent: "z")
+        let redoItem = editMenu.addItem(withTitle: "Redo", action: Selector(("redo:")), keyEquivalent: "Z")
+        redoItem.keyEquivalentModifierMask = [.command, .shift]
+        editMenu.addItem(.separator())
+        editMenu.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        editMenu.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        editMenu.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        editMenu.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        editMenuItem.submenu = editMenu
+        mainMenu.addItem(editMenuItem)
+
+        NSApp.mainMenu = mainMenu
+    }
+
     @objc private func togglePopover() {
         guard let button = statusItem.button else { return }
         if popover.isShown {
             popover.performClose(nil)
         } else {
             DisplayManager.shared.refreshDisplays()
+            popover.contentSize = NSSize(width: 380, height: 570)
+            popover.contentViewController?.preferredContentSize = NSSize(width: 380, height: 570)
             NSApp.activate(ignoringOtherApps: true)
             popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
             popover.contentViewController?.view.window?.makeKey()

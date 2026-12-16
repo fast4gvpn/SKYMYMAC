@@ -25,7 +25,7 @@ public enum SkyAIProvider: String, CaseIterable, Identifiable, Sendable {
 
     public var defaultModel: String {
         switch self {
-        case .gemini: return "gemini-2.5-flash"
+        case .gemini: return "gemini-3.5-flash-lite"
         case .openai: return "gpt-4o-mini"
         case .ollama: return "llama3.2"
         case .custom: return "deepseek-chat"
@@ -88,10 +88,17 @@ public enum SkyAIWritingPreset: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
-/// Hybrid Pro AI Copilot for SkyMyMac:
-/// - Tier 1 (Zero-Setup Offline 0ms): Local macOS/SkyMyMac voice & text command router + fast calculator + web fallback.
-/// - Tier 2 (Multimodal Cloud/Local AI): Gemini / OpenAI / Ollama / Custom API with Screen Vision, Browser Page Summary,
-///   Selected-Text Writing Tools (Replace Selection), Voice-to-Text (`Speech.framework`), and Multi-Action Tool Calling.
+public enum SkyAIConnectionState: Equatable, Sendable {
+    case idle
+    case testing
+    case connected(String)
+    case failed(String)
+}
+
+/// SkyAI — Trợ lý Tai Thỏ cho SkyMyMac:
+/// - Tầng 1 (0ms Offline): Ra lệnh máy Mac & tính toán nhanh không cần API Key.
+/// - Tầng 2 (Multimodal Cloud/Local): Gemini (tự động dò model mới nhất) / OpenAI / Ollama / Custom API
+///   với Nhìn màn hình, Tóm tắt Web, 5 nút Writing Tools (Dán thay thế) và Giọng nói.
 @MainActor
 public final class SkyAIManager: ObservableObject, SkyModule {
     public static let shared = SkyAIManager()
@@ -107,12 +114,14 @@ public final class SkyAIManager: ObservableObject, SkyModule {
     @Published public var provider: SkyAIProvider {
         didSet {
             UserDefaults.standard.set(provider.rawValue, forKey: Keys.provider)
-            if modelName.isEmpty || SkyAIProvider.allCases.map(\.defaultModel).contains(modelName) {
+            let knownDefaults = SkyAIProvider.allCases.map(\.defaultModel) + ["gemini-2.5-flash", "gemini-2.0-flash"]
+            if modelName.isEmpty || knownDefaults.contains(modelName) {
                 modelName = provider.defaultModel
             }
             if customEndpoint.isEmpty || SkyAIProvider.allCases.map(\.defaultEndpoint).contains(customEndpoint) {
                 customEndpoint = provider.defaultEndpoint
             }
+            connectionState = .idle
         }
     }
 
@@ -127,6 +136,8 @@ public final class SkyAIManager: ObservableObject, SkyModule {
     @Published public var customEndpoint: String {
         didSet { UserDefaults.standard.set(customEndpoint, forKey: Keys.endpoint) }
     }
+
+    @Published public private(set) var connectionState: SkyAIConnectionState = .idle
 
     @Published public var promptText: String = ""
     @Published public private(set) var lastResponse: String = ""
@@ -158,8 +169,73 @@ public final class SkyAIManager: ObservableObject, SkyModule {
         let prov = SkyAIProvider(rawValue: rawProv) ?? .gemini
         self.provider = prov
         self.apiKey = UserDefaults.standard.string(forKey: Keys.apiKey) ?? ""
-        self.modelName = UserDefaults.standard.string(forKey: Keys.model) ?? prov.defaultModel
+        var savedModel = UserDefaults.standard.string(forKey: Keys.model) ?? prov.defaultModel
+        // Auto-migrate retired Gemini 2.5 Flash default to Gemini 3.5 Flash Lite
+        if prov == .gemini && (savedModel.isEmpty || savedModel == "gemini-2.5-flash" || savedModel == "gemini-2.0-flash") {
+            savedModel = prov.defaultModel
+            UserDefaults.standard.set(savedModel, forKey: Keys.model)
+        }
+        self.modelName = savedModel
         self.customEndpoint = UserDefaults.standard.string(forKey: Keys.endpoint) ?? prov.defaultEndpoint
+    }
+
+    /// Saves trimmed API key & optional advanced settings, auto-selects the best active model for Gemini,
+    /// and verifies connectivity with a tiny ping so the user gets immediate confirmation.
+    public func saveAndVerifyConfiguration(
+        newApiKey: String,
+        customModel: String? = nil,
+        endpoint: String? = nil
+    ) {
+        let cleanedKey = newApiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.apiKey = cleanedKey
+        if let customModel {
+            let trimmedModel = customModel.trimmingCharacters(in: .whitespacesAndNewlines)
+            self.modelName = trimmedModel.isEmpty ? provider.defaultModel : trimmedModel
+        } else if provider == .gemini || provider == .openai {
+            if modelName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                modelName = provider.defaultModel
+            }
+        }
+        if let endpoint {
+            let trimmedEP = endpoint.trimmingCharacters(in: .whitespacesAndNewlines)
+            self.customEndpoint = trimmedEP.isEmpty ? provider.defaultEndpoint : trimmedEP
+        }
+
+        if provider != .ollama && cleanedKey.isEmpty {
+            connectionState = .failed(tr("Vui lòng dán API Key trước khi lưu.", "Please paste an API Key first."))
+            return
+        }
+
+        let prov = provider
+        let activeModel = modelName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? prov.defaultModel : modelName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let activeEndpoint = customEndpoint.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? prov.defaultEndpoint : customEndpoint.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        connectionState = .testing
+        Task { [weak self] in
+            do {
+                let (_, resolvedModel) = try await Self.callAIProvider(
+                    provider: prov,
+                    apiKey: cleanedKey,
+                    model: activeModel,
+                    endpoint: activeEndpoint,
+                    prompt: "Reply with OK",
+                    imageJPEG: nil,
+                    maxTokens: 12
+                )
+                await MainActor.run {
+                    guard let self else { return }
+                    if !resolvedModel.isEmpty && resolvedModel != self.modelName {
+                        self.modelName = resolvedModel
+                    }
+                    self.connectionState = .connected(resolvedModel)
+                }
+            } catch {
+                await MainActor.run {
+                    guard let self else { return }
+                    self.connectionState = .failed(Self.friendlyErrorMessage(error.localizedDescription, provider: prov))
+                }
+            }
+        }
     }
 
     public func start() {}
@@ -566,7 +642,7 @@ public final class SkyAIManager: ObservableObject, SkyModule {
 
         activeURLTask = Task { [weak self] in
             do {
-                let rawReply = try await Self.callAIProvider(
+                let (rawReply, resolvedModel) = try await Self.callAIProvider(
                     provider: prov,
                     apiKey: key,
                     model: model,
@@ -577,6 +653,10 @@ public final class SkyAIManager: ObservableObject, SkyModule {
                 guard !Task.isCancelled else { return }
                 await MainActor.run {
                     guard let self else { return }
+                    if !resolvedModel.isEmpty && resolvedModel != self.modelName {
+                        self.modelName = resolvedModel
+                    }
+                    self.connectionState = .connected(resolvedModel)
                     let (cleanedText, executedNotes) = self.extractAndRunAIToolTags(from: rawReply)
                     self.lastResponse = cleanedText
                     if !executedNotes.isEmpty {
@@ -589,7 +669,9 @@ public final class SkyAIManager: ObservableObject, SkyModule {
                 guard !Task.isCancelled else { return }
                 await MainActor.run {
                     guard let self else { return }
-                    self.lastResponse = tr("Lỗi kết nối AI: \(error.localizedDescription)", "AI Error: \(error.localizedDescription)")
+                    let friendly = Self.friendlyErrorMessage(error.localizedDescription, provider: prov)
+                    self.connectionState = .failed(friendly)
+                    self.lastResponse = tr("Lỗi kết nối AI: \(friendly)", "AI Error: \(friendly)")
                     self.isThinking = false
                     DynamicIslandManager.shared.updateWindowGeometryPublic(animated: true)
                 }
@@ -780,21 +862,81 @@ public final class SkyAIManager: ObservableObject, SkyModule {
         model: String,
         endpoint: String,
         prompt: String,
-        imageJPEG: Data?
-    ) async throws -> String {
+        imageJPEG: Data?,
+        maxTokens: Int = 900
+    ) async throws -> (text: String, resolvedModel: String) {
         switch provider {
         case .gemini:
-            return try await callGemini(apiKey: apiKey, model: model, baseURL: endpoint, prompt: prompt, imageJPEG: imageJPEG)
+            return try await callGeminiWithAutoFallback(apiKey: apiKey, model: model, baseURL: endpoint, prompt: prompt, imageJPEG: imageJPEG, maxTokens: maxTokens)
         case .ollama:
-            return try await callOllama(model: model, endpoint: endpoint, prompt: prompt, imageJPEG: imageJPEG)
+            let text = try await callOllama(model: model, endpoint: endpoint, prompt: prompt, imageJPEG: imageJPEG)
+            return (text, model)
         case .openai, .custom:
-            return try await callOpenAICompatible(apiKey: apiKey, model: model, endpoint: endpoint, prompt: prompt, imageJPEG: imageJPEG)
+            let text = try await callOpenAICompatible(apiKey: apiKey, model: model, endpoint: endpoint, prompt: prompt, imageJPEG: imageJPEG, maxTokens: maxTokens)
+            return (text, model)
         }
     }
 
-    private nonisolated static func callGemini(apiKey: String, model: String, baseURL: String, prompt: String, imageJPEG: Data?) async throws -> String {
+    /// Calls Gemini and automatically discovers + retries with an active model if Google retires or renames the configured one.
+    private nonisolated static func callGeminiWithAutoFallback(
+        apiKey: String,
+        model: String,
+        baseURL: String,
+        prompt: String,
+        imageJPEG: Data?,
+        maxTokens: Int
+    ) async throws -> (text: String, resolvedModel: String) {
+        do {
+            let reply = try await callGeminiSingle(apiKey: apiKey, model: model, baseURL: baseURL, prompt: prompt, imageJPEG: imageJPEG, maxTokens: maxTokens)
+            return (reply, model)
+        } catch let firstErr as NSError {
+            let msgLower = firstErr.localizedDescription.lowercased()
+            let isModelRetiredOrMissing =
+                firstErr.code == 404 ||
+                msgLower.contains("no longer available") ||
+                msgLower.contains("not found") ||
+                msgLower.contains("not supported") ||
+                msgLower.contains("deprecated") ||
+                msgLower.contains("update your code to use")
+            guard isModelRetiredOrMissing else { throw firstErr }
+
+            var candidates: [String] = []
+            if let suggested = parseSuggestedGeminiModel(from: firstErr.localizedDescription),
+               suggested != model {
+                candidates.append(suggested)
+            }
+            let discovered = await discoverGeminiGenerateModels(apiKey: apiKey, baseURL: baseURL)
+            for m in discovered where m != model && !candidates.contains(m) {
+                candidates.append(m)
+            }
+            for fallback in ["gemini-3.5-flash-lite", "gemini-2.5-flash-lite", "gemini-flash-latest", "gemini-2.5-flash"] where fallback != model && !candidates.contains(fallback) {
+                candidates.append(fallback)
+            }
+
+            var lastError: Error = firstErr
+            for candidate in candidates.prefix(4) {
+                do {
+                    let reply = try await callGeminiSingle(apiKey: apiKey, model: candidate, baseURL: baseURL, prompt: prompt, imageJPEG: imageJPEG, maxTokens: maxTokens)
+                    return (reply, candidate)
+                } catch {
+                    lastError = error
+                }
+            }
+            throw lastError
+        }
+    }
+
+    private nonisolated static func callGeminiSingle(
+        apiKey: String,
+        model: String,
+        baseURL: String,
+        prompt: String,
+        imageJPEG: Data?,
+        maxTokens: Int
+    ) async throws -> String {
         let trimmedBase = baseURL.hasSuffix("/") ? String(baseURL.dropLast()) : baseURL
-        guard let url = URL(string: "\(trimmedBase)/models/\(model):generateContent?key=\(apiKey)") else {
+        let cleanModel = model.hasPrefix("models/") ? String(model.dropFirst(7)) : model
+        guard let url = URL(string: "\(trimmedBase)/models/\(cleanModel):generateContent?key=\(apiKey)") else {
             throw NSError(domain: "SkyAI", code: -1, userInfo: [NSLocalizedDescriptionKey: "URL Gemini không hợp lệ."])
         }
         var parts: [[String: Any]] = [["text": prompt]]
@@ -809,7 +951,7 @@ public final class SkyAIManager: ObservableObject, SkyModule {
         let body: [String: Any] = [
             "system_instruction": ["parts": [["text": systemPrompt]]],
             "contents": [["role": "user", "parts": parts]],
-            "generationConfig": ["temperature": 0.4, "maxOutputTokens": 900]
+            "generationConfig": ["temperature": 0.4, "maxOutputTokens": maxTokens]
         ]
         var req = URLRequest(url: url, timeoutInterval: 35)
         req.httpMethod = "POST"
@@ -830,7 +972,86 @@ public final class SkyAIManager: ObservableObject, SkyModule {
         return respParts.compactMap { $0["text"] as? String }.joined()
     }
 
-    private nonisolated static func callOpenAICompatible(apiKey: String, model: String, endpoint: String, prompt: String, imageJPEG: Data?) async throws -> String {
+    private nonisolated static func discoverGeminiGenerateModels(apiKey: String, baseURL: String) async -> [String] {
+        let trimmedBase = baseURL.hasSuffix("/") ? String(baseURL.dropLast()) : baseURL
+        guard let url = URL(string: "\(trimmedBase)/models?key=\(apiKey)") else { return [] }
+        var req = URLRequest(url: url, timeoutInterval: 10)
+        req.httpMethod = "GET"
+        guard let (data, resp) = try? await URLSession.shared.data(for: req),
+              let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode),
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let models = json["models"] as? [[String: Any]] else {
+            return []
+        }
+        let validNames: [String] = models.compactMap { entry in
+            guard let methods = entry["supportedGenerationMethods"] as? [String],
+                  methods.contains("generateContent"),
+                  let rawName = entry["name"] as? String else { return nil }
+            let name = rawName.hasPrefix("models/") ? String(rawName.dropFirst(7)) : rawName
+            let lower = name.lowercased()
+            guard lower.hasPrefix("gemini") else { return nil }
+            let excluded = ["embedding", "imagen", "veo", "tts", "audio", "robotics", "computer-use", "aqa", "live", "gemma"]
+            if excluded.contains(where: { lower.contains($0) }) { return nil }
+            return name
+        }
+        return rankGeminiModels(validNames)
+    }
+
+    /// Extracts Google's explicitly recommended replacement model (e.g. "Please update your code to use models/gemini-3.5-flash-lite").
+    public nonisolated static func parseSuggestedGeminiModel(from errorMessage: String) -> String? {
+        let patterns = [
+            #"use\s+models/([a-zA-Z0-9._-]+)"#,
+            #"models/(gemini-[a-zA-Z0-9._-]+)"#
+        ]
+        let ns = errorMessage as NSString
+        for (idx, pat) in patterns.enumerated() {
+            guard let rx = try? NSRegularExpression(pattern: pat, options: .caseInsensitive) else { continue }
+            let matches = rx.matches(in: errorMessage, range: NSRange(location: 0, length: ns.length))
+            let target = (idx == 0) ? matches.first : matches.last
+            if let m = target, m.numberOfRanges > 1 {
+                let candidate = ns.substring(with: m.range(at: 1)).trimmingCharacters(in: CharacterSet(charactersIn: ".,;:"))
+                if !candidate.isEmpty { return candidate }
+            }
+        }
+        return nil
+    }
+
+    /// Ranks Gemini `generateContent` models so the newest fast flash / flash-lite model is always picked first.
+    public nonisolated static func rankGeminiModels(_ names: [String]) -> [String] {
+        func score(_ name: String) -> Double {
+            let l = name.lowercased()
+            var s: Double = 0
+            if l.contains("flash-lite") { s += 300 }
+            else if l.contains("flash") { s += 260 }
+            else if l.contains("pro") { s += 120 }
+            // Extract version like 3.5, 3.0, 2.5, 2.0
+            if let rx = try? NSRegularExpression(pattern: #"gemini-(\d+(?:\.\d+)?)"#),
+               let m = rx.firstMatch(in: l, range: NSRange(location: 0, length: (l as NSString).length)),
+               let ver = Double((l as NSString).substring(with: m.range(at: 1))) {
+                s += ver * 40
+            }
+            if l.contains("latest") { s += 20 }
+            if l.contains("exp") || l.contains("preview") || l.contains("thinking") { s -= 15 }
+            return s
+        }
+        return names.sorted { score($0) > score($1) }
+    }
+
+    private nonisolated static func friendlyErrorMessage(_ raw: String, provider: SkyAIProvider) -> String {
+        let lower = raw.lowercased()
+        if lower.contains("api_key_invalid") || lower.contains("invalid api key") || lower.contains("incorrect api key") || lower.contains("http 401") {
+            return "API Key không hợp lệ — hãy kiểm tra lại key đã dán."
+        }
+        if lower.contains("resource_exhausted") || lower.contains("quota") || lower.contains("billing") || lower.contains("payment required") || lower.contains("http 429") {
+            if provider == .gemini {
+                return "Key đã nhận diện nhưng Project Google AI Studio đang hết hạn mức hoặc yêu cầu Billing (Payment required). Hãy tạo Project mới (Free tier) trên aistudio.google.com rồi tạo lại API Key."
+            }
+            return "Tài khoản API đã hết hạn mức / cần nạp credit (\(raw))."
+        }
+        return raw
+    }
+
+    private nonisolated static func callOpenAICompatible(apiKey: String, model: String, endpoint: String, prompt: String, imageJPEG: Data?, maxTokens: Int = 900) async throws -> String {
         guard let url = URL(string: endpoint) else {
             throw NSError(domain: "SkyAI", code: -1, userInfo: [NSLocalizedDescriptionKey: "Endpoint không hợp lệ."])
         }
@@ -846,7 +1067,7 @@ public final class SkyAIManager: ObservableObject, SkyModule {
         let body: [String: Any] = [
             "model": model,
             "temperature": 0.4,
-            "max_tokens": 900,
+            "max_tokens": maxTokens,
             "messages": [
                 ["role": "system", "content": systemPrompt],
                 ["role": "user", "content": userContent]

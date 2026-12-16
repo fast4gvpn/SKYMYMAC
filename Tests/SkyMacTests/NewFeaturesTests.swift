@@ -502,5 +502,11 @@ struct NewFeaturesTests {
         #expect(MediaDropConverter.isVideoURL(URL(fileURLWithPath: "/tmp/demo.mp4")) == true)
         #expect(MediaDropConverter.isVideoURL(URL(fileURLWithPath: "/tmp/clip.MOV")) == true)
         #expect(MediaDropConverter.isVideoURL(URL(fileURLWithPath: "/tmp/photo.png")) == false)
+
+        // Gemini auto-fallback model parser & ranker
+        let errMsg = "This model models/gemini-2.5-flash is no longer available to new users. Please update your code to use models/gemini-3.5-flash-lite for the latest features."
+        #expect(SkyAIManager.parseSuggestedGeminiModel(from: errMsg) == "gemini-3.5-flash-lite")
+        let ranked = SkyAIManager.rankGeminiModels(["gemini-2.0-flash", "gemini-2.5-pro", "gemini-3.5-flash-lite", "gemini-3.0-flash-preview"])
+        #expect(ranked.first == "gemini-3.5-flash-lite")
     }
 }

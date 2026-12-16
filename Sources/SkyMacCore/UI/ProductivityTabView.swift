@@ -722,8 +722,9 @@ public struct ProductivityTabView: View {
                 }
             }
             .padding(10)
-            .containerRelativeFrame(.horizontal)
+            .frame(maxWidth: .infinity)
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 
@@ -935,7 +936,7 @@ private struct DynamicIslandCardView: View {
                     .labelsHidden()
                 }
 
-                HStack(spacing: 12) {
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], alignment: .leading, spacing: 6) {
                     Toggle(tr("Lời bài hát đồng bộ", "Live Lyrics"), isOn: $island.showLyrics)
                         .font(.system(size: FS.caption))
                         .toggleStyle(.switch)
@@ -945,9 +946,7 @@ private struct DynamicIslandCardView: View {
                         .font(.system(size: FS.caption))
                         .toggleStyle(.switch)
                         .controlSize(.mini)
-                }
 
-                HStack(spacing: 10) {
                     Toggle(tr("Live Lock Screen", "Lock Screen Live"), isOn: $island.isLockScreenActivityEnabled)
                         .font(.system(size: FS.caption))
                         .toggleStyle(.switch)
@@ -962,12 +961,12 @@ private struct DynamicIslandCardView: View {
                         .font(.system(size: FS.caption))
                         .toggleStyle(.switch)
                         .controlSize(.mini)
-                }
 
-                Toggle(tr("HUD Âm lượng & Độ sáng Neon trên Tai Thỏ", "Volume & Brightness Neon HUD on Notch"), isOn: $island.volumeBrightnessHudEnabled)
-                    .font(.system(size: FS.caption))
-                    .toggleStyle(.switch)
-                    .controlSize(.mini)
+                    Toggle(tr("HUD Âm lượng/Sáng", "Vol/Bright HUD"), isOn: $island.volumeBrightnessHudEnabled)
+                        .font(.system(size: FS.caption))
+                        .toggleStyle(.switch)
+                        .controlSize(.mini)
+                }
 
                 // 4 Animated Border / Neon Glow Effect Selector
                 VStack(alignment: .leading, spacing: 5) {
@@ -1100,6 +1099,11 @@ private struct DynamicIslandCardView: View {
 private struct SkyAICardView: View {
     @ObservedObject var ai: SkyAIManager
     @State private var showSettings = false
+    @State private var showAdvanced = false
+    @State private var revealKey = false
+    @State private var draftApiKey = ""
+    @State private var draftModel = ""
+    @State private var draftEndpoint = ""
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -1108,7 +1112,7 @@ private struct SkyAICardView: View {
                     .foregroundStyle(LinearGradient(colors: [.pink, Tone.accent, .cyan], startPoint: .topLeading, endPoint: .bottomTrailing))
                 VStack(alignment: .leading, spacing: 1) {
                     HStack(spacing: 5) {
-                        Text(tr("SkyAI Hybrid Pro (Trợ lý Tai Thỏ)", "SkyAI Hybrid Pro (Notch Copilot)"))
+                        Text(tr("SkyAI — Trợ lý Tai Thỏ", "SkyAI — Notch Assistant"))
                             .font(.system(size: FS.title, weight: .semibold))
                         Text(ai.hasConfiguredAI ? ai.provider.rawValue.uppercased() : "Offline")
                             .font(.system(size: 8.5, weight: .bold))
@@ -1143,7 +1147,7 @@ private struct SkyAICardView: View {
                 .pickerStyle(.menu)
                 .controlSize(.mini)
                 Spacer()
-                Button(showSettings ? tr("Ẩn cài đặt", "Hide") : tr("API Key / Model", "Configure")) {
+                Button(showSettings ? tr("Ẩn cài đặt", "Hide") : tr("Cài API Key", "API Key")) {
                     showSettings.toggle()
                 }
                 .buttonStyle(.bordered)
@@ -1153,42 +1157,160 @@ private struct SkyAICardView: View {
             if showSettings || !ai.hasConfiguredAI {
                 VStack(alignment: .leading, spacing: 6) {
                     if ai.provider != .ollama {
-                        HStack(spacing: 5) {
-                            SecureField(tr("Dán API Key (\(ai.provider.rawValue.uppercased()))...", "Paste API Key..."), text: $ai.apiKey)
-                                .textFieldStyle(.roundedBorder)
-                                .font(.system(size: 10.5))
-                            if ai.provider == .gemini {
-                                Button(tr("Lấy Key Free", "Free Key")) {
-                                    ai.openFreeGeminiKeyPage()
+                        HStack(spacing: 4) {
+                            Group {
+                                if revealKey {
+                                    TextField(tr("Dán API Key (\(ai.provider.rawValue.uppercased()))...", "Paste API Key..."), text: $draftApiKey)
+                                } else {
+                                    SecureField(tr("Dán API Key (\(ai.provider.rawValue.uppercased()))...", "Paste API Key..."), text: $draftApiKey)
                                 }
-                                .buttonStyle(.bordered)
-                                .controlSize(.mini)
+                            }
+                            .textFieldStyle(.roundedBorder)
+                            .font(.system(size: 10.5))
+                            .onSubmit { saveKeyNow() }
+
+                            Button(action: { revealKey.toggle() }) {
+                                Image(systemName: revealKey ? "eye.slash" : "eye")
+                                    .font(.system(size: 10.5))
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.mini)
+                            .help(revealKey ? tr("Ẩn Key", "Hide Key") : tr("Hiện Key", "Show Key"))
+
+                            Button(tr("Dán", "Paste")) {
+                                if let pasted = NSPasteboard.general.string(forType: .string)?.trimmingCharacters(in: .whitespacesAndNewlines),
+                                   !pasted.isEmpty {
+                                    draftApiKey = pasted
+                                }
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.mini)
+                            .help(tr("Dán nhanh API Key từ Clipboard", "Paste API Key from Clipboard"))
+                        }
+                    }
+
+                    // Primary Save & Test + Free Key + optional Advanced toggle
+                    HStack(spacing: 5) {
+                        Button(action: saveKeyNow) {
+                            HStack(spacing: 4) {
+                                if case .testing = ai.connectionState {
+                                    ProgressView().controlSize(.mini)
+                                } else {
+                                    Image(systemName: "checkmark.shield.fill")
+                                        .font(.system(size: 10))
+                                }
+                                Text(tr("Lưu & Kiểm tra", "Save & Test"))
+                                    .font(.system(size: 10, weight: .semibold))
                             }
                         }
-                    }
-                    HStack(spacing: 6) {
-                        Text("Model:")
-                            .font(.system(size: FS.caption))
-                            .foregroundColor(Tone.muted)
-                        TextField(ai.provider.defaultModel, text: $ai.modelName)
-                            .textFieldStyle(.roundedBorder)
-                            .font(.system(size: 10.5, design: .monospaced))
-                    }
-                    if ai.provider == .ollama || ai.provider == .custom {
-                        HStack(spacing: 6) {
-                            Text("URL:")
-                                .font(.system(size: FS.caption))
-                                .foregroundColor(Tone.muted)
-                            TextField(ai.provider.defaultEndpoint, text: $ai.customEndpoint)
-                                .textFieldStyle(.roundedBorder)
-                                .font(.system(size: 10, design: .monospaced))
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.mini)
+                        .disabled({
+                            if case .testing = ai.connectionState { return true }
+                            return false
+                        }())
+
+                        if ai.provider == .gemini {
+                            Button(tr("Lấy Key Free", "Free Key")) {
+                                ai.openFreeGeminiKeyPage()
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.mini)
                         }
+
+                        Spacer()
+
+                        if ai.provider == .gemini || ai.provider == .openai {
+                            Button(action: { showAdvanced.toggle() }) {
+                                Text(showAdvanced ? tr("Ẩn nâng cao ▴", "Hide Advanced ▴") : tr("Nâng cao ▾", "Advanced ▾"))
+                                    .font(.system(size: 9.5))
+                                    .foregroundColor(Tone.muted)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+
+                    // Connection status feedback
+                    switch ai.connectionState {
+                    case .idle:
+                        if ai.hasConfiguredAI {
+                            Text(tr("Đang dùng tự động: \(ai.modelName)", "Auto model: \(ai.modelName)"))
+                                .font(.system(size: 9.5))
+                                .foregroundColor(Tone.muted)
+                        }
+                    case .testing:
+                        Text(tr("Đang kiểm tra kết nối & tự chọn model phù hợp...", "Testing connection & auto-selecting model..."))
+                            .font(.system(size: 9.5, weight: .medium))
+                            .foregroundColor(Tone.accent)
+                    case .connected(let resolved):
+                        Label(
+                            tr("Đã lưu & kết nối thành công • Tự động: \(resolved)", "Saved & connected • Model: \(resolved)"),
+                            systemImage: "checkmark.circle.fill"
+                        )
+                        .font(.system(size: 9.5, weight: .semibold))
+                        .foregroundColor(Tone.good)
+                        .fixedSize(horizontal: false, vertical: true)
+                    case .failed(let reason):
+                        Label(reason, systemImage: "exclamationmark.triangle.fill")
+                            .font(.system(size: 9.5, weight: .medium))
+                            .foregroundColor(.orange)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+
+                    // Model / Endpoint only shown when Advanced is expanded or for Ollama / Custom API
+                    if showAdvanced || ai.provider == .ollama || ai.provider == .custom {
+                        VStack(alignment: .leading, spacing: 5) {
+                            HStack(spacing: 6) {
+                                Text("Model:")
+                                    .font(.system(size: FS.caption))
+                                    .foregroundColor(Tone.muted)
+                                TextField(ai.provider.defaultModel, text: $draftModel)
+                                    .textFieldStyle(.roundedBorder)
+                                    .font(.system(size: 10, design: .monospaced))
+                                    .onSubmit { saveKeyNow() }
+                            }
+                            if ai.provider == .ollama || ai.provider == .custom {
+                                HStack(spacing: 6) {
+                                    Text("URL:")
+                                        .font(.system(size: FS.caption))
+                                        .foregroundColor(Tone.muted)
+                                    TextField(ai.provider.defaultEndpoint, text: $draftEndpoint)
+                                        .textFieldStyle(.roundedBorder)
+                                        .font(.system(size: 10, design: .monospaced))
+                                        .onSubmit { saveKeyNow() }
+                                }
+                            }
+                        }
+                        .padding(.top, 2)
                     }
                 }
             }
         }
         .padding(10)
         .cardBackground()
+        .onAppear {
+            syncDraftsFromManager()
+        }
+        .onChange(of: ai.provider) { _ in
+            draftModel = ai.provider.defaultModel
+            draftEndpoint = ai.provider.defaultEndpoint
+        }
+    }
+
+    private func syncDraftsFromManager() {
+        draftApiKey = ai.apiKey
+        draftModel = ai.modelName
+        draftEndpoint = ai.customEndpoint
+    }
+
+    private func saveKeyNow() {
+        let modelToSave: String? = (showAdvanced || ai.provider == .ollama || ai.provider == .custom) ? draftModel : nil
+        let endpointToSave: String? = (ai.provider == .ollama || ai.provider == .custom) ? draftEndpoint : nil
+        ai.saveAndVerifyConfiguration(
+            newApiKey: draftApiKey,
+            customModel: modelToSave,
+            endpoint: endpointToSave
+        )
     }
 }
 
