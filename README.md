@@ -1,6 +1,6 @@
 # ⚡ SkyMyMac — All-in-One Toolkit cho macOS & Windows
 
-**SkyMyMac v2.2.1** là hệ sinh thái công cụ hệ thống tất-cả-trong-một siêu nhẹ dành cho cả **macOS 14.0+ (Apple Silicon & Intel, tương thích macOS 26 Tahoe)** và **Windows 10/11 (x64)** — tích hợp **Trợ lý AI `SkyAI`** ngay trên **Dynamic Island `SkyIsland`** (giọng nói, nhìn màn hình *"Đây là gì?"*, tóm tắt trang web, viết lại & dán thay thế trực tiếp, tự dò model Gemini mới nhất), **HUD Âm lượng/Độ sáng Neon**, **Gương soi Camera**, **Kéo-thả Nén Video/GIF/Tách nhạc**, **Báo Pin phụ kiện Bluetooth**, và hơn **35 tiện ích thiết yếu** khác.
+**SkyMyMac v2.3.0** là hệ sinh thái công cụ hệ thống tất-cả-trong-một siêu nhẹ dành cho **macOS 14.0+ (Apple Silicon M1/M2/M3/M4 — `arm64`, tương thích macOS 26 Tahoe)** và **Windows 10/11 (x64)** — tích hợp **Trợ lý AI `SkyAI` trò chuyện giọng nói Neural miễn phí (Zero-Key + Apple Intelligence + Gemini/OpenAI)** ngay trên **Dynamic Island `SkyIsland`**, **Mac Mouse Fix 120Hz dừng cứng không khoảng đen**, **Bộ gõ Tiếng Việt Gõ Nhanh chuẩn IDE**, **Lưu XMP Camera Raw 1 chạm**, **Tab Tiện ích phân nhóm Phổ thông / Chuyên sâu**, và hơn **35 tiện ích thiết yếu** khác.
 
 <p align="center">
   <a href="https://github.com/fast4gvpn/SKYMYMAC/releases/latest"><b>⬇️ Tải bản macOS (SkyMyMac.zip) & Windows (SkyMyMac-Windows-x64.exe)</b></a><br/>
@@ -39,7 +39,7 @@
   - **Nén & Giải nén đa định dạng (`.zip`, `.tar.gz`, `.7z`) & Giải nén tại đây**, kèm phím tắt tuỳ biến **`⌃⇧Z`** nén nhanh mục đang chọn.
   - **Đổi tên hàng loạt (`Batch Rename`), Tạo lối tắt ra Desktop & Gửi qua AirDrop** ngay trong menu chuột phải.
 - **🤖 Trợ lý AI Đa Phương Thức `SkyAI Hybrid Pro` ngay trên Tai Thỏ (`✨`):**
-  - **2 Tầng thông minh:** Tầng 1 chạy **Offline tức thì (`0ms`, không cần API Key)** để ra lệnh giọng nói / gõ chữ điều khiển máy (*khóa sạc 80%, chỉnh độ sáng, hẹn giờ, bật chống ngủ, tắt mic, mở gương, dọn rác, mở app, tính toán nhanh...*) + mở nhanh ChatGPT/Gemini Web; Tầng 2 hỗ trợ **Google Gemini (có Key miễn phí)**, **OpenAI ChatGPT**, **Ollama Local Offline**, và **Custom API (DeepSeek / Groq / OpenRouter)**.
+  - **2 Tầng thông minh:** Tầng 1 chạy **Offline tức thì (`0ms`, không cần API Key)** để ra lệnh giọng nói / gõ chữ điều khiển máy (*khóa sạc 80%, chỉnh độ sáng, hẹn giờ, bật chống ngủ, tắt mic, mở gương, dọn rác, mở app, tính toán nhanh...*) + mở nhanh ChatGPT/Gemini Web; Tầng 2 hỗ trợ **Google Gemini (có Key miễn phí, tự nối Google Search cho câu hỏi thời gian thực & đồng bộ đúng ngày/giờ máy)**, **OpenAI ChatGPT**, **Ollama Local Offline**, và **Custom API (DeepSeek / Groq / OpenRouter)**; kèm nút **Xoá (`Clear`)** và tự thu gọn thông minh khi không dùng.
   - **Nhìn màn hình (`Screen Vision`) & Đọc trang Web đang duyệt:** Bấm `📸 Nhìn màn hình` / `✂️ Chọn vùng` để hỏi *"Đây là gì?"*, giải thích lỗi, hoặc bấm `🌐 Tóm tắt Web` để tự đọc tab Chrome/Edge/Safari/Arc đang mở và rút gọn gạch đầu dòng Tiếng Việt.
   - **Writing Tools & Dán thay thế trực tiếp:** Bôi đen đoạn chữ ở bất kỳ app nào → 1 chạm **`Tóm tắt / Viết lại / Gợi ý trả lời / Dịch chuẩn / Giải thích`**, kèm nút **`✨ Dán thay thế`** đè thẳng vào ô đang soạn và **`🔊 Đọc to`**.
   - **Lắng nghe giọng nói Tiếng Việt / Anh trực tiếp** (`Speech.framework`) kèm vòng sóng âm thanh Siri Glow.
@@ -69,9 +69,13 @@
   - **Thông báo nổi siêu gọn (`HUD Toast`):** Hiển thị viên thuốc trong suốt xuyên chuột khi chuyển `Gõ VI ↔ Gõ EN`, `Tắt/Bật Mic`, `OCR`, `Chấm màu`.
 - **Khay Kéo-Thả Tệp Tạm Thời (`Dropover / Yoink-style` — `⌃⇧D`):** Lắc nhẹ chuột khi đang kéo file để mở khay nổi, gom nhiều tệp từ nhiều thư mục rồi kéo thả một lượt sang ứng dụng đích.
 - **Chụp & Vẽ chú thích nâng cao (`⌘⇧1`) & Chụp Ghim Nổi (`⌘⇧2`):** Bộ công cụ 7 món gồm **Mũi tên, Khung chữ nhật, Hình tròn/Elip, Bút vẽ tự do, Bút dạ quang (Highlighter), Chữ chú thích, và Che mờ khảm Mosaic thực tế (`CIPixellate`)** kèm bảng 7 màu, 3 cỡ nét, Hoàn tác / Làm lại, Ghim nổi, Lưu PNG và Chép Clipboard.
+- **📸 Lưu nhanh XMP Camera Raw không cần Done (`⌥⇧S`, tuỳ biến phím tắt):**
+  - Tích hợp sẵn ngay trong SkyMyMac (dùng chung quyền Trợ năng, không cần cài app ngoài hay cấp thêm quyền) cho **Adobe Camera Raw (Photoshop & Bridge)** chống mất màu khi văng app.
+  - **2 chế độ an toàn:** (1) Nhấn phím tắt **`⌥⇧S`** để tự động `⌘A` → mở menu `•••` mép phải → xác minh & bấm `Export Settings to XMP` cho toàn bộ ảnh đang mở → chờ Camera Raw ghi xong hoàn toàn → tự trả về đúng 1 ảnh chính (`⌘⇧A`) + âm báo; (2) **Thẻ nhắc nổi định kỳ (`2 / 3 / 5 / 10 phút`)** không cướp chuột và chỉ lưu khi bạn bấm xác nhận (`Lưu tất cả` / `Chỉ ảnh này` / `Để sau`).
+  - Hỗ trợ tự dò nút `•••`, **Định vị thủ công 3 giây**, **tuyệt đối không gửi phím `Escape`** (tránh đóng nhầm Camera Raw), và tự sao lưu lịch sử tối đa 10 phiên bản `.xmp` vào thư mục `.xmp_backup/`.
 - **🎨 Giao diện Kính Lỏng Aurora & Nút Chế độ Siêu Mượt (`v2.1.1`):** Nền hào quang Aurora theo màu chủ đề, thanh Tab trượt mượt kèm **Cache Tab tức thì (`0ms`)**, 6 bảng màu chủ đề, Sáng/Tối/Tự động, 6 kiểu Icon ứng dụng và **nút 1 chạm tắt hiệu ứng (`✨` ↔ `⚡`) ngay trên thanh tiêu đề** (cả macOS & Windows) cho trải nghiệm tối giản siêu nhẹ.
 - **Lịch sử Clipboard (`Maccy-style` — `⌘⇧C`):** Lưu văn bản, liên kết, mã màu, hình ảnh, tệp tin; tự lọc mật khẩu nhạy cảm; **giữ chuột `0.4s` trên dòng bất kỳ để hiện bảng xem trước nội dung lớn bên cạnh**.
-- **Mac Mouse Fix & Quản lý Cửa sổ:** Đảo chiều cuộn riêng chuột rời (giữ nguyên Trackpad), **tuỳ chỉnh tốc độ cuộn con lăn độc lập `0.5x–8.0x`**, nút hông chuột Back/Forward, **bấm đồng thời Chuột Trái + Phải để mở Mission Control (như vuốt 3 ngón Trackpad)**, thu gọn icon Menu Bar (`Hidden Bar — ⌥⌘B`), chia cửa sổ nhanh (`Rectangle`), chuyển cửa sổ có ảnh xem trước (`Alt+Tab`), cắt dán `⌘X → ⌘V` trong Finder và **Khóa bàn phím vệ sinh máy (`⌃⌥⌘L`)**.
+- **Mac Mouse Fix & Quản lý Cửa sổ:** **Cuộn mượt 120Hz có quán tính & gia tốc động cho chuột rời** (chuyển đổi bước cuộn rời sang dòng pixel liên tục mượt như Trackpad/Windows, **fix triệt để tình trạng cuộn chuột ngoài siêu chậm trong Adobe Camera Raw** mà vẫn giữ nguyên Trackpad & zoom `⌘+Scroll` sắc nét), đảo chiều cuộn riêng chuột rời, **tuỳ chỉnh tốc độ cuộn con lăn độc lập `0.5x–8.0x`**, nút hông chuột Back/Forward, **bấm đồng thời Chuột Trái + Phải để mở Mission Control (như vuốt 3 ngón Trackpad)**, thu gọn icon Menu Bar (`Hidden Bar — ⌥⌘B`), chia cửa sổ nhanh (`Rectangle`), chuyển cửa sổ có ảnh xem trước (`Alt+Tab`), cắt dán `⌘X → ⌘V` trong Finder và **Khóa bàn phím vệ sinh máy (`⌃⌥⌘L`)**.
 
 ### 4. 🧹 Quản lý Khởi động & Dọn dẹp Hệ thống (Kleaner-style)
 - **Quản lý `LaunchAgents` & Khởi động cùng macOS (`SMAppService`).**
@@ -81,7 +85,15 @@
 - **Tìm tệp dung lượng lớn:** Chọn quét bất kỳ thư mục hoặc ổ cứng rời nào, lọc theo dung lượng (`≥ 50MB` đến `≥ 1GB`), quét đa luồng không gây đơ ứng dụng.
 - **Quét tệp & ảnh trùng lặp (`SHA-256`):** Chọn thư mục bất kỳ (`Downloads`, `Pictures`, `Desktop`...), nhóm chính xác các tệp giống hệt nhau và xoá hàng loạt bản thừa vào Thùng rác.
 
-### 5. 🪟 Phiên bản cho Windows 10/11 (`SkyMyMac-Windows-x64.exe` — SkyAI v2.2.1)
+### 5. 🪟 Phiên bản cho Windows 10/11 (`SkyMyMac-Windows-x64.exe` — SkyAI & SkyLauncher)
+- **🔍 `SkyLauncher` — Thanh Tìm nhanh Spotlight cho Windows (`Alt+Space`, đổi được phím tắt):**
+  - Giao diện **Liquid Glass** nổi giữa màn hình, đồng bộ màu chủ đề & chế độ Siêu Mượt.
+  - **Tìm tức thì ứng dụng, tệp, thư mục & Bookmark trình duyệt** (Edge, Chrome, Cốc Cốc, Brave, Vivaldi — đủ mọi profile), hỗ trợ **gõ Tiếng Việt không dấu** (`bao cao` → `Báo cáo`), **tìm viết tắt / fuzzy** (`vsc` → `Visual Studio Code`), **lọc theo đuôi tệp** (`report .pdf`, `.docx .xlsx`), tự học tần suất dùng và tự cập nhật chỉ mục thời gian thực (`FileSystemWatcher`).
+  - **4 chế độ nhanh (`Ctrl+1..4`):** Ứng dụng • Tệp mở gần đây • Lệnh hệ thống & Cài đặt Windows (`ms-settings:`) • Lịch sử Clipboard.
+  - **Tìm nội dung bên trong tài liệu (`in:` / `nd:` / `text:`):** Quét trực tiếp văn bản, mã nguồn và tệp Office (`.docx`, `.xlsx`, `.pptx`) theo yêu cầu kèm trích đoạn khớp.
+  - **Máy tính, Đổi đơn vị & Hệ cơ số tức thì:** `200 * 15%`, `sqrt(144)`, `2.5 gb to mb`, `37 c to f`, `0xff`, `255 to hex`, mở đường dẫn trực tiếp (`D:\Projects`, `%appdata%`, `~\Downloads`), mở URL & phím tắt tìm Web (`yt`, `gg`, `maps`, `wiki`, `gh`, `tr`, `gpt`).
+  - **Thao tác bàn phím & Kéo-thả mạnh mẽ:** `Enter` mở/chép, `Ctrl+Enter` mở trong Explorer, `Ctrl+Shift+Enter` chạy quyền Admin, `Ctrl+C` chép tệp/kết quả, `Ctrl+Shift+C` chép đường dẫn, menu chuột phải & **kéo-thả tệp thẳng từ khung tìm kiếm sang ứng dụng khác**; tự xác nhận trước các lệnh nguy hiểm (Sleep/Restart/Shutdown/Dọn Thùng rác).
+- **📸 Lưu nhanh XMP Adobe Camera Raw trên Windows (`Alt+Shift+S`, đổi được phím tắt):** Tự động `Ctrl+A` → mở menu `•••` bên phải → xác minh `Export Settings to XMP` qua Windows UI Automation → chờ Camera Raw ghi xong → tự `Ctrl+Shift+A` trả về đúng 1 ảnh chính (tuyệt đối không gửi `Escape`), kèm **thẻ nhắc nổi không cướp chuột (`WS_EX_NOACTIVATE`)**, Định vị `•••` 3 giây và tự sao lưu lịch sử `.xmp_backup/`.
 - **✨ Trợ lý `SkyAI Hybrid Pro` trên Windows Dynamic Island:** Hỗ trợ lệnh hệ thống Windows tức thì (giải phóng RAM, hẹn giờ, Power Plan, Flush DNS, dọn rác, tính toán), **Nhìn màn hình (`Screen Vision`)**, 4 nút **Writing Tools** (*Tóm tắt / Viết lại / Dịch chuẩn / Đây là gì?*), **Dán thay thế trực tiếp**, hỗ trợ Gemini Free Key / OpenAI / Ollama / Custom API.
 - **🏝️ Dynamic Island `SkyIsland` cho Windows (60 FPS Animation & Video Drop):** Hiệu ứng mở đàn hồi `BackEase` / thu gọn `CubicEase`, **viền Neon 4 sắc xoay 360°**, 4 chế độ hiệu ứng viền, 12 chủ đề màu, sóng nhạc 30 FPS + Spotify/YouTube/Chrome/Edge + lời bài hát, Pomodoro, Ghi chú/To-Do, và **kéo-thả nén ảnh / Video MP4 / GIF / Tách MP3 / Nén `.ZIP`**.
 - **🎧 Báo Pin Phụ kiện Bluetooth trên Windows** (Chuột / Bàn phím / Tai nghe qua Windows PnP) kèm cảnh báo pin yếu (`≤ 15%`) lên Dynamic Island + nút 1 chạm **Chế độ Siêu Mượt (`✨` ↔ `⚡`)**.
@@ -124,6 +136,7 @@
 | `⌥⇧O` | Quét vùng chọn màn hình & Dịch sang Tiếng Việt (`OCR + Dịch`) |
 | `⌘⇧P` | Kính lúp chấm mã màu điểm ảnh (`#HEX`) |
 | `⌘⇧R` | Quay vùng chọn / toàn màn hình trực tiếp ra `.MP4` |
+| `⌥⇧S` | Lưu XMP toàn bộ ảnh trong Adobe Camera Raw (không cần bấm Done) |
 | `Chuột Trái + Phải` | Mở nhanh Mission Control (như vuốt 3 ngón Trackpad) |
 | `⌃⇧D` | Mở / Ẩn Khay kéo-thả tệp tạm (Drop Shelf) |
 | `⌃⇧M` | Tắt / Bật nhanh Micro toàn cục |

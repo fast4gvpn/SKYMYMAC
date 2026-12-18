@@ -144,4 +144,20 @@ struct HardwareTests {
         let bins = NTFSManager.bundledNTFSBinaries()
         #expect(bins != nil)
     }
+
+    @Test
+    func ntfsInstallerStopsWhenPackageInstallationFails() throws {
+        for mode in [NTFSManager.NTFSInstallMode.macFUSE, .fuseT] {
+            let command = NTFSManager.buildDirectInstallCommand(mode: mode, packagePath: "/tmp/test package", binaryPath: "/tmp/ntfs", ntfsfixPath: "/tmp/fix")
+            let process = Process()
+            process.executableURL = URL(fileURLWithPath: "/bin/bash")
+            process.arguments = ["-n", "-c", command]
+            try process.run()
+            process.waitUntilExit()
+            #expect(process.terminationStatus == 0)
+            #expect(command.hasPrefix("set -e\n"))
+            #expect(!command.contains("-noverify"))
+            if mode == .macFUSE { #expect(command.contains("mktemp -d")) }
+        }
+    }
 }

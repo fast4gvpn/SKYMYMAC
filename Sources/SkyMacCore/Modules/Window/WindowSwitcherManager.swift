@@ -175,6 +175,28 @@ public final class WindowSwitcherManager: ObservableObject, SkyModule {
         let target = windows[selectedIndex]
         hideHUD()
         NSRunningApplication(processIdentifier: target.pid)?.activate()
+        raiseSpecificWindow(pid: target.pid, targetTitle: target.title)
+    }
+
+    private func raiseSpecificWindow(pid: pid_t, targetTitle: String) {
+        guard AXIsProcessTrusted() else { return }
+        let appEl = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(appEl, 0.1)
+        var windowsRef: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(appEl, kAXWindowsAttribute as CFString, &windowsRef) == .success,
+              let axWindows = windowsRef as? [AXUIElement], !axWindows.isEmpty else { return }
+
+        let matched = axWindows.first { win in
+            var titleRef: CFTypeRef?
+            guard AXUIElementCopyAttributeValue(win, kAXTitleAttribute as CFString, &titleRef) == .success,
+                  let title = titleRef as? String else { return false }
+            return title == targetTitle
+        } ?? axWindows.first
+
+        if let win = matched {
+            AXUIElementSetAttributeValue(win, kAXMainAttribute as CFString, kCFBooleanTrue)
+            AXUIElementPerformAction(win, kAXRaiseAction as CFString)
+        }
     }
 }
 

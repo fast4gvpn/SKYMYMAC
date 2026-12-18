@@ -24,8 +24,7 @@ public final class KeyInterceptor: SkyModule {
     public var isVietnameseInputEnabled = false {
         didSet {
             if isVietnameseInputEnabled != oldValue && isRunning {
-                stop()
-                start()
+                syncMouseMonitor()
             }
         }
     }
@@ -70,7 +69,7 @@ public final class KeyInterceptor: SkyModule {
     public var onRightMouseDown: ((_ event: CGEvent) -> Bool)?
     public var onFlagsChanged: ((_ flags: CGEventFlags) -> Void)?
     public var onCleanModeUnlock: (() -> Void)?
-    public var onScrollWheel: ((_ event: CGEvent) -> Void)?
+    public var onScrollWheel: ((_ event: CGEvent) -> Bool)?
     public var onOtherMouseDown: ((_ event: CGEvent) -> Bool)?
     public var onMissionControlChord: (() -> Void)?
 
@@ -164,14 +163,32 @@ public final class KeyInterceptor: SkyModule {
         eventTap = tap
         runLoopSource = source
 
-        if mouseMonitor == nil && isVietnameseInputEnabled {
-            mouseMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
-                Task { @MainActor [weak self] in
-                    self?.onMouseDown?()
+        syncMouseMonitor()
+        SkyLogger.log("KeyInterceptor: Started CGEventTap.")
+    }
+
+    private func syncMouseMonitor() {
+        if isVietnameseInputEnabled && isRunning {
+            if mouseMonitor == nil {
+                mouseMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
+                    Task { @MainActor [weak self] in
+                        self?.onMouseDown?()
+                    }
                 }
             }
+        } else if let monitor = mouseMonitor {
+            NSEvent.removeMonitor(monitor)
+            mouseMonitor = nil
         }
-        SkyLogger.log("KeyInterceptor: Started CGEventTap.")
+    }
+
+    public func ensureTapEnabled() {
+        guard !isStopping else { return }
+        if let tap = eventTap {
+            CGEvent.tapEnable(tap: tap, enable: true)
+        } else if AXIsProcessTrusted() {
+            start()
+        }
     }
 
     public func stop() {
@@ -197,7 +214,8 @@ public final class KeyInterceptor: SkyModule {
         if isStopping {
             return Unmanaged.passUnretained(event)
         }
-        if event.getIntegerValueField(.eventSourceUserData) == VietnameseInputManager.syntheticEventMarker {
+        let marker = event.getIntegerValueField(.eventSourceUserData)
+        if marker == VietnameseInputManager.syntheticEventMarker || marker == MouseFixManager.syntheticScrollMarker {
             return Unmanaged.passUnretained(event)
         }
         if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
@@ -223,7 +241,9 @@ public final class KeyInterceptor: SkyModule {
         }
 
         if type == .scrollWheel && isReverseScrollEnabled {
-            onScrollWheel?(event)
+            if onScrollWheel?(event) == true {
+                return nil
+            }
             return Unmanaged.passUnretained(event)
         }
 

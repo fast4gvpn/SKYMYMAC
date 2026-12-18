@@ -150,11 +150,12 @@
                 <Image Source="Assets/app.ico" Width="26" Height="26" Margin="0,0,8,0"/>
                 <StackPanel VerticalAlignment="Center">
                     <TextBlock Text="SkyMyMac" FontSize="13.5" FontWeight="Bold" Foreground="#F2F4F7"/>
-                    <TextBlock Text="Windows v2.2.1" FontSize="10" Foreground="#98A2B3"/>
+                    <TextBlock Text="Windows v2.3.0" FontSize="10" Foreground="#98A2B3"/>
                 </StackPanel>
             </StackPanel>
 
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                <Button x:Name="BtnHeaderLauncher" Content="🔍" ToolTip="Mở nhanh SkyLauncher Spotlight (Alt+Space)" Style="{StaticResource SecondaryBtn}" Padding="6,4" Margin="0,0,4,0" Click="BtnOpenLauncher_Click"/>
                 <Button x:Name="BtnReduceEffects" Content="✨" ToolTip="Tắt/Bật hiệu ứng (Chế độ Siêu Mượt)" Style="{StaticResource SecondaryBtn}" Padding="6,4" Margin="0,0,4,0" Click="BtnReduceEffects_Click"/>
                 <Button x:Name="BtnHeaderTheme" Content="🎨" ToolTip="Đổi màu giao diện (6 chủ đề)" Style="{StaticResource SecondaryBtn}" Padding="6,4" Margin="0,0,4,0" Click="BtnHeaderTheme_Click"/>
                 <Button x:Name="BtnHeaderIsland" Content="🏝" ToolTip="Bật / Tắt Dynamic Island (SkyIsland)" Style="{StaticResource PrimaryBtn}" Padding="6,4" Margin="0,0,4,0" Click="BtnToggleIsland_Click"/>
@@ -406,9 +407,69 @@
             </Grid>
         </Grid>
 
-        <!-- TAB 2: TIỆN ÍCH (Dynamic Island + Clipboard + Studio + AdBlock + Quick Actions + SkyLink ở cuối) -->
+        <!-- TAB 2: TIỆN ÍCH (SkyLauncher + Dynamic Island + Clipboard + Studio + AdBlock + Quick Actions + SkyLink ở cuối) -->
         <ScrollViewer x:Name="PanelProductivity" Grid.Row="2" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
             <StackPanel>
+                <!-- 0.0 SkyLauncher — Spotlight Tìm nhanh Windows (Gonavo-inspired) -->
+                <Border Style="{StaticResource CardBorder}">
+                    <StackPanel>
+                        <DockPanel Margin="0,0,0,6">
+                            <StackPanel>
+                                <TextBlock Text="🔍 SkyLauncher — Tìm nhanh Spotlight" FontWeight="SemiBold" FontSize="12.5"/>
+                                <TextBlock Text="Tìm app, tệp, bookmark không dấu • in: tìm nội dung • Máy tính • Lệnh Windows" FontSize="10" Foreground="#8E96A4" TextWrapping="Wrap" MaxWidth="255"/>
+                            </StackPanel>
+                            <Button x:Name="BtnToggleLauncher" Content="Đang Bật" Style="{StaticResource PrimaryBtn}" HorizontalAlignment="Right" Click="BtnToggleLauncher_Click"/>
+                        </DockPanel>
+                        <DockPanel Margin="0,0,0,4">
+                            <StackPanel Orientation="Horizontal">
+                                <Button x:Name="BtnLauncherHotkey" Content="⌨ Alt+Space" ToolTip="Bấm để đổi phím tắt gọi nhanh SkyLauncher" Style="{StaticResource SecondaryBtn}" Margin="0,0,5,0" Click="BtnLauncherHotkey_Click"/>
+                                <Button Content="Mở ngay" Style="{StaticResource PrimaryBtn}" Margin="0,0,5,0" Click="BtnOpenLauncher_Click"/>
+                                <Button Content="↻ Quét lại" Style="{StaticResource SecondaryBtn}" Click="BtnReindexLauncher_Click"/>
+                            </StackPanel>
+                        </DockPanel>
+                        <TextBlock x:Name="TxtLauncherStatus" Text="Đang lập chỉ mục ứng dụng, tệp &amp; bookmark..." FontSize="10" Foreground="#7CD4FD" TextWrapping="Wrap"/>
+                    </StackPanel>
+                </Border>
+
+                <!-- 0.1 Lưu XMP Camera Raw (Không cần Done) -->
+                <Border Style="{StaticResource CardBorder}">
+                    <StackPanel>
+                        <DockPanel Margin="0,0,0,6">
+                            <StackPanel>
+                                <TextBlock Text="📸 Lưu XMP Camera Raw (Không cần Done)" FontWeight="SemiBold" FontSize="12.5"/>
+                                <TextBlock Text="Chống mất màu khi văng Photoshop/Bridge • Tự Ctrl+A → XMP → Ctrl+Shift+A" FontSize="10" Foreground="#8E96A4" TextWrapping="Wrap" MaxWidth="255"/>
+                            </StackPanel>
+                            <Button x:Name="BtnToggleAcrXmp" Content="Đang Bật" Style="{StaticResource PrimaryBtn}" HorizontalAlignment="Right" Click="BtnToggleAcrXmp_Click"/>
+                        </DockPanel>
+                        <DockPanel Margin="0,0,0,6">
+                            <StackPanel Orientation="Horizontal">
+                                <Button x:Name="BtnAcrHotkey" Content="⌨ Alt+Shift+S" ToolTip="Bấm để đổi phím tắt lưu XMP Camera Raw" Style="{StaticResource SecondaryBtn}" Margin="0,0,5,0" Click="BtnAcrHotkey_Click"/>
+                                <Button Content="Lưu tất cả" Style="{StaticResource PrimaryBtn}" Margin="0,0,5,0" Click="BtnAcrSaveAll_Click"/>
+                                <Button Content="Chỉ ảnh này" Style="{StaticResource SecondaryBtn}" Click="BtnAcrSaveOne_Click"/>
+                            </StackPanel>
+                        </DockPanel>
+                        <DockPanel Margin="0,0,0,5">
+                            <CheckBox x:Name="ChkAcrReminder" Content="Nhắc lưu định kỳ (chỉ lưu khi bấm OK)" Foreground="#D0D5DD" FontSize="11" VerticalAlignment="Center" Checked="ChkAcrOptions_Changed" Unchecked="ChkAcrOptions_Changed"/>
+                            <ComboBox x:Name="ComboAcrInterval" Width="70" HorizontalAlignment="Right" Background="#14161A" Foreground="Black" FontSize="11" SelectionChanged="ComboAcrInterval_SelectionChanged">
+                                <ComboBoxItem Content="2 phút" Tag="2"/>
+                                <ComboBoxItem Content="3 phút" Tag="3"/>
+                                <ComboBoxItem Content="5 phút" Tag="5"/>
+                                <ComboBoxItem Content="10 phút" Tag="10"/>
+                            </ComboBox>
+                        </DockPanel>
+                        <DockPanel Margin="0,0,0,5">
+                            <CheckBox x:Name="ChkAcrHotkeyAll" Content="Phím tắt lưu TẤT CẢ ảnh" Foreground="#D0D5DD" FontSize="11" Margin="0,0,10,0" Checked="ChkAcrOptions_Changed" Unchecked="ChkAcrOptions_Changed"/>
+                            <CheckBox x:Name="ChkAcrSound" Content="Âm báo xong" Foreground="#D0D5DD" FontSize="11" Checked="ChkAcrOptions_Changed" Unchecked="ChkAcrOptions_Changed"/>
+                        </DockPanel>
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
+                            <Button Content="🎯 Định vị ••• (3s)" Style="{StaticResource SecondaryBtn}" Margin="0,0,5,0" Click="BtnAcrCalibrate_Click"/>
+                            <Button x:Name="BtnAcrPickBackup" Content="📁 Backup .xmp…" Style="{StaticResource SecondaryBtn}" Margin="0,0,5,0" Click="BtnAcrPickBackup_Click"/>
+                            <Button x:Name="BtnAcrOpenBackup" Content="Mở .xmp_backup" Style="{StaticResource SecondaryBtn}" Visibility="Collapsed" Click="BtnAcrOpenBackup_Click"/>
+                        </StackPanel>
+                        <TextBlock x:Name="TxtAcrStatus" Text="Sẵn sàng • Nhấn Alt+Shift+S trong Camera Raw để lưu XMP." FontSize="10" Foreground="#32D583" TextWrapping="Wrap"/>
+                    </StackPanel>
+                </Border>
+
                 <!-- 0. Dynamic Island (SkyIsland for Windows) -->
                 <Border Style="{StaticResource CardBorder}">
                     <StackPanel>

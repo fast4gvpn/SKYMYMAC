@@ -267,6 +267,7 @@
                                         <StackPanel Orientation="Horizontal" Margin="0,5,0,0">
                                             <Button Content="✨ Dán thay thế" Click="BtnAiReplace_Click" Style="{StaticResource IslandPillBtn}" Background="#CC0A84FF" Padding="7,2.5" FontSize="9.5" Margin="0,0,4,0"/>
                                             <Button Content="📋 Chép" Click="BtnAiCopy_Click" Style="{StaticResource IslandPillBtn}" Padding="7,2.5" FontSize="9.5" Margin="0,0,4,0"/>
+                                            <Button Content="🗑 Xoá" Click="BtnAiClear_Click" Style="{StaticResource IslandPillBtn}" Padding="7,2.5" FontSize="9.5" Margin="0,0,4,0"/>
                                             <Button x:Name="BtnAiKeyFree" Visibility="Collapsed" Content="🔑 Key Free" Click="BtnAiFreeKey_Click" Style="{StaticResource IslandPillBtn}" Background="#CC10B981" Padding="7,2.5" FontSize="9.5" Margin="0,0,4,0"/>
                                             <Button x:Name="BtnAiWebGpt" Visibility="Collapsed" Content="🌐 ChatGPT" Click="BtnAiOpenWeb_Click" Style="{StaticResource IslandPillBtn}" Padding="7,2.5" FontSize="9.5"/>
                                         </StackPanel>

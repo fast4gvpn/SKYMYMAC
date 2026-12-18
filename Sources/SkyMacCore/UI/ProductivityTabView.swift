@@ -20,6 +20,7 @@ public struct ProductivityTabView: View {
     @ObservedObject var imageTools: ImageToolsManager = .shared
     @ObservedObject var screenRecorder: ScreenRecorderManager = .shared
     @ObservedObject var hudToast: HUDToastManager = .shared
+    @ObservedObject var displayManager: DisplayManager = .shared
 
     @State private var showShortcutEditor = false
     @State private var showSnippets = false
@@ -52,10 +53,98 @@ public struct ProductivityTabView: View {
     }
 
     public var body: some View {
+        VStack(spacing: 0) {
+            UniformSegmentedBar(
+                items: [
+                    (0, tr("Phổ thông (7)", "Everyday (7)")),
+                    (1, tr("Chuyên sâu (7)", "Power User (7)"))
+                ],
+                selection: $displayManager.selectedProductivitySection
+            )
+            .padding(.horizontal, 10)
+            .padding(.top, 8)
+            .padding(.bottom, 4)
+
+            switch displayManager.selectedProductivitySection {
+            case 0:
+                everydayBody
+            default:
+                powerUserBody
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .sheet(item: $editingAction) { action in
+            ShortcutRecorderSheet(action: action, manager: shortcuts)
+        }
+    }
+
+    /// Nhóm Phổ thông — 7 tiện ích cốt lõi dùng hàng ngày cho mọi người dùng Mac.
+    private var everydayBody: some View {
         ScrollView {
             LazyVStack(spacing: 10) {
-                // Gõ Nhanh Vietnamese Input + Snippets Card
-                VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 5) {
+                    Image(systemName: "person.fill")
+                        .font(.system(size: 10))
+                        .foregroundColor(Tone.accent)
+                    Text(tr("Các tiện ích thiết yếu dùng hàng ngày — gọn nhẹ, bật là dùng ngay", "Everyday essentials — clean & ready out of the box"))
+                        .font(.system(size: FS.caption))
+                        .foregroundColor(Tone.muted)
+                    Spacer()
+                }
+                .padding(.horizontal, 2)
+
+                vietnameseInputCard
+                mouseFixCard
+                SkyAICardView(ai: .shared)
+                DynamicIslandCardView(island: .shared)
+                clipboardCard
+                windowManagementCard
+                menuBarHiderCard
+            }
+            .padding(10)
+            .frame(maxWidth: .infinity)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    /// Nhóm Chuyên sâu — 7 công cụ nâng cao cho Dev, Thiết kế, Nhiếp ảnh & đa thiết bị.
+    private var powerUserBody: some View {
+        ScrollView {
+            LazyVStack(spacing: 10) {
+                HStack(spacing: 5) {
+                    Image(systemName: "slider.horizontal.3")
+                        .font(.system(size: 10))
+                        .foregroundColor(Tone.accent)
+                    Text(tr("Công cụ nâng cao cho công việc chuyên sâu, thiết kế, nhiếp ảnh & đa thiết bị", "Advanced tools for power users, creators, devs & multi-device workflows"))
+                        .font(.system(size: FS.caption))
+                        .foregroundColor(Tone.muted)
+                    Spacer()
+                }
+                .padding(.horizontal, 2)
+
+                studioToolsCard
+                SkyLinkCardView(skyLink: .shared)
+                mouseBoostCard
+                dropShelfAndPinCard
+                CameraRawXmpCardView(
+                    acr: .shared,
+                    shortcuts: shortcuts,
+                    onEditShortcut: { editingAction = .cameraRawSaveXMP }
+                )
+                AdBlockCardView(adBlock: .shared)
+                quickMacActionsCard
+            }
+            .padding(10)
+            .frame(maxWidth: .infinity)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    // MARK: - Everyday Cards
+
+    private var vietnameseInputCard: some View {
+        // Gõ Nhanh Vietnamese Input + Snippets Card
+        VStack(alignment: .leading, spacing: 8) {
                     HStack {
                         Image(systemName: "character.textbox")
                             .foregroundColor(Tone.accent)
@@ -113,13 +202,49 @@ public struct ProductivityTabView: View {
                         .toggleStyle(.switch)
                         .controlSize(.mini)
                         Spacer()
-                        if !vietnameseInput.perAppModes.isEmpty {
-                            Button(tr("Xoá nhớ (\(vietnameseInput.perAppModes.count))", "Reset (\(vietnameseInput.perAppModes.count))")) {
+                        let savedRulesCount = vietnameseInput.perAppModes.count + vietnameseInput.perAppDelayPresets.count + vietnameseInput.perAppInjectionOverrides.count
+                        if savedRulesCount > 0 {
+                            Button(tr("Xoá nhớ (\(savedRulesCount))", "Reset (\(savedRulesCount))")) {
                                 vietnameseInput.clearPerAppRules()
                             }
                             .buttonStyle(.bordered)
                             .controlSize(.mini)
-                            .help(tr("Đặt lại các lựa chọn VI/EN đã ghi nhớ riêng theo từng app", "Clear saved per-app VI/EN overrides"))
+                            .help(tr("Đặt lại toàn bộ tuỳ chỉnh VI/EN & Delay theo từng app", "Clear all per-app VI/EN & Delay overrides"))
+                        }
+                    }
+
+                    // Per-App Delay & Injection Override (GoNhanh-style anti-swallow tuning for IDEs / Electron)
+                    if !vietnameseInput.activeAppBundleID.isEmpty {
+                        let bid = vietnameseInput.activeAppBundleID
+                        HStack(spacing: 5) {
+                            Text(tr("Delay (\(vietnameseInput.activeAppDisplayName)):", "Delay (\(vietnameseInput.activeAppDisplayName)):"))
+                                .font(.system(size: FS.caption))
+                                .foregroundColor(Tone.muted)
+                                .lineLimit(1)
+                            Picker("", selection: Binding(
+                                get: { vietnameseInput.delayPreset(for: bid) },
+                                set: { vietnameseInput.setDelayPreset($0, for: bid) }
+                            )) {
+                                ForEach(VietnameseDelayPreset.allCases) { p in
+                                    Text(p.displayName).tag(p)
+                                }
+                            }
+                            .labelsHidden()
+                            .pickerStyle(.menu)
+                            .controlSize(.mini)
+
+                            Picker("", selection: Binding(
+                                get: { vietnameseInput.injectionOverride(for: bid) },
+                                set: { vietnameseInput.setInjectionOverride($0, for: bid) }
+                            )) {
+                                ForEach(VietnameseInjectionOverride.allCases) { m in
+                                    Text(m.displayName).tag(m)
+                                }
+                            }
+                            .labelsHidden()
+                            .pickerStyle(.menu)
+                            .controlSize(.mini)
+                            .help(tr("Kiểu chèn phím (tăng lên 'Rất cao' nếu IDE/Electron bị nuốt chữ)", "Injection mode (use 'Very High' if an IDE/Electron app swallows letters)"))
                         }
                     }
 
@@ -157,12 +282,16 @@ public struct ProductivityTabView: View {
                             }
                         }
                     }
-                }
-                .padding(10)
-                .cardBackground()
+        }
+        .padding(10)
+        .cardBackground()
+    }
 
-                // Studio Tools Card: Screen OCR, Color Picker, MP4 Screen Recorder, Quick Image Convert/Compress, HUD Toast
-                VStack(alignment: .leading, spacing: 8) {
+    // MARK: - Power User Cards
+
+    private var studioToolsCard: some View {
+        // Studio Tools Card: Screen OCR, Color Picker, MP4 Screen Recorder, Quick Image Convert/Compress, HUD Toast
+        VStack(alignment: .leading, spacing: 8) {
                     HStack(spacing: 6) {
                         Image(systemName: "wand.and.stars")
                             .foregroundColor(Tone.accent)
@@ -293,20 +422,14 @@ public struct ProductivityTabView: View {
                     .font(.system(size: FS.caption))
                     .toggleStyle(.switch)
                     .controlSize(.mini)
-                }
-                .padding(10)
-                .cardBackground()
+        }
+        .padding(10)
+        .cardBackground()
+    }
 
-                AdBlockCardView(adBlock: .shared)
-
-                DynamicIslandCardView(island: .shared)
-
-                SkyAICardView(ai: .shared)
-
-                SkyLinkCardView(skyLink: .shared)
-
-                // MouseBoost Pro Finder Right-Click Card
-                VStack(alignment: .leading, spacing: 8) {
+    private var mouseBoostCard: some View {
+        // MouseBoost Pro Finder Right-Click Card
+        VStack(alignment: .leading, spacing: 8) {
                     HStack(spacing: 6) {
                         Image(systemName: "contextualmenu.and.cursorarrow")
                             .foregroundColor(Tone.accent)
@@ -347,12 +470,14 @@ public struct ProductivityTabView: View {
                                 .foregroundColor(Tone.good)
                         }
                     }
-                }
-                .padding(10)
-                .cardBackground()
+        }
+        .padding(10)
+        .cardBackground()
+    }
 
-                // Floating Drop Shelf & Pin Screenshot Overlay Card
-                VStack(alignment: .leading, spacing: 8) {
+    private var dropShelfAndPinCard: some View {
+        // Floating Drop Shelf & Pin Screenshot Overlay Card
+        VStack(alignment: .leading, spacing: 8) {
                     HStack {
                         Image(systemName: "tray.2.fill")
                             .foregroundColor(Tone.accent)
@@ -417,12 +542,14 @@ public struct ProductivityTabView: View {
                     .font(.system(size: FS.caption))
                     .toggleStyle(.switch)
                     .controlSize(.mini)
-                }
-                .padding(10)
-                .cardBackground()
+        }
+        .padding(10)
+        .cardBackground()
+    }
 
-                // Mac Mouse Fix Card
-                VStack(alignment: .leading, spacing: 8) {
+    private var mouseFixCard: some View {
+        // Mac Mouse Fix Card
+        VStack(alignment: .leading, spacing: 8) {
                     HStack {
                         Image(systemName: "computermouse.fill")
                             .foregroundColor(Tone.accent)
@@ -445,6 +572,62 @@ public struct ProductivityTabView: View {
                             .font(.system(size: FS.label))
                             .toggleStyle(.switch)
                             .controlSize(.small)
+                    }
+
+                    Toggle(
+                        tr("Cuộn mượt 120Hz (dừng cứng ở mép, không kéo khoảng đen)", "120Hz Smooth Scroll (hard stop at edges, no overscroll gap)"),
+                        isOn: $mouseFix.isSmoothScrollEnabled
+                    )
+                    .font(.system(size: FS.label))
+                    .toggleStyle(.switch)
+                    .controlSize(.small)
+
+                    if mouseFix.isSmoothScrollEnabled {
+                        HStack(spacing: 6) {
+                            Text(tr("Độ mượt:", "Feel:"))
+                                .font(.system(size: FS.caption))
+                                .foregroundColor(Tone.muted)
+                            Picker("", selection: $mouseFix.smoothness) {
+                                ForEach(MouseScrollSmoothness.allCases) { preset in
+                                    Text(preset.displayName).tag(preset)
+                                }
+                            }
+                            .labelsHidden()
+                            .pickerStyle(.segmented)
+                            .controlSize(.mini)
+                        }
+
+                        Toggle(
+                            tr("Giữ Shift + Lăn chuột → Cuộn ngang mượt (Excel / Figma / Timeline)", "Shift + Scroll → Smooth horizontal scroll"),
+                            isOn: $mouseFix.isShiftHorizontalScrollEnabled
+                        )
+                        .font(.system(size: FS.caption))
+                        .toggleStyle(.switch)
+                        .controlSize(.mini)
+
+                        Toggle(
+                            tr("Hiệu ứng nảy đàn hồi mép trang (kiểu Trackpad)", "Trackpad-style elastic edge bounce"),
+                            isOn: $mouseFix.isElasticBounceEnabled
+                        )
+                        .font(.system(size: FS.caption))
+                        .toggleStyle(.switch)
+                        .controlSize(.mini)
+
+                        if !mouseFix.lastExternalAppBundleID.isEmpty {
+                            HStack(spacing: 6) {
+                                let excluded = mouseFix.isAppExcluded(mouseFix.lastExternalAppBundleID)
+                                Text(tr("App vừa dùng: \(mouseFix.lastExternalAppName)", "Last app: \(mouseFix.lastExternalAppName)"))
+                                    .font(.system(size: FS.caption))
+                                    .foregroundColor(Tone.muted)
+                                    .lineLimit(1)
+                                Spacer()
+                                Button(excluded ? tr("Bật lại cuộn mượt", "Re-enable Smooth") : tr("Loại trừ app này", "Exclude App")) {
+                                    mouseFix.toggleExcludeApp(bundleID: mouseFix.lastExternalAppBundleID)
+                                }
+                                .buttonStyle(.bordered)
+                                .controlSize(.mini)
+                            }
+                        }
                     }
 
                     HStack {
@@ -471,12 +654,14 @@ public struct ProductivityTabView: View {
                     .font(.system(size: FS.label))
                     .toggleStyle(.switch)
                     .controlSize(.small)
-                }
-                .padding(10)
-                .cardBackground()
+        }
+        .padding(10)
+        .cardBackground()
+    }
 
-                // Clipboard Card (Maccy + Resizable + Maccy Sync)
-                VStack(alignment: .leading, spacing: 8) {
+    private var clipboardCard: some View {
+        // Clipboard Card (Maccy + Resizable + Maccy Sync)
+        VStack(alignment: .leading, spacing: 8) {
                     HStack {
                         Image(systemName: "doc.on.clipboard")
                             .foregroundColor(Tone.accent)
@@ -506,7 +691,7 @@ public struct ProductivityTabView: View {
                         .controlSize(.mini)
 
                         Button(tr("Đồng bộ từ Maccy", "Sync from Maccy")) {
-                            _ = clipboard.syncFromMaccy()
+                            clipboard.syncFromMaccyInBackground()
                         }
                         .buttonStyle(.bordered)
                         .controlSize(.mini)
@@ -570,12 +755,14 @@ public struct ProductivityTabView: View {
                         .controlSize(.mini)
                         .foregroundColor(Tone.bad)
                     }
-                }
-                .padding(10)
-                .cardBackground()
+        }
+        .padding(10)
+        .cardBackground()
+    }
 
-                // Menu Bar Hider Card (with clear instructions & shortcut)
-                VStack(alignment: .leading, spacing: 6) {
+    private var menuBarHiderCard: some View {
+        // Menu Bar Hider Card (with clear instructions & shortcut)
+        VStack(alignment: .leading, spacing: 6) {
                     HStack {
                         Image(systemName: "menubar.rectangle")
                             .foregroundColor(Tone.accent)
@@ -606,12 +793,14 @@ public struct ProductivityTabView: View {
                             Spacer()
                         }
                     }
-                }
-                .padding(10)
-                .cardBackground()
+        }
+        .padding(10)
+        .cardBackground()
+    }
 
-                // Quick Mac Actions Card
-                VStack(alignment: .leading, spacing: 8) {
+    private var quickMacActionsCard: some View {
+        // Quick Mac Actions Card
+        VStack(alignment: .leading, spacing: 8) {
                     HStack {
                         Image(systemName: "bolt.circle.fill")
                             .foregroundColor(Tone.warn)
@@ -648,12 +837,14 @@ public struct ProductivityTabView: View {
                             .font(.system(size: FS.caption))
                             .foregroundColor(Tone.good)
                     }
-                }
-                .padding(10)
-                .cardBackground()
+        }
+        .padding(10)
+        .cardBackground()
+    }
 
-                // Window Management & Shortcuts Card
-                VStack(alignment: .leading, spacing: 8) {
+    private var windowManagementCard: some View {
+        // Window Management & Shortcuts Card
+        VStack(alignment: .leading, spacing: 8) {
                     HStack {
                         Image(systemName: "macwindow.on.rectangle")
                             .foregroundColor(Tone.accent)
@@ -714,17 +905,9 @@ public struct ProductivityTabView: View {
                             }
                         }
                     }
-                }
-                .padding(10)
-                .cardBackground()
-                .sheet(item: $editingAction) { action in
-                    ShortcutRecorderSheet(action: action, manager: shortcuts)
-                }
-            }
-            .padding(10)
-            .frame(maxWidth: .infinity)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .padding(10)
+        .cardBackground()
     }
 }
 
@@ -1114,14 +1297,14 @@ private struct SkyAICardView: View {
                     HStack(spacing: 5) {
                         Text(tr("SkyAI — Trợ lý Tai Thỏ", "SkyAI — Notch Assistant"))
                             .font(.system(size: FS.title, weight: .semibold))
-                        Text(ai.hasConfiguredAI ? ai.provider.rawValue.uppercased() : "Offline")
+                        Text(ai.activeBrainBadge)
                             .font(.system(size: 8.5, weight: .bold))
                             .padding(.horizontal, 5)
                             .padding(.vertical, 1)
-                            .background(Capsule().fill((ai.hasConfiguredAI ? Tone.good : Tone.warn).opacity(0.18)))
-                            .foregroundColor(ai.hasConfiguredAI ? Tone.good : Tone.warn)
+                            .background(Capsule().fill((ai.hasConfiguredAI ? Tone.good : Tone.accent).opacity(0.18)))
+                            .foregroundColor(ai.hasConfiguredAI ? Tone.good : Tone.accent)
                     }
-                    Text(tr("Giọng nói, nhìn màn hình ('Đây là gì?'), tóm tắt web, viết lại & dán thay thế", "Voice, Screen Vision, Web Summary, Rewrite & Replace Selection"))
+                    Text(tr("Trò chuyện giọng nói Neural miễn phí, hỏi thời tiết/lịch/máy Mac, Apple Intelligence & AI Cloud", "Free Neural Voice Chat, Weather/Calendar/Mac Q&A, Apple Intelligence & Cloud AI"))
                         .font(.system(size: FS.caption))
                         .foregroundColor(Tone.muted)
                         .fixedSize(horizontal: false, vertical: true)
@@ -1133,6 +1316,108 @@ private struct SkyAICardView: View {
                 .buttonStyle(.borderedProminent)
                 .controlSize(.mini)
             }
+
+            // Voice & Personality Section (Works immediately with ZERO API Key!)
+            VStack(alignment: .leading, spacing: 5) {
+                HStack(spacing: 6) {
+                    Text(tr("Giọng nói:", "Voice:"))
+                        .font(.system(size: FS.caption))
+                        .foregroundColor(Tone.muted)
+                    Picker("", selection: $ai.voicePreset) {
+                        ForEach(SkyAIVoicePreset.allCases) { p in
+                            Text(p.displayName).tag(p)
+                        }
+                    }
+                    .labelsHidden()
+                    .pickerStyle(.menu)
+                    .controlSize(.mini)
+
+                    Button(action: {
+                        if ai.isSpeaking { ai.toggleSpeakLastResponse() }
+                        else { ai.testSelectedVoice() }
+                    }) {
+                        Image(systemName: ai.isSpeaking ? "stop.fill" : "play.fill")
+                            .font(.system(size: 9))
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.mini)
+                    .help(tr("Nghe thử giọng đọc đã chọn", "Preview selected voice"))
+                }
+
+                HStack(spacing: 6) {
+                    Text(tr("Nguồn giọng:", "TTS Engine:"))
+                        .font(.system(size: FS.caption))
+                        .foregroundColor(Tone.muted)
+                    Picker("", selection: $ai.voiceEngineKind) {
+                        ForEach(SkyAIVoiceEngineKind.allCases) { kind in
+                            Text(kind.displayName).tag(kind)
+                        }
+                    }
+                    .labelsHidden()
+                    .pickerStyle(.menu)
+                    .controlSize(.mini)
+
+                    Spacer()
+
+                    Picker("", selection: $ai.personality) {
+                        ForEach(SkyAIPersonality.allCases) { style in
+                            Text(style.displayName).tag(style)
+                        }
+                    }
+                    .labelsHidden()
+                    .pickerStyle(.menu)
+                    .controlSize(.mini)
+                    .help(tr("Phong cách trả lời của SkyAI", "SkyAI conversation tone"))
+                }
+
+                HStack(spacing: 8) {
+                    Toggle(tr("Tự đọc khi trò chuyện", "Auto-speak voice chat"), isOn: $ai.autoSpeakVoiceReplies)
+                        .font(.system(size: FS.caption))
+                        .toggleStyle(.switch)
+                        .controlSize(.mini)
+                    Spacer()
+                    Toggle(tr("Tìm kiếm thực tế", "Live Web Search"), isOn: $ai.liveSearchEnabled)
+                        .font(.system(size: FS.caption))
+                        .toggleStyle(.switch)
+                        .controlSize(.mini)
+                }
+
+                HStack(spacing: 6) {
+                    Text(tr("Thành phố thời tiết:", "Weather city:"))
+                        .font(.system(size: FS.caption))
+                        .foregroundColor(Tone.muted)
+                    TextField("Hà Nội", text: $ai.defaultCity)
+                        .textFieldStyle(.roundedBorder)
+                        .font(.system(size: 10))
+                        .frame(maxWidth: 130)
+                    Spacer()
+                    if !SkyAIVoiceEngine.hasEnhancedVietnameseSystemVoice {
+                        Button(tr("Tải giọng Offline đẹp", "Offline Voice")) {
+                            SkyAIVoiceEngine.openMacOSSpokenContentSettings()
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.mini)
+                        .help(tr("Mở Cài đặt Mac để tải gói giọng Linh Enhanced/Premium dùng khi mất mạng", "Open macOS settings to download Enhanced offline voice"))
+                    }
+                }
+
+                // On-device Apple Intelligence toggle & real availability status
+                VStack(alignment: .leading, spacing: 2) {
+                    Toggle(
+                        tr("Tận dụng Apple Intelligence trên máy (macOS 26+, miễn phí, offline)", "Use on-device Apple Intelligence (macOS 26+, free, offline)"),
+                        isOn: $ai.useAppleIntelligence
+                    )
+                    .font(.system(size: FS.caption))
+                    .toggleStyle(.switch)
+                    .controlSize(.mini)
+                    Text(SkyAIAppleIntelligence.statusDescription)
+                        .font(.system(size: 9))
+                        .foregroundColor(SkyAIAppleIntelligence.isAvailableNow ? Tone.good : Tone.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .padding(7)
+            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.primary.opacity(0.04)))
 
             HStack(spacing: 6) {
                 Text(tr("Nguồn AI:", "Provider:"))
@@ -1291,9 +1576,9 @@ private struct SkyAICardView: View {
         .onAppear {
             syncDraftsFromManager()
         }
-        .onChange(of: ai.provider) { _ in
-            draftModel = ai.provider.defaultModel
-            draftEndpoint = ai.provider.defaultEndpoint
+        .onChange(of: ai.provider) { _, newProvider in
+            draftModel = newProvider.defaultModel
+            draftEndpoint = newProvider.defaultEndpoint
         }
     }
 
@@ -1523,6 +1808,156 @@ private struct SkyLinkCardView: View {
                     }
                     .padding(6)
                     .background(RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(0.04)))
+                }
+            }
+        }
+        .padding(10)
+        .cardBackground()
+    }
+}
+
+private struct CameraRawXmpCardView: View {
+    @ObservedObject var acr: CameraRawXmpManager
+    @ObservedObject var shortcuts: ShortcutManager
+    let onEditShortcut: () -> Void
+
+    var body: some View {
+        let shortcutLabel = (shortcuts.configuration.bindings[.cameraRawSaveXMP] ?? ShortcutAction.cameraRawSaveXMP.defaults)
+            .map(\.title)
+            .joined(separator: ",")
+        let displayKey = shortcutLabel.isEmpty ? "⌥⇧S" : shortcutLabel
+
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
+                Image(systemName: "camera.aperture")
+                    .foregroundColor(acr.isEnabled ? Tone.accent : Tone.muted)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(tr("Lưu XMP Camera Raw (Không cần Done)", "Camera Raw XMP Quick Save"))
+                        .font(.system(size: FS.title, weight: .semibold))
+                    Text(tr("Chống mất màu khi văng Photoshop/Bridge • Dùng chung quyền Trợ năng", "Prevent lost edits on ACR crash • Shares SkyMyMac Accessibility"))
+                        .font(.system(size: FS.caption))
+                        .foregroundColor(Tone.muted)
+                        .lineLimit(1)
+                }
+                Spacer()
+                Button(action: onEditShortcut) {
+                    Label(displayKey, systemImage: "keyboard")
+                        .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.mini)
+                .help(tr("Đổi phím tắt lưu XMP Camera Raw", "Customize Camera Raw XMP shortcut"))
+
+                Toggle("", isOn: $acr.isEnabled)
+                    .labelsHidden()
+                    .toggleStyle(.switch)
+                    .controlSize(.small)
+            }
+
+            if acr.isEnabled {
+                HStack(spacing: 6) {
+                    UniformActionButton(
+                        tr("Lưu tất cả (\(displayKey))", "Save All (\(displayKey))"),
+                        icon: "square.and.arrow.down.on.square.fill",
+                        isPrimary: true,
+                        tint: Tone.accent
+                    ) {
+                        acr.triggerManualSave(selectAll: true)
+                    }
+                    .disabled(acr.isSaving || acr.isCalibrating)
+
+                    UniformActionButton(
+                        tr("Chỉ ảnh này", "Current Only"),
+                        icon: "photo",
+                        tint: .primary
+                    ) {
+                        acr.triggerManualSave(selectAll: false)
+                    }
+                    .disabled(acr.isSaving || acr.isCalibrating)
+                }
+
+                HStack(spacing: 6) {
+                    Toggle(
+                        tr("Nhắc lưu định kỳ (chỉ lưu khi bấm OK):", "Periodic HUD reminder (confirm before save):"),
+                        isOn: $acr.reminderEnabled
+                    )
+                    .font(.system(size: FS.caption))
+                    .toggleStyle(.switch)
+                    .controlSize(.mini)
+                    Spacer()
+                }
+
+                if acr.reminderEnabled {
+                    HStack(spacing: 5) {
+                        Text(tr("Chu kỳ nhắc:", "Interval:"))
+                            .font(.system(size: FS.caption))
+                            .foregroundColor(Tone.muted)
+                        ForEach([2, 3, 5, 10], id: \.self) { mins in
+                            SelectableChipButton("\(mins)p", isSelected: acr.intervalMinutes == mins) {
+                                acr.intervalMinutes = mins
+                            }
+                        }
+                        Spacer()
+                    }
+                }
+
+                HStack(spacing: 10) {
+                    Toggle(
+                        tr("Phím tắt lưu TẤT CẢ (⌘A → XMP → ⌘⇧A)", "Hotkey saves ALL (⌘A → XMP → ⌘⇧A)"),
+                        isOn: $acr.hotkeySaveAll
+                    )
+                    .font(.system(size: FS.caption))
+                    .toggleStyle(.switch)
+                    .controlSize(.mini)
+
+                    Spacer()
+
+                    Toggle(tr("Âm báo", "Sound"), isOn: $acr.soundEnabled)
+                        .font(.system(size: FS.caption))
+                        .toggleStyle(.switch)
+                        .controlSize(.mini)
+                }
+
+                HStack(spacing: 6) {
+                    Button(action: { acr.runManualCalibrate() }) {
+                        Label(
+                            acr.isCalibrating ? tr("Đang định vị…", "Calibrating…") : tr("Định vị nút ••• (3s)", "Calibrate ••• (3s)"),
+                            systemImage: "scope"
+                        )
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.mini)
+                    .disabled(acr.isSaving || acr.isCalibrating)
+
+                    Button(action: {
+                        acr.pickBackupFolder(modalHook: SystemCleanerManager.shared.onModalPanelStateChange)
+                    }) {
+                        Label(
+                            acr.backupFolderPath.isEmpty
+                                ? tr("Backup .xmp…", "Backup .xmp…")
+                                : (acr.backupFolderPath as NSString).lastPathComponent,
+                            systemImage: "folder.badge.plus"
+                        )
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.mini)
+
+                    if !acr.backupFolderPath.isEmpty {
+                        Button(action: { acr.openBackupFolder() }) {
+                            Image(systemName: "arrow.up.forward.square")
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.mini)
+                        .help(tr("Mở thư mục .xmp_backup", "Open .xmp_backup folder"))
+                    }
+                    Spacer()
+                }
+
+                if !acr.statusMessage.isEmpty {
+                    Text(acr.statusMessage)
+                        .font(.system(size: 10))
+                        .foregroundColor(Tone.good)
+                        .lineLimit(2)
                 }
             }
         }

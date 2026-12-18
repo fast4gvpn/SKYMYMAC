@@ -1,0 +1,22 @@
+name: macOS Swift Tests
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  test-macos:
+    runs-on: macos-15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Run Swift test suite
+        run: swift test
+
+      - name: Build Release app bundle & verify code signature
+        env:
+          SKYMAC_CLEAN_RELEASE: "1"
+        run: ./build.sh

@@ -149,18 +149,25 @@ public final class BluetoothBatteryManager: ObservableObject, SkyModule {
 
     public nonisolated static func classifyDeviceKind(name: String) -> BluetoothBatteryDevice.Kind {
         let lower = name.lowercased()
-        if lower.contains("mouse") || lower.contains("mx master") || lower.contains("mx anywhere") || lower.contains("logi") && lower.contains("m") {
-            return .mouse
-        }
         if lower.contains("trackpad") { return .trackpad }
-        if lower.contains("keyboard") || lower.contains("keychron") || lower.contains("nuphy") || lower.contains("mx keys") {
+        if lower.contains("keyboard") || lower.contains("keychron") || lower.contains("nuphy")
+            || lower.contains("mx keys") || lower.contains("k380") || lower.contains("k780")
+            || lower.contains("hhkb") || lower.contains("magic key") {
             return .keyboard
         }
-        if lower.contains("airpods") || lower.contains("beats") || lower.contains("headphone") || lower.contains("sony wh") || lower.contains("earbud") {
+        if lower.contains("airpods") || lower.contains("beats") || lower.contains("headphone")
+            || lower.contains("sony wh") || lower.contains("sony wf") || lower.contains("earbud")
+            || lower.contains("bose") || lower.contains("sennheiser") {
             return .headphones
         }
         if lower.contains("xbox") || lower.contains("dualsense") || lower.contains("dualshock") || lower.contains("controller") {
             return .gamepad
+        }
+        if lower.contains("mouse") || lower.contains("mx master") || lower.contains("mx anywhere")
+            || lower.contains("mx vertical") || lower.contains("mx ergo") || lower.contains("lift")
+            || lower.contains("pebble") || lower.contains("g pro") || lower.contains("g305")
+            || lower.contains("g502") || lower.contains("m720") || lower.contains("m650") {
+            return .mouse
         }
         return .accessory
     }

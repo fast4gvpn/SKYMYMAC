@@ -89,12 +89,12 @@ public struct ScreenshotAnnotationView: View {
     public var body: some View {
         VStack(spacing: 0) {
             // Toolbar
-            HStack(spacing: 6) {
+            HStack(spacing: 5) {
                 ForEach(AnnotationTool.allCases) { tool in
                     Button(action: { selectedTool = tool }) {
                         Image(systemName: tool.icon)
                             .font(.system(size: FS.body, weight: .semibold))
-                            .frame(width: 28, height: 24)
+                            .frame(width: 26, height: 24)
                             .background(RoundedRectangle(cornerRadius: 5).fill(selectedTool == tool ? Tone.accent : Color.primary.opacity(0.08)))
                             .foregroundColor(selectedTool == tool ? .white : .primary)
                     }
@@ -150,24 +150,44 @@ public struct ScreenshotAnnotationView: View {
                 .help(tr("Làm lại", "Redo"))
 
                 if let onPin {
-                    Button(tr("Ghim", "Pin")) { onPin(strokes) }
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
-                }
-
-                Button(tr("Lưu", "Save")) { onSave(strokes) }
+                    Button(action: { onPin(strokes) }) {
+                        Label(tr("Ghim", "Pin"), systemImage: "pin.fill")
+                            .font(.system(size: FS.caption, weight: .semibold))
+                            .fixedSize()
+                    }
                     .buttonStyle(.bordered)
                     .controlSize(.small)
+                    .fixedSize()
+                    .help(tr("Ghim ảnh nổi trên màn hình", "Pin floating on screen"))
+                }
 
-                Button(tr("Copy", "Copy")) { onCopy(strokes) }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.small)
+                Button(action: { onSave(strokes) }) {
+                    Label(tr("Lưu", "Save"), systemImage: "square.and.arrow.down")
+                        .font(.system(size: FS.caption, weight: .semibold))
+                        .fixedSize()
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .fixedSize()
+                .help(tr("Lưu ảnh PNG vào thư mục Downloads", "Save PNG to Downloads"))
+
+                Button(action: { onCopy(strokes) }) {
+                    Label(tr("Chép", "Copy"), systemImage: "doc.on.doc")
+                        .font(.system(size: FS.caption, weight: .semibold))
+                        .fixedSize()
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.small)
+                .fixedSize()
+                .help(tr("Chép ảnh vào Clipboard", "Copy to Clipboard"))
 
                 Button(action: onClose) {
                     Image(systemName: "xmark")
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
+                .fixedSize()
+                .help(tr("Đóng cửa sổ chú thích", "Close"))
             }
             .padding(10)
             .background(Color(nsColor: .windowBackgroundColor))
@@ -249,7 +269,7 @@ public struct ScreenshotAnnotationView: View {
                 }
             }
         }
-        .frame(minWidth: 620, minHeight: 440)
+        .frame(minWidth: 840, minHeight: 480)
     }
 
     private func commitPendingText() {

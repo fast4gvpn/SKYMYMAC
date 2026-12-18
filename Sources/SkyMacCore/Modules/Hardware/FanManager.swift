@@ -32,6 +32,8 @@ public final class FanManager: ObservableObject, SkyModule {
 
     private var pollTimer: Timer?
     private var debounceWork: DispatchWorkItem?
+    private var sleepObserver: NSObjectProtocol?
+    private let fanQueue = DispatchQueue(label: "com.skymymac.fan.smc", qos: .userInitiated)
     private var isPopoverVisible = false
 
     private init() {
@@ -43,9 +45,11 @@ public final class FanManager: ObservableObject, SkyModule {
         refreshStatic()
         refreshTelemetry()
         let nc = NSWorkspace.shared.notificationCenter
-        nc.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { [weak self] _ in
-            Task { @MainActor [weak self] in
-                self?.setSystemMode()
+        if sleepObserver == nil {
+            sleepObserver = nc.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    self?.setSystemMode()
+                }
             }
         }
     }
@@ -53,8 +57,12 @@ public final class FanManager: ObservableObject, SkyModule {
     public func stop() {
         pollTimer?.invalidate()
         pollTimer = nil
+        if let obs = sleepObserver {
+            NSWorkspace.shared.notificationCenter.removeObserver(obs)
+            sleepObserver = nil
+        }
         if isAvailable && mode != .system {
-            _ = PrivilegedHelper.runPowerCommand(["fan-auto", "0"])
+            _ = PrivilegedHelper.runPowerCommand(["fan-auto", "all"])
         }
     }
 
@@ -68,11 +76,8 @@ public final class FanManager: ObservableObject, SkyModule {
         mode = .system
         errorMessage = nil
         guard isAvailable, PrivilegedHelper.isInstalled else { return }
-        let count = fanCount
-        DispatchQueue.global(qos: .userInitiated).async {
-            for i in 0..<count {
-                _ = PrivilegedHelper.runPowerCommand(["fan-auto", "\(i)"])
-            }
+        fanQueue.async {
+            _ = PrivilegedHelper.runPowerCommand(["fan-auto", "all"])
             Task { @MainActor [weak self] in
                 self?.refreshTelemetry()
             }
@@ -115,6 +120,10 @@ public final class FanManager: ObservableObject, SkyModule {
             errorMessage = tr("Nhiệt độ ≥ 90°C — quạt đang ở chế độ tự động an toàn.", "Temp ≥ 90°C — thermal safety lock active.")
             return
         }
+        guard cpuTempC != nil else {
+            errorMessage = tr("Không đọc được cảm biến nhiệt độ — giữ chế độ quạt hệ thống để bảo vệ phần cứng.", "Thermal sensor unavailable — keeping system fan control for safety.")
+            return
+        }
 
         let clampedRPM = Int(min(maxRPM, max(minRPM, (maxRPM * pct / 100.0).rounded())))
         self.mode = newMode
@@ -124,7 +133,7 @@ public final class FanManager: ObservableObject, SkyModule {
         syncPolling()
 
         let count = fanCount
-        DispatchQueue.global(qos: .userInitiated).async {
+        fanQueue.async {
             var lastErr: String?
             for i in 0..<count {
                 let res = PrivilegedHelper.runPowerCommand(["fan-set", "\(i)", "\(clampedRPM)"])
@@ -154,7 +163,7 @@ public final class FanManager: ObservableObject, SkyModule {
     }
 
     public func refreshTelemetry() {
-        cpuTempC = SMCClient.shared.readAverageCPUTemperature()
+        cpuTempC = SMCClient.shared.readMaxTemperature() ?? SMCClient.shared.readAverageCPUTemperature()
         if let temp = cpuTempC {
             if temp >= Self.safetyTempOn && mode != .system {
                 safetyTripped = true

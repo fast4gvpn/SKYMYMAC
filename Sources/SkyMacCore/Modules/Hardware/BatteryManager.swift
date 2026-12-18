@@ -18,13 +18,13 @@ public final class NativePowerUIClient {
         let selAlloc = NSSelectorFromString("alloc")
         guard cls.instancesRespond(to: selInit), cls.responds(to: selAlloc) else { return }
 
-        typealias AllocFn = @convention(c) (AnyClass, Selector) -> AnyObject
+        typealias AllocFn = @convention(c) (AnyClass, Selector) -> UnsafeMutableRawPointer?
         let allocFn = unsafeBitCast(cls.method(for: selAlloc), to: AllocFn.self)
-        let uninit = allocFn(cls, selAlloc)
+        guard let rawAlloc = allocFn(cls, selAlloc) else { return }
 
-        typealias InitFn = @convention(c) (AnyObject, Selector, NSString) -> AnyObject
+        typealias InitFn = @convention(c) (UnsafeMutableRawPointer, Selector, NSString) -> Unmanaged<AnyObject>?
         let initFn = unsafeBitCast(cls.instanceMethod(for: selInit), to: InitFn.self)
-        let client = initFn(uninit, selInit, "SkyMyMac" as NSString) as? NSObject
+        let client = initFn(rawAlloc, selInit, "SkyMyMac" as NSString)?.takeRetainedValue() as? NSObject
         self.clientInstance = client
 
         let selSupported = NSSelectorFromString("isMCLSupported")
@@ -187,6 +187,7 @@ public final class BatteryManager: ObservableObject, SkyModule {
     private var powerSourceRunLoop: CFRunLoopSource?
     private var sleepObserver: NSObjectProtocol?
     private var wakeObserver: NSObjectProtocol?
+    private let smcQueue = DispatchQueue(label: "com.skymymac.battery.smc", qos: .userInitiated)
     private var isPopoverVisible = false
     private var isApplyingCommand = false
     private var lastCommandAppliedAt: Date = .distantPast
@@ -196,7 +197,7 @@ public final class BatteryManager: ObservableObject, SkyModule {
 
     private init() {
         self.isChargeLimitEnabled = UserDefaults.standard.bool(forKey: Keys.limitEnabled)
-        self.allowDischargeToLimit = UserDefaults.standard.object(forKey: Keys.allowDischarge) as? Bool ?? true
+        self.allowDischargeToLimit = UserDefaults.standard.object(forKey: Keys.allowDischarge) as? Bool ?? false
         self.autoPowerProfileEnabled = UserDefaults.standard.bool(forKey: Keys.autoPowerProfile)
         let savedLimit = UserDefaults.standard.integer(forKey: Keys.chargeLimit)
         self.chargeLimit = (60...100).contains(savedLimit) ? savedLimit : 80
@@ -224,12 +225,15 @@ public final class BatteryManager: ObservableObject, SkyModule {
         let nc = NSWorkspace.shared.notificationCenter
         if let s = sleepObserver { nc.removeObserver(s); sleepObserver = nil }
         if let w = wakeObserver { nc.removeObserver(w); wakeObserver = nil }
+        if NativePowerUIClient.shared.isSupported {
+            _ = NativePowerUIClient.shared.disable()
+        }
         if PrivilegedHelper.isInstalled {
             if isDischargingToLimit {
                 _ = PrivilegedHelper.runPowerCommand(["discharge-off"])
             }
             if isChargeBlocked {
-                _ = PrivilegedHelper.runPowerCommand(["charge-on"])
+                _ = PrivilegedHelper.runPowerCommand(["charge-on", "100"])
             }
         }
     }
@@ -447,9 +451,9 @@ public final class BatteryManager: ObservableObject, SkyModule {
         case .noAction:
             return
         case .allowCharging:
-            let limitArg = chargeLimit
+            let limitArg = (isChargeLimitEnabled && !isTopUpActive) ? chargeLimit : 100
             isApplyingCommand = true
-            DispatchQueue.global(qos: .userInitiated).async {
+            smcQueue.async {
                 _ = PrivilegedHelper.runPowerCommand(["discharge-off"])
                 let res = PrivilegedHelper.runPowerCommand(["charge-on", "\(limitArg)"])
                 Task { @MainActor [weak self] in
@@ -466,7 +470,7 @@ public final class BatteryManager: ObservableObject, SkyModule {
             }
         case .blockCharging(let limit):
             isApplyingCommand = true
-            DispatchQueue.global(qos: .userInitiated).async {
+            smcQueue.async {
                 _ = PrivilegedHelper.runPowerCommand(["discharge-off"])
                 let res = PrivilegedHelper.runPowerCommand(["charge-off", "\(limit)"])
                 Task { @MainActor [weak self] in
@@ -483,7 +487,7 @@ public final class BatteryManager: ObservableObject, SkyModule {
             }
         case .startDischarge(let limit):
             isApplyingCommand = true
-            DispatchQueue.global(qos: .userInitiated).async {
+            smcQueue.async {
                 _ = PrivilegedHelper.runPowerCommand(["charge-off", "\(limit)"])
                 let res = PrivilegedHelper.runPowerCommand(["discharge-on"])
                 Task { @MainActor [weak self] in
@@ -513,7 +517,7 @@ public final class BatteryManager: ObservableObject, SkyModule {
             }
         case .stopDischargeAndBlock(let limit):
             isApplyingCommand = true
-            DispatchQueue.global(qos: .userInitiated).async {
+            smcQueue.async {
                 _ = PrivilegedHelper.runPowerCommand(["discharge-off"])
                 let res = PrivilegedHelper.runPowerCommand(["charge-off", "\(limit)"])
                 Task { @MainActor [weak self] in

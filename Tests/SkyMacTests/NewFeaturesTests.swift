@@ -90,11 +90,17 @@ struct NewFeaturesTests {
         #expect(AppUpdaterManager.isRemoteNewer(remote: "v1.2.9", local: "1.3.1") == false)
 
         let assets: [[String: Any]] = [
-            ["name": "SkyMyMac-Windows-x64.exe", "browser_download_url": "https://example.com/win.exe"],
-            ["name": "SkyMyMac-Windows-x64.zip", "browser_download_url": "https://example.com/win.zip"],
+            ["name": "SkyMyMac-Windows-x64.exe", "browser_download_url": "https://github.com/fast4gvpn/SKYMYMAC/releases/download/v2.2.2/win.exe"],
+            ["name": "SkyMyMac-Windows-x64.zip", "browser_download_url": "https://github.com/fast4gvpn/SKYMYMAC/releases/download/v2.2.2/win.zip"],
+            ["name": "SkyMyMac.zip", "browser_download_url": "https://github.com/fast4gvpn/SKYMYMAC/releases/download/v2.2.2/SkyMyMac.zip"]
+        ]
+        #expect(AppUpdaterManager.selectMacOSZipAssetURL(from: assets)?.absoluteString == "https://github.com/fast4gvpn/SKYMYMAC/releases/download/v2.2.2/SkyMyMac.zip")
+
+        // Untrusted non-GitHub hosts must be rejected
+        let evilAssets: [[String: Any]] = [
             ["name": "SkyMyMac.zip", "browser_download_url": "https://example.com/mac.zip"]
         ]
-        #expect(AppUpdaterManager.selectMacOSZipAssetURL(from: assets)?.absoluteString == "https://example.com/mac.zip")
+        #expect(AppUpdaterManager.selectMacOSZipAssetURL(from: evilAssets) == nil)
     }
 
     @Test
@@ -255,8 +261,8 @@ struct NewFeaturesTests {
         timer.cancel()
         #expect(timer.isActive == false)
         #expect(timer.remainingFormatted == "00:00")
-        #expect(PrivilegedHelper.ntfsMinVersion == 12)
-        #expect(PrivilegedHelper.adBlockMinVersion == 11)
+        #expect(PrivilegedHelper.ntfsMinVersion == 13)
+        #expect(PrivilegedHelper.adBlockMinVersion == 13)
         #expect(NTFSManager.extractWholeDiskBSD(from: "disk4s1") == "disk4")
         #expect(NTFSManager.extractWholeDiskBSD(from: "disk12s2") == "disk12")
         #expect(NTFSManager.extractWholeDiskBSD(from: "invalid") == nil)

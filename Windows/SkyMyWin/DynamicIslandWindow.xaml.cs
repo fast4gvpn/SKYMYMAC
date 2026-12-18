@@ -772,6 +772,16 @@ public partial class DynamicIslandWindow : Window
         }
     }
 
+    private void BtnAiClear_Click(object sender, RoutedEventArgs e)
+    {
+        TxtAiPrompt.Clear();
+        TxtAiReply.Clear();
+        AiReplyBox.Visibility = Visibility.Collapsed;
+        _aiAttachedImageJpeg = null;
+        _aiAttachedText = null;
+        TxtAiContextBadge.Visibility = Visibility.Collapsed;
+    }
+
     private void BtnAiReplace_Click(object sender, RoutedEventArgs e)
     {
         if (!string.IsNullOrEmpty(TxtAiReply.Text))

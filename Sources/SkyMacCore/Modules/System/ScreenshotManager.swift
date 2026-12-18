@@ -13,8 +13,16 @@ public final class ScreenshotManager: ObservableObject, SkyModule {
     private init() {}
     public func start() {}
     public func stop() {
-        editorWindow?.close()
+        closeEditorWindowSafely()
+    }
+
+    private func closeEditorWindowSafely() {
+        guard let win = editorWindow else { return }
         editorWindow = nil
+        DispatchQueue.main.async {
+            win.orderOut(nil)
+            win.close()
+        }
     }
 
     public func captureInteractiveToClipboard() {
@@ -38,10 +46,10 @@ public final class ScreenshotManager: ObservableObject, SkyModule {
     }
 
     public func openAnnotationEditor(for image: NSImage) {
-        editorWindow?.close()
+        closeEditorWindowSafely()
         let winSize = NSSize(
-            width: min(920, max(600, image.size.width * 0.7)),
-            height: min(680, max(440, image.size.height * 0.7 + 48))
+            width: min(1040, max(840, image.size.width * 0.75)),
+            height: min(720, max(480, image.size.height * 0.75 + 56))
         )
         let window = NSWindow(
             contentRect: NSRect(origin: .zero, size: winSize),
@@ -49,6 +57,8 @@ public final class ScreenshotManager: ObservableObject, SkyModule {
             backing: .buffered,
             defer: false
         )
+        window.isReleasedWhenClosed = false
+        window.minSize = NSSize(width: 840, height: 480)
         window.title = tr("Chú thích ảnh chụp — SkyMyMac", "Screenshot Annotator — SkyMyMac")
         let view = ScreenshotAnnotationView(
             image: image,
@@ -58,24 +68,23 @@ public final class ScreenshotManager: ObservableObject, SkyModule {
                 pb.clearContents()
                 pb.writeObjects([rendered])
                 ClipboardManager.shared.checkPasteboard()
-                self?.editorWindow?.close()
-                self?.editorWindow = nil
+                HUDToastManager.shared.show(icon: "doc.on.doc.fill", title: tr("Đã chép ảnh chú thích vào Clipboard", "Copied annotated screenshot"), tint: Tone.good)
+                self?.closeEditorWindowSafely()
             },
             onSave: { [weak self] strokes in
                 let rendered = Self.renderAnnotated(image: image, strokes: strokes)
-                Self.saveToDownloads(rendered)
-                self?.editorWindow?.close()
-                self?.editorWindow = nil
+                if let saved = Self.saveToDownloads(rendered) {
+                    HUDToastManager.shared.show(icon: "arrow.down.doc.fill", title: tr("Đã lưu ảnh vào Downloads", "Saved to Downloads"), subtitle: saved.lastPathComponent, tint: Tone.good)
+                }
+                self?.closeEditorWindowSafely()
             },
             onPin: { [weak self] strokes in
                 let rendered = Self.renderAnnotated(image: image, strokes: strokes)
                 PinScreenshotManager.shared.pinImage(rendered)
-                self?.editorWindow?.close()
-                self?.editorWindow = nil
+                self?.closeEditorWindowSafely()
             },
             onClose: { [weak self] in
-                self?.editorWindow?.close()
-                self?.editorWindow = nil
+                self?.closeEditorWindowSafely()
             }
         )
         window.contentViewController = NSHostingController(rootView: view)
@@ -87,6 +96,7 @@ public final class ScreenshotManager: ObservableObject, SkyModule {
 
     public static func renderAnnotated(image: NSImage, strokes: [AnnotationStroke]) -> NSImage {
         let size = image.size
+        guard size.width > 0, size.height > 0 else { return image }
         let result = NSImage(size: size)
         result.lockFocus()
         image.draw(in: NSRect(origin: .zero, size: size))
@@ -190,12 +200,19 @@ public final class ScreenshotManager: ObservableObject, SkyModule {
         return NSImage(cgImage: cg, size: rect.size)
     }
 
-    private static func saveToDownloads(_ image: NSImage) {
+    @discardableResult
+    private static func saveToDownloads(_ image: NSImage) -> URL? {
         guard let tiff = image.tiffRepresentation,
               let rep = NSBitmapImageRep(data: tiff),
               let png = rep.representation(using: .png, properties: [:]),
-              let downloads = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first else { return }
+              let downloads = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first else { return nil }
         let name = "SkyMyMac-\(Int(Date().timeIntervalSince1970)).png"
-        try? png.write(to: downloads.appendingPathComponent(name), options: .atomic)
+        let dest = downloads.appendingPathComponent(name)
+        do {
+            try png.write(to: dest, options: .atomic)
+            return dest
+        } catch {
+            return nil
+        }
     }
 }

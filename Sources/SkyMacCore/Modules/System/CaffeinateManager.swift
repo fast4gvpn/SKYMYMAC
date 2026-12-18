@@ -45,6 +45,7 @@ public final class CaffeinateManager: ObservableObject, SkyModule {
     private var assertionID: IOPMAssertionID = 0
     private var smartAssertionID: IOPMAssertionID = 0
     private var countdownTimer: Timer?
+    private var endDate: Date?
     private var smartTimer: Timer?
     private var idleCoolDownCount: Int = 0
 
@@ -60,6 +61,17 @@ public final class CaffeinateManager: ObservableObject, SkyModule {
         smartTimer?.invalidate()
         smartTimer = nil
         releaseSmartAssertion()
+    }
+
+    public func didWake(sleepDuration: TimeInterval) {
+        guard isActive, selectedDuration != .indefinite, let end = endDate else { return }
+        let rem = Int(ceil(end.timeIntervalSinceNow))
+        if rem <= 0 {
+            disable()
+        } else {
+            remainingSeconds = rem
+            updateRemainingFormatted()
+        }
     }
 
     public func toggle() {
@@ -88,6 +100,7 @@ public final class CaffeinateManager: ObservableObject, SkyModule {
 
         isActive = true
         remainingSeconds = duration.rawValue
+        endDate = (duration == .indefinite) ? nil : Date().addingTimeInterval(TimeInterval(duration.rawValue))
         updateRemainingFormatted()
 
         countdownTimer?.invalidate()
@@ -106,6 +119,7 @@ public final class CaffeinateManager: ObservableObject, SkyModule {
     public func disable() {
         countdownTimer?.invalidate()
         countdownTimer = nil
+        endDate = nil
         if assertionID != 0 {
             IOPMAssertionRelease(assertionID)
             assertionID = 0
@@ -123,10 +137,13 @@ public final class CaffeinateManager: ObservableObject, SkyModule {
     }
 
     private func tick() {
-        guard isActive, selectedDuration != .indefinite else { return }
-        if remainingSeconds > 1 {
-            remainingSeconds -= 1
-            updateRemainingFormatted()
+        guard isActive, selectedDuration != .indefinite, let end = endDate else { return }
+        let rem = Int(ceil(end.timeIntervalSinceNow))
+        if rem > 0 {
+            if remainingSeconds != rem {
+                remainingSeconds = rem
+                updateRemainingFormatted()
+            }
         } else {
             disable()
         }

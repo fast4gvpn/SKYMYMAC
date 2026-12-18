@@ -1,0 +1,84 @@
+<Window x:Class="SkyMyWin.CameraRawReminderWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Camera Raw XMP Reminder"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        Background="Transparent"
+        Topmost="True"
+        ShowInTaskbar="False"
+        ShowActivated="False"
+        ResizeMode="NoResize"
+        Width="372" Height="124">
+    <Border CornerRadius="14"
+            BorderThickness="1.2"
+            BorderBrush="#CC38BDF8"
+            Padding="14,11"
+            Margin="6">
+        <Border.Background>
+            <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                <GradientStop Color="#F4131722" Offset="0"/>
+                <GradientStop Color="#F01A2233" Offset="1"/>
+            </LinearGradientBrush>
+        </Border.Background>
+        <Border.Effect>
+            <DropShadowEffect Color="#0A84FF" BlurRadius="16" ShadowDepth="0" Opacity="0.38"/>
+        </Border.Effect>
+
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+            </Grid.RowDefinitions>
+
+            <TextBlock x:Name="TxtTitle"
+                       Grid.Row="0"
+                       Text="📸 Nhắc lưu màu Camera Raw (3 phút)"
+                       Foreground="#F8FAFC"
+                       FontWeight="Bold"
+                       FontSize="13"/>
+
+            <TextBlock x:Name="TxtSubtitle"
+                       Grid.Row="1"
+                       Text="Bấm để lưu XMP không cần Done — hoặc nhấn Alt+Shift+S bất cứ lúc nào."
+                       Foreground="#B4C0D0"
+                       FontSize="10.8"
+                       TextWrapping="Wrap"
+                       Margin="0,3,0,8"/>
+
+            <StackPanel Grid.Row="2" Orientation="Horizontal" VerticalAlignment="Bottom">
+                <Button x:Name="BtnSaveAll"
+                        Content="Lưu tất cả (Alt+Shift+S)"
+                        Background="#0A84FF"
+                        Foreground="White"
+                        BorderThickness="0"
+                        Padding="10,5"
+                        FontSize="11"
+                        FontWeight="SemiBold"
+                        Cursor="Hand"
+                        Margin="0,0,6,0"
+                        Click="BtnSaveAll_Click"/>
+                <Button Content="Chỉ ảnh này"
+                        Background="#242C3D"
+                        Foreground="#E4E7EC"
+                        BorderBrush="#3B4760"
+                        BorderThickness="1"
+                        Padding="9,5"
+                        FontSize="11"
+                        Cursor="Hand"
+                        Margin="0,0,6,0"
+                        Click="BtnSaveCurrent_Click"/>
+                <Button Content="Để sau"
+                        Background="#1E2433"
+                        Foreground="#98A2B3"
+                        BorderBrush="#313B50"
+                        BorderThickness="1"
+                        Padding="9,5"
+                        FontSize="11"
+                        Cursor="Hand"
+                        Click="BtnSnooze_Click"/>
+            </StackPanel>
+        </Grid>
+    </Border>
+</Window>

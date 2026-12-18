@@ -1,5 +1,35 @@
 #import <Foundation/Foundation.h>
+#import <CoreGraphics/CoreGraphics.h>
+#import <ImageIO/ImageIO.h>
 #import <dlfcn.h>
+#import <unistd.h>
+
+static NSData *compress_artwork_thumbnail(NSData *rawData) {
+    if (!rawData || rawData.length == 0) return nil;
+    if (rawData.length <= 48 * 1024) return rawData;
+    CGImageSourceRef src = CGImageSourceCreateWithData((__bridge CFDataRef)rawData, NULL);
+    if (!src) return (rawData.length <= 128 * 1024) ? rawData : nil;
+    NSDictionary *thumbOpts = @{
+        (id)kCGImageSourceCreateThumbnailFromImageAlways: @YES,
+        (id)kCGImageSourceThumbnailMaxPixelSize: @256,
+        (id)kCGImageSourceCreateThumbnailWithTransform: @YES
+    };
+    CGImageRef thumb = CGImageSourceCreateThumbnailAtIndex(src, 0, (__bridge CFDictionaryRef)thumbOpts);
+    CFRelease(src);
+    if (!thumb) return (rawData.length <= 128 * 1024) ? rawData : nil;
+
+    NSMutableData *jpegOut = [NSMutableData data];
+    CGImageDestinationRef dst = CGImageDestinationCreateWithData((__bridge CFMutableDataRef)jpegOut, CFSTR("public.jpeg"), 1, NULL);
+    if (dst) {
+        NSDictionary *encOpts = @{ (id)kCGImageDestinationLossyCompressionQuality: @0.72 };
+        CGImageDestinationAddImage(dst, thumb, (__bridge CFDictionaryRef)encOpts);
+        CGImageDestinationFinalize(dst);
+        CFRelease(dst);
+    }
+    CGImageRelease(thumb);
+    if (jpegOut.length > 0 && jpegOut.length <= 128 * 1024) return jpegOut;
+    return nil;
+}
 
 static void emit_now_playing_json(void *mrHandle) {
     if (!mrHandle) { printf("{}\n"); fflush(stdout); return; }
@@ -38,7 +68,10 @@ static void emit_now_playing_json(void *mrHandle) {
 
     NSData *art = captured[@"kMRMediaRemoteNowPlayingInfoArtworkData"];
     if ([art isKindOfClass:[NSData class]] && art.length > 0) {
-        out[@"artworkBase64"] = [art base64EncodedStringWithOptions:0];
+        NSData *compact = compress_artwork_thumbnail(art);
+        if (compact.length > 0) {
+            out[@"artworkBase64"] = [compact base64EncodedStringWithOptions:0];
+        }
     }
 
     NSData *json = [NSJSONSerialization dataWithJSONObject:out options:0 error:nil];
@@ -103,6 +136,18 @@ void sky_stream_now_playing(void) {
             [dnc addObserverForName:name object:nil queue:nil usingBlock:^(__unused NSNotification *n) {
                 scheduleEmit();
             }];
+        }
+
+        // Exit cleanly if parent SkyMyMac process exits or crashes (prevents orphan perl processes)
+        pid_t parentPid = getppid();
+        if (parentPid > 1) {
+            dispatch_source_t parentWatch = dispatch_source_create(DISPATCH_SOURCE_TYPE_PROC, (uintptr_t)parentPid, DISPATCH_PROC_EXIT, dispatch_get_global_queue(QOS_CLASS_UTILITY, 0));
+            if (parentWatch) {
+                dispatch_source_set_event_handler(parentWatch, ^{
+                    _exit(0);
+                });
+                dispatch_resume(parentWatch);
+            }
         }
 
         CFRunLoopRun();

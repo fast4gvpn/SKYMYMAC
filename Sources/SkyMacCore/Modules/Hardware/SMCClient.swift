@@ -92,11 +92,23 @@ public final class SMCClient: @unchecked Sendable {
 
     /// Reads valid Apple Silicon (M1 / M2 / M3 / M4) CPU/SoC temperature average (°C) from SMC sensor keys.
     public func readAverageCPUTemperature() -> Double? {
+        let readings = readValidSoCTemperatures()
+        guard !readings.isEmpty else { return nil }
+        return readings.reduce(0, +) / Double(readings.count)
+    }
+
+    /// Reads the hottest valid CPU/GPU/SoC sensor reading (°C) for conservative thermal safety.
+    public func readMaxTemperature() -> Double? {
+        readValidSoCTemperatures().max()
+    }
+
+    private func readValidSoCTemperatures() -> [Double] {
         let candidateKeys = [
-            // M1 / M1 Pro / Max / Ultra
+            // M1 / M1 Pro / Max / Ultra CPU & GPU
             "Tp09", "Tp0T", "Tp01", "Tp05", "Tp0D", "Tp0H", "Tp0L", "Tp0P", "Tp0X", "Tp0b", "Te05", "Te0L", "Te0P", "Te0S",
-            // M2 / M2 Pro / Max / Ultra
-            "Tp1h", "Tp1t", "Tp1p", "Tp1l", "Tp0f", "Tp0j",
+            "Tg05", "Tg0D", "Tg0L", "Tg0T",
+            // M2 / M2 Pro / Max / Ultra CPU & GPU
+            "Tp1h", "Tp1t", "Tp1p", "Tp1l", "Tp0f", "Tp0j", "Tg0f", "Tg0j",
             // M3 / M4 / Pro / Max
             "Tf04", "Tf09", "Tf0A", "Tf0B", "Tf0D", "Tf0E", "Tf44", "Tf49", "Tf4A", "Tf4B", "Tf4D", "Tf4E", "TW0P"
         ]
@@ -106,7 +118,6 @@ public final class SMCClient: @unchecked Sendable {
                 readings.append(temp)
             }
         }
-        guard !readings.isEmpty else { return nil }
-        return readings.reduce(0, +) / Double(readings.count)
+        return readings
     }
 }

@@ -63,6 +63,7 @@ public struct ShortcutBinding: Codable, Equatable, Hashable, Sendable {
 
 public enum ShortcutAction: String, CaseIterable, Codable, Identifiable, Sendable {
     case clipboard, switchWindows, screenshot, pinScreenshot, ocrCapture, ocrTranslate, colorPicker, screenRecord
+    case cameraRawSaveXMP
     case dropShelf, micMute, mouseBoostMenu, mouseBoostArchive, cleanKeyboard
     case toggleVietnamese, menuBarHider, restorePrimaryDisplay
     case leftHalf, rightHalf, topHalf, bottomHalf, maximize, center, restoreWindow
@@ -82,6 +83,7 @@ public enum ShortcutAction: String, CaseIterable, Codable, Identifiable, Sendabl
         case .ocrTranslate: return tr("Quét ảnh & Dịch sang Tiếng Việt", "OCR & Translate")
         case .colorPicker: return tr("Chấm mã màu màn hình (#HEX)", "Pixel Color Picker (#HEX)")
         case .screenRecord: return tr("Quay màn hình .MP4", "Record Screen .MP4")
+        case .cameraRawSaveXMP: return tr("Lưu XMP Camera Raw (không cần Done)", "Save Camera Raw XMP (No Done)")
         case .dropShelf: return tr("Mở Khay kéo-thả (Drop Shelf)", "Toggle Drop Shelf")
         case .micMute: return tr("Tắt/Bật Micro toàn cục", "Toggle Global Mic Mute")
         case .mouseBoostMenu: return tr("Menu Chuột phải Finder (MouseBoost)", "Finder MouseBoost Menu")
@@ -119,6 +121,7 @@ public enum ShortcutAction: String, CaseIterable, Codable, Identifiable, Sendabl
         case .ocrTranslate: return [.init(31, [.maskAlternate, .maskShift])] // ⌥⇧O
         case .colorPicker: return [.init(35, [.maskCommand, .maskShift])] // ⌘⇧P
         case .screenRecord: return [.init(15, [.maskCommand, .maskShift])] // ⌘⇧R
+        case .cameraRawSaveXMP: return [.init(1, [.maskAlternate, .maskShift])] // ⌥⇧S
         case .dropShelf: return [.init(2, cs)] // ⌃⇧D
         case .micMute: return [.init(46, cs)] // ⌃⇧M
         case .mouseBoostMenu: return [.init(3, cs)] // ⌃⇧F

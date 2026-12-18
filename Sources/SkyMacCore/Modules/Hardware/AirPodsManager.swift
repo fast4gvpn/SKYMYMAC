@@ -259,7 +259,7 @@ public final class AirPodsManager: NSObject, ObservableObject, SkyModule, @preco
             if !hasSentLocalListeningWrite,
                let rawMode = readListeningMode(device),
                let parsed = AirPodsListeningMode(rawValue: rawMode) {
-                setConfirmedMode(parsed)
+                setConfirmedMode(parsed, updatePreferred: !lockModeEnabled)
 
                 if lockModeEnabled && parsed != preferredMode && Date().timeIntervalSince(lastForcedApplyAt) >= 2.0 {
                     lastForcedApplyAt = Date()
@@ -277,9 +277,11 @@ public final class AirPodsManager: NSObject, ObservableObject, SkyModule, @preco
         }
     }
 
-    private func setConfirmedMode(_ mode: AirPodsListeningMode) {
+    private func setConfirmedMode(_ mode: AirPodsListeningMode, updatePreferred: Bool = true) {
         currentMode = mode
-        preferredMode = mode
+        if updatePreferred {
+            preferredMode = mode
+        }
         UserDefaults.standard.set(Int(mode.rawValue), forKey: Keys.cachedMode)
     }
 
@@ -682,14 +684,15 @@ public final class AirPodsManager: NSObject, ObservableObject, SkyModule, @preco
     }
 
     private func applySingleEarMute(_ mode: AirPodsAudioChannelMode) {
-        let outID = connectedAudioDeviceID != 0 ? connectedAudioDeviceID : currentDefaultOutputDeviceID()
-        guard outID != 0 else { return }
+        // Never modify MacBook built-in speakers when AirPods are disconnected
+        guard hasConnectedAirPods, connectedAudioDeviceID != 0 else { return }
+        let outID = connectedAudioDeviceID
 
-        let currentMaxVol = max(
-            readChannelVolume(deviceID: outID, channel: 0) ?? 0,
-            max(readChannelVolume(deviceID: outID, channel: 1) ?? 0.65, readChannelVolume(deviceID: outID, channel: 2) ?? 0.65)
-        )
-        let restoredVol = max(0.35, currentMaxVol)
+        let ch0 = readChannelVolume(deviceID: outID, channel: 0) ?? 0
+        let ch1 = readChannelVolume(deviceID: outID, channel: 1) ?? 0
+        let ch2 = readChannelVolume(deviceID: outID, channel: 2) ?? 0
+        let currentMaxVol = max(ch0, max(ch1, ch2))
+        let restoredVol: Float = currentMaxVol > 0.01 ? currentMaxVol : 0.5
 
         switch mode {
         case .both:

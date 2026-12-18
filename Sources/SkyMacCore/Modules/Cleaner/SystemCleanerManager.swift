@@ -168,9 +168,30 @@ public final class SystemCleanerManager: ObservableObject, SkyModule {
     @Published public var folderSpaceRoot: URL = FileManager.default.homeDirectoryForCurrentUser
     public var onModalPanelStateChange: ((Bool) -> Void)?
 
+    private final class AtomicTokenBox: @unchecked Sendable {
+        private let lock = NSLock()
+        private var token: UUID?
+        func set(_ value: UUID?) {
+            lock.lock(); defer { lock.unlock() }
+            token = value
+        }
+        func matches(_ value: UUID) -> Bool {
+            lock.lock(); defer { lock.unlock() }
+            return token == value
+        }
+    }
+
     private let homeDirectory: URL
     private let trashItemOperation: @Sendable (URL) throws -> Void
-    private var largeFileScanToken: UUID?
+    private let largeFileScanTokenBox = AtomicTokenBox()
+
+    private nonisolated func setLargeFileScanToken(_ token: UUID?) {
+        largeFileScanTokenBox.set(token)
+    }
+
+    private nonisolated func isLargeFileScanActive(_ token: UUID) -> Bool {
+        largeFileScanTokenBox.matches(token)
+    }
 
     public init(
         homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser,
@@ -212,24 +233,18 @@ public final class SystemCleanerManager: ObservableObject, SkyModule {
                 home.appendingPathComponent("Library/Application Support/Adobe/Common/Peak Files")
             ]),
             ("logs", "doc.text.magnifyingglass", true, [
-                home.appendingPathComponent("Library/Logs"),
-                home.appendingPathComponent("Library/Logs/DiagnosticReports")
+                home.appendingPathComponent("Library/Logs")
             ]),
-            ("trash", "trash", true, [home.appendingPathComponent(".Trash")]),
+            ("trash", "trash", false, [home.appendingPathComponent(".Trash")]),
             ("developer", "hammer", true, [
                 home.appendingPathComponent("Library/Developer/Xcode/DerivedData"),
                 home.appendingPathComponent("Library/Developer/CoreSimulator/Caches")
             ]),
             ("dev_cache", "shippingbox", true, [
                 home.appendingPathComponent(".npm/_cacache"),
-                home.appendingPathComponent("Library/Caches/pip"),
                 home.appendingPathComponent(".cache/uv"),
-                home.appendingPathComponent("Library/Caches/CocoaPods"),
                 home.appendingPathComponent(".gradle/caches"),
-                home.appendingPathComponent(".cargo/registry/cache"),
-                home.appendingPathComponent("Library/Caches/Yarn"),
-                home.appendingPathComponent("Library/Caches/Homebrew"),
-                home.appendingPathComponent("Library/pnpm/store")
+                home.appendingPathComponent(".cargo/registry/cache")
             ]),
             ("ai_models", "cpu", false, [
                 home.appendingPathComponent(".cache/huggingface/hub"),
@@ -278,8 +293,10 @@ public final class SystemCleanerManager: ObservableObject, SkyModule {
         guard !selected.isEmpty else { return }
 
         isCleaningJunk = true
+        let trash = trashItemOperation
         DispatchQueue.global(qos: .userInitiated).async {
             var freedBytes: Int64 = 0
+            var failedCount = 0
             let fm = FileManager.default
             for cat in selected {
                 for dirURL in cat.directoryURLs {
@@ -297,20 +314,27 @@ public final class SystemCleanerManager: ObservableObject, SkyModule {
                         if cat.id == "trash" {
                             if (try? fm.removeItem(at: child)) != nil {
                                 freedBytes += size
+                            } else {
+                                failedCount += 1
                             }
                         } else {
-                            if (try? fm.trashItem(at: child, resultingItemURL: nil)) != nil {
+                            // Never silently fall back to permanent fm.removeItem if trashing fails.
+                            if (try? trash(child)) != nil {
                                 freedBytes += size
-                            } else if (try? fm.removeItem(at: child)) != nil {
-                                freedBytes += size
+                            } else {
+                                failedCount += 1
                             }
                         }
                     }
                 }
             }
+            let skipped = failedCount
             Task { @MainActor [weak self] in
                 self?.isCleaningJunk = false
-                self?.lastCleanMessage = tr("Đã giải phóng ", "Freed ") + Self.formatBytes(freedBytes)
+                let base = tr("Đã giải phóng ", "Freed ") + Self.formatBytes(freedBytes)
+                self?.lastCleanMessage = skipped == 0
+                    ? base
+                    : base + tr(" (bỏ qua \(skipped) mục đang bị khoá).", " (skipped \(skipped) locked item(s)).")
                 self?.scanJunk()
             }
         }
@@ -379,22 +403,26 @@ public final class SystemCleanerManager: ObservableObject, SkyModule {
     }
 
     public func deleteLeftover(for app: InstalledAppItem, item: LeftoverFileItem) {
+        let trash = trashItemOperation
         DispatchQueue.global(qos: .userInitiated).async {
-            let fm = FileManager.default
-            var ok = false
-            if (try? fm.trashItem(at: item.url, resultingItemURL: nil)) != nil {
-                ok = true
-            } else if (try? fm.removeItem(at: item.url)) != nil {
-                ok = true
+            var errorText: String?
+            do {
+                try trash(item.url)
+            } catch {
+                errorText = error.localizedDescription
             }
             Task { @MainActor [weak self] in
-                guard let self, ok else { return }
+                guard let self else { return }
+                if let err = errorText {
+                    self.lastCleanMessage = tr("Không thể đưa \(item.url.lastPathComponent) vào Thùng rác: ", "Could not trash \(item.url.lastPathComponent): ") + err
+                    return
+                }
                 if let aIdx = self.installedApps.firstIndex(where: { $0.id == app.id }) {
                     self.installedApps[aIdx].leftovers.removeAll { $0.id == item.id }
                 }
                 self.lastCleanMessage = tr(
-                    "Đã xoá \(item.url.lastPathComponent) (\(item.sizeFormatted)).",
-                    "Deleted \(item.url.lastPathComponent) (\(item.sizeFormatted))."
+                    "Đã đưa \(item.url.lastPathComponent) (\(item.sizeFormatted)) vào Thùng rác.",
+                    "Moved \(item.url.lastPathComponent) (\(item.sizeFormatted)) to Trash."
                 )
             }
         }
@@ -403,30 +431,48 @@ public final class SystemCleanerManager: ObservableObject, SkyModule {
     public func cleanSelectedLeftovers(for app: InstalledAppItem) {
         let selected = app.leftovers.filter(\.isSelected)
         guard !selected.isEmpty else { return }
+        let trash = trashItemOperation
         DispatchQueue.global(qos: .userInitiated).async {
-            let fm = FileManager.default
             var freed: Int64 = 0
             var removedIDs = Set<UUID>()
+            var failed = 0
             for item in selected {
-                if (try? fm.trashItem(at: item.url, resultingItemURL: nil)) != nil || (try? fm.removeItem(at: item.url)) != nil {
+                if (try? trash(item.url)) != nil {
                     freed += item.sizeBytes
                     removedIDs.insert(item.id)
+                } else {
+                    failed += 1
                 }
             }
+            let failedCount = failed
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 if let aIdx = self.installedApps.firstIndex(where: { $0.id == app.id }) {
                     self.installedApps[aIdx].leftovers.removeAll { removedIDs.contains($0.id) }
                 }
-                self.lastCleanMessage = tr(
-                    "Đã dọn \(Self.formatBytes(freed)) rác của \(app.name).",
-                    "Cleaned \(Self.formatBytes(freed)) leftovers for \(app.name)."
+                let base = tr(
+                    "Đã đưa \(Self.formatBytes(freed)) rác của \(app.name) vào Thùng rác.",
+                    "Moved \(Self.formatBytes(freed)) leftovers for \(app.name) to Trash."
                 )
+                self.lastCleanMessage = failedCount == 0
+                    ? base
+                    : base + tr(" (\(failedCount) mục không xoá được).", " (\(failedCount) item(s) could not be trashed).")
             }
         }
     }
 
     public func uninstallApp(_ app: InstalledAppItem) {
+        if let selfBundle = Bundle.main.bundleIdentifier,
+           !selfBundle.isEmpty,
+           app.bundleID.caseInsensitiveCompare(selfBundle) == .orderedSame {
+            lastCleanMessage = tr("Không thể tự gỡ SkyMyMac khi ứng dụng đang chạy.", "Cannot uninstall SkyMyMac while it is running.")
+            return
+        }
+        if !app.bundleID.isEmpty,
+           !NSRunningApplication.runningApplications(withBundleIdentifier: app.bundleID).isEmpty {
+            lastCleanMessage = tr("Hãy thoát ứng dụng \(app.name) trước khi gỡ để tránh lỗi dữ liệu.", "Please quit \(app.name) before uninstalling.")
+            return
+        }
         let trash = trashItemOperation
         DispatchQueue.global(qos: .userInitiated).async {
             // Do not remove user data if the application itself could not be removed.
@@ -529,7 +575,7 @@ public final class SystemCleanerManager: ObservableObject, SkyModule {
     }
 
     public func cancelLargeFileScan() {
-        largeFileScanToken = nil
+        setLargeFileScanToken(nil)
         isScanningLargeFiles = false
         largeFileScanNote = tr("Đã dừng quét (hiển thị các tệp đã tìm thấy).", "Scan stopped (showing files found so far).")
     }
@@ -537,7 +583,7 @@ public final class SystemCleanerManager: ObservableObject, SkyModule {
     public func scanLargeFiles(directories: [URL]? = nil) {
         guard !isScanningLargeFiles else { return }
         let token = UUID()
-        largeFileScanToken = token
+        setLargeFileScanToken(token)
         isScanningLargeFiles = true
         largeFileScannedCount = 0
         largeFileScanNote = nil
@@ -577,10 +623,7 @@ public final class SystemCleanerManager: ObservableObject, SkyModule {
 
                 for case let fileURL as URL in enumerator {
                     if scanned % 250 == 0 {
-                        let cancelled = DispatchQueue.main.sync { [weak self] in
-                            self?.largeFileScanToken != token
-                        }
-                        if cancelled { break outer }
+                        guard let self, self.isLargeFileScanActive(token) else { break outer }
                     }
 
                     scanned += 1
@@ -622,7 +665,7 @@ public final class SystemCleanerManager: ObservableObject, SkyModule {
                         let snapshotCount = scanned
                         let snapshotItems = topItems.sorted { $0.sizeBytes > $1.sizeBytes }.prefix(maxResults)
                         DispatchQueue.main.async { [weak self] in
-                            guard let self, self.largeFileScanToken == token else { return }
+                            guard let self, self.isLargeFileScanActive(token) else { return }
                             self.largeFileScannedCount = snapshotCount
                             self.largeFiles = Array(snapshotItems)
                         }
@@ -635,8 +678,8 @@ public final class SystemCleanerManager: ObservableObject, SkyModule {
             let finalScanned = scanned
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
-                if self.largeFileScanToken == token {
-                    self.largeFileScanToken = nil
+                if self.isLargeFileScanActive(token) {
+                    self.setLargeFileScanToken(nil)
                     self.largeFiles = finalItems
                     self.largeFileScannedCount = finalScanned
                     self.isScanningLargeFiles = false
@@ -771,27 +814,59 @@ public final class SystemCleanerManager: ObservableObject, SkyModule {
     }
 
     public func trashAllExtraDuplicates() {
-        var trashed = 0
-        var freed: Int64 = 0
-        for group in duplicateGroups {
-            for extra in group.files.dropFirst() {
-                if (try? trashItemOperation(extra)) != nil {
-                    trashed += 1
-                    freed += group.fileSize
+        let snapshot = duplicateGroups
+        guard !snapshot.isEmpty else { return }
+        let trash = trashItemOperation
+        DispatchQueue.global(qos: .userInitiated).async {
+            var trashed = 0
+            var failed = 0
+            var freed: Int64 = 0
+            var remainingGroups: [DuplicateGroupItem] = []
+
+            for group in snapshot {
+                var keptFiles: [URL] = []
+                if let first = group.files.first {
+                    keptFiles.append(first)
+                }
+                for extra in group.files.dropFirst() {
+                    if (try? trash(extra)) != nil {
+                        trashed += 1
+                        freed += group.fileSize
+                    } else {
+                        failed += 1
+                        keptFiles.append(extra)
+                    }
+                }
+                if keptFiles.count >= 2 {
+                    var updated = group
+                    updated.files = keptFiles
+                    remainingGroups.append(updated)
                 }
             }
+
+            let finalTrashed = trashed
+            let finalFailed = failed
+            let finalFreed = freed
+            let finalRemaining = remainingGroups
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.duplicateGroups = finalRemaining
+                let base = tr(
+                    "Đã đưa \(finalTrashed) bản trùng vào Thùng rác (giải phóng \(Self.formatBytes(finalFreed))).",
+                    "Trashed \(finalTrashed) duplicate(s) (freed \(Self.formatBytes(finalFreed)))."
+                )
+                self.lastCleanMessage = finalFailed == 0
+                    ? base
+                    : base + tr(" (\(finalFailed) tệp không xoá được).", " (\(finalFailed) item(s) could not be trashed).")
+            }
         }
-        duplicateGroups.removeAll()
-        lastCleanMessage = tr(
-            "Đã đưa \(trashed) bản trùng vào Thùng rác (giải phóng \(Self.formatBytes(freed))).",
-            "Trashed \(trashed) duplicate(s) (freed \(Self.formatBytes(freed)))."
-        )
     }
 
     /// Groups exact duplicate files inside `directory` by file size + SHA-256 hash.
+    /// Skips hardlinks sharing the same underlying file resource identifier (inode).
     public nonisolated static func findDuplicateGroups(in directory: URL, minBytes: Int64 = 1024) -> [DuplicateGroupItem] {
         let fm = FileManager.default
-        let keys: [URLResourceKey] = [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey]
+        let keys: [URLResourceKey] = [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey, .fileResourceIdentifierKey]
         guard let enumerator = fm.enumerator(
             at: directory,
             includingPropertiesForKeys: keys,
@@ -799,6 +874,8 @@ public final class SystemCleanerManager: ObservableObject, SkyModule {
         ) else { return [] }
 
         var bySize: [Int64: [URL]] = [:]
+        var seenInodes: [NSObject] = []
+        var seenInodeHashes = Set<Int>()
         var scanned = 0
         for case let fileURL as URL in enumerator {
             if scanned >= 12000 { break }
@@ -807,6 +884,14 @@ public final class SystemCleanerManager: ObservableObject, SkyModule {
                   vals.isSymbolicLink != true,
                   let sz = vals.fileSize,
                   Int64(sz) >= minBytes else { continue }
+            if let resID = vals.fileResourceIdentifier as? NSObject {
+                let h = resID.hash
+                if seenInodeHashes.contains(h), seenInodes.contains(where: { $0.isEqual(resID) }) {
+                    continue
+                }
+                seenInodeHashes.insert(h)
+                seenInodes.append(resID)
+            }
             scanned += 1
             bySize[Int64(sz), default: []].append(fileURL)
         }
@@ -870,7 +955,34 @@ public final class SystemCleanerManager: ObservableObject, SkyModule {
         scanFolderSpace(at: parent)
     }
 
+    public nonisolated static func isProtectedPath(_ url: URL, homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser) -> Bool {
+        let standardized = url.standardizedFileURL.resolvingSymlinksInPath().path
+        let home = homeDirectory.standardizedFileURL.resolvingSymlinksInPath().path
+        let protectedExact: Set<String> = [
+            "/", "/System", "/Applications", "/Library", "/Users", "/usr", "/bin", "/sbin", "/private", "/Volumes",
+            home,
+            home + "/Library",
+            home + "/Desktop",
+            home + "/Documents",
+            home + "/Pictures",
+            home + "/Movies",
+            home + "/Downloads",
+            home + "/Music",
+            home + "/Applications"
+        ]
+        if protectedExact.contains(standardized) { return true }
+        if standardized.hasPrefix("/System/") { return true }
+        return false
+    }
+
     public func trashFolderSpaceItem(_ item: FolderSpaceItem) {
+        if Self.isProtectedPath(item.url, homeDirectory: homeDirectory) {
+            lastCleanMessage = tr(
+                "Đã chặn xoá thư mục hệ thống/quan trọng: \(item.name).",
+                "Blocked trashing protected system/user folder: \(item.name)."
+            )
+            return
+        }
         do {
             try trashItemOperation(item.url)
             folderSpaceItems.removeAll { $0.id == item.id }

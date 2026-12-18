@@ -176,6 +176,7 @@ struct IslandAnimatedVisualShell: View {
     let glassOpacity: Double
     let isPlaying: Bool
     let isExpanded: Bool
+    var isVisible: Bool = true
     let beatEnergy: Double
     @ObservedObject private var appTheme: AppThemeManager = .shared
 
@@ -183,7 +184,7 @@ struct IslandAnimatedVisualShell: View {
         if appTheme.reduceEffectsMode {
             staticClassicGlassShell
         } else {
-            let shouldAnimate = (effect == .neonOrbit || effect == .auroraFlow || isPlaying)
+            let shouldAnimate = isVisible && (isPlaying || isExpanded) && (effect == .neonOrbit || effect == .auroraFlow || isPlaying)
             TimelineView(.animation(minimumInterval: shouldAnimate ? (1.0 / 30.0) : 1.0, paused: !shouldAnimate)) { timeline in
                 shellContent(at: timeline.date.timeIntervalSinceReferenceDate)
             }
@@ -533,5 +534,25 @@ public enum CalendarMeetingReader {
             startDate: first.startDate,
             location: first.location
         )
+    }
+
+    /// Returns calendar events scheduled for a specific day offset (`0` = today, `1` = tomorrow).
+    public static func meetings(forDayOffset dayOffset: Int) -> [UpcomingMeetingInfo] {
+        guard hasAccess() else { return [] }
+        let cal = Calendar.current
+        let startOfToday = cal.startOfDay(for: Date())
+        guard let dayStart = cal.date(byAdding: .day, value: dayOffset, to: startOfToday),
+              let dayEnd = cal.date(byAdding: .day, value: 1, to: dayStart) else { return [] }
+        let pred = store.predicateForEvents(withStart: dayStart, end: dayEnd, calendars: nil)
+        return store.events(matching: pred)
+            .sorted { $0.startDate < $1.startDate }
+            .prefix(8)
+            .map {
+                UpcomingMeetingInfo(
+                    title: $0.title ?? "Sự kiện",
+                    startDate: $0.startDate,
+                    location: $0.location
+                )
+            }
     }
 }

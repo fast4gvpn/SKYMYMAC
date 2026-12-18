@@ -12,6 +12,7 @@ public final class ScreenOCRManager: ObservableObject, SkyModule {
 
     @Published public private(set) var isRecognizing: Bool = false
     @Published public private(set) var lastStatusMessage: String?
+    private var isCapturing: Bool = false
 
     private init() {}
 
@@ -29,7 +30,8 @@ public final class ScreenOCRManager: ObservableObject, SkyModule {
     }
 
     private func captureInteractive(translateAfter: Bool) {
-        guard !isRecognizing else { return }
+        guard !isRecognizing && !isCapturing else { return }
+        isCapturing = true
         let tempURL = FileManager.default.temporaryDirectory
             .appendingPathComponent("skymymac-ocr-\(UUID().uuidString).png")
 
@@ -42,6 +44,7 @@ public final class ScreenOCRManager: ObservableObject, SkyModule {
                 task.waitUntilExit()
             } catch {
                 Task { @MainActor in
+                    self.isCapturing = false
                     self.lastStatusMessage = tr("Không thể gọi công cụ chụp vùng chọn.", "Failed to start region capture.")
                 }
                 return
@@ -50,10 +53,12 @@ public final class ScreenOCRManager: ObservableObject, SkyModule {
             guard task.terminationStatus == 0,
                   FileManager.default.fileExists(atPath: tempURL.path) else {
                 try? FileManager.default.removeItem(at: tempURL)
+                Task { @MainActor in self.isCapturing = false }
                 return
             }
 
             Task { @MainActor in
+                self.isCapturing = false
                 self.recognizeImageFile(at: tempURL, deleteAfterwards: true, translateAfter: translateAfter)
             }
         }
@@ -123,7 +128,11 @@ public final class ScreenOCRManager: ObservableObject, SkyModule {
                                 tint: Tone.good
                             )
                         } else {
-                            let msg = tr("Không thể kết nối dịch vụ dịch.", "Translation service unavailable.")
+                            // Preserve OCR result in clipboard even when translation API fails
+                            let pb = NSPasteboard.general
+                            pb.clearContents()
+                            pb.setString(trimmed, forType: .string)
+                            let msg = tr("Không kết nối được dịch — đã chép văn bản gốc OCR vào Clipboard.", "Translation offline — copied raw OCR text to Clipboard.")
                             self.lastStatusMessage = msg
                             HUDToastManager.shared.show(icon: "exclamationmark.triangle.fill", title: msg, tint: Tone.warn)
                         }

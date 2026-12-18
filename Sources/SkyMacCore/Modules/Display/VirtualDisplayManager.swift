@@ -31,6 +31,8 @@ public final class VirtualDisplayManager: ObservableObject, SkyModule {
     private enum Keys {
         static let presetID = "skymymac_vdisp_preset"
         static let hiDPI = "skymymac_vdisp_hidpi"
+        static let wasDarkened = "skymymac_vdisp_was_darkened"
+        static let savedBrightness = "skymymac_vdisp_saved_brightness"
     }
 
     @Published public private(set) var isActive: Bool = false
@@ -69,10 +71,24 @@ public final class VirtualDisplayManager: ObservableObject, SkyModule {
         }
     }
 
-    public func start() {}
+    public func start() {
+        // Crash recovery: if previous session crashed while built-in display was darkened to 0%, restore brightness.
+        if UserDefaults.standard.bool(forKey: Keys.wasDarkened) {
+            let saved = UserDefaults.standard.object(forKey: Keys.savedBrightness) as? Double ?? 0.65
+            UserDefaults.standard.set(false, forKey: Keys.wasDarkened)
+            UserDefaults.standard.removeObject(forKey: Keys.savedBrightness)
+            if let builtIn = DisplayManager.shared.monitors.first(where: \.isBuiltIn), builtIn.isConnected, builtIn.brightness < 0.15 {
+                DisplayManager.shared.setBrightness(max(0.35, saved), for: builtIn.id)
+            }
+        }
+    }
 
     public func stop() {
         restoreRealDisplayIfNeeded()
+        if isActive {
+            // Re-enable any disabled physical displays BEFORE tearing down virtual display
+            DisplayManager.shared.restorePrimaryDisplay()
+        }
         destroyVirtualDisplay()
     }
 
@@ -81,6 +97,7 @@ public final class VirtualDisplayManager: ObservableObject, SkyModule {
             createOrUpdateVirtualDisplay()
         } else {
             restoreRealDisplayIfNeeded()
+            DisplayManager.shared.restorePrimaryDisplay()
             destroyVirtualDisplay()
         }
     }
@@ -91,18 +108,23 @@ public final class VirtualDisplayManager: ObservableObject, SkyModule {
             restoreRealDisplayIfNeeded()
         } else {
             savedBuiltInBrightness = builtIn.brightness
+            UserDefaults.standard.set(true, forKey: Keys.wasDarkened)
+            UserDefaults.standard.set(builtIn.brightness, forKey: Keys.savedBrightness)
             DisplayManager.shared.setBrightness(0.0, for: builtIn.id)
             isRealDisplayDarkened = true
         }
     }
 
-    private func restoreRealDisplayIfNeeded() {
-        guard isRealDisplayDarkened else { return }
+    public func restoreRealDisplayIfNeeded() {
+        guard isRealDisplayDarkened || UserDefaults.standard.bool(forKey: Keys.wasDarkened) else { return }
+        let saved = savedBuiltInBrightness ?? (UserDefaults.standard.object(forKey: Keys.savedBrightness) as? Double) ?? 0.65
         if let builtIn = DisplayManager.shared.monitors.first(where: \.isBuiltIn), builtIn.isConnected {
-            DisplayManager.shared.setBrightness(savedBuiltInBrightness ?? 0.65, for: builtIn.id)
+            DisplayManager.shared.setBrightness(max(0.25, saved), for: builtIn.id)
         }
         savedBuiltInBrightness = nil
         isRealDisplayDarkened = false
+        UserDefaults.standard.set(false, forKey: Keys.wasDarkened)
+        UserDefaults.standard.removeObject(forKey: Keys.savedBrightness)
     }
 
     private func createOrUpdateVirtualDisplay() {
@@ -130,13 +152,16 @@ public final class VirtualDisplayManager: ObservableObject, SkyModule {
             return
         }
 
-        typealias AllocFn = @convention(c) (AnyClass, Selector) -> AnyObject
+        typealias AllocFn = @convention(c) (AnyClass, Selector) -> UnsafeMutableRawPointer?
         let allocFn = unsafeBitCast(dispCls.method(for: selAlloc), to: AllocFn.self)
-        let uninit = allocFn(dispCls, selAlloc)
+        guard let rawAlloc = allocFn(dispCls, selAlloc) else {
+            statusError = tr("Không thể tạo màn hình ảo.", "Could not create virtual display.")
+            return
+        }
 
-        typealias InitFn = @convention(c) (AnyObject, Selector, AnyObject) -> AnyObject?
+        typealias InitFn = @convention(c) (UnsafeMutableRawPointer, Selector, AnyObject) -> Unmanaged<AnyObject>?
         let initFn = unsafeBitCast(dispCls.instanceMethod(for: selInitDesc), to: InitFn.self)
-        guard let display = initFn(uninit, selInitDesc, desc) else {
+        guard let display = initFn(rawAlloc, selInitDesc, desc)?.takeRetainedValue() else {
             statusError = tr("Không thể tạo màn hình ảo.", "Could not create virtual display.")
             return
         }
@@ -162,18 +187,20 @@ public final class VirtualDisplayManager: ObservableObject, SkyModule {
         let selInitMode = NSSelectorFromString("initWithWidth:height:refreshRate:")
         guard modeCls.responds(to: selAlloc), modeCls.instancesRespond(to: selInitMode) else { return }
 
-        typealias AllocFn = @convention(c) (AnyClass, Selector) -> AnyObject
+        typealias AllocFn = @convention(c) (AnyClass, Selector) -> UnsafeMutableRawPointer?
         let allocFn = unsafeBitCast(modeCls.method(for: selAlloc), to: AllocFn.self)
-        typealias InitModeFn = @convention(c) (AnyObject, Selector, UInt, UInt, Double) -> AnyObject?
+        typealias InitModeFn = @convention(c) (UnsafeMutableRawPointer, Selector, UInt, UInt, Double) -> Unmanaged<AnyObject>?
         let initModeFn = unsafeBitCast(modeCls.instanceMethod(for: selInitMode), to: InitModeFn.self)
 
         var modes: [AnyObject] = []
-        if let primary = initModeFn(allocFn(modeCls, selAlloc), selInitMode, UInt(selectedPreset.width), UInt(selectedPreset.height), selectedPreset.refreshHz) {
+        if let rawPrimary = allocFn(modeCls, selAlloc),
+           let primary = initModeFn(rawPrimary, selInitMode, UInt(selectedPreset.width), UInt(selectedPreset.height), selectedPreset.refreshHz)?.takeRetainedValue() {
             modes.append(primary)
         }
         // When HiDPI is enabled, register 2x backing mode as well
         if isHiDPI, selectedPreset.width <= 1920, selectedPreset.height <= 1200 {
-            if let hi = initModeFn(allocFn(modeCls, selAlloc), selInitMode, UInt(selectedPreset.width * 2), UInt(selectedPreset.height * 2), selectedPreset.refreshHz) {
+            if let rawHi = allocFn(modeCls, selAlloc),
+               let hi = initModeFn(rawHi, selInitMode, UInt(selectedPreset.width * 2), UInt(selectedPreset.height * 2), selectedPreset.refreshHz)?.takeRetainedValue() {
                 modes.insert(hi, at: 0)
             }
         }

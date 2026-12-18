@@ -19,8 +19,10 @@ struct NotchMirrorCameraView: NSViewRepresentable {
 }
 
 final class MirrorPreviewContainerView: NSView {
+    private let cameraQueue = DispatchQueue(label: "com.skymymac.notch.mirror.camera", qos: .userInitiated)
     private var session: AVCaptureSession?
     private var previewLayer: AVCaptureVideoPreviewLayer?
+    private var isDisposed = false
     private let statusLabel = NSTextField(labelWithString: "")
 
     override init(frame frameRect: NSRect) {
@@ -40,12 +42,22 @@ final class MirrorPreviewContainerView: NSView {
 
     required init?(coder: NSCoder) { fatalError() }
 
+    deinit {
+        isDisposed = true
+        if let cap = session {
+            cameraQueue.async {
+                if cap.isRunning { cap.stopRunning() }
+            }
+        }
+    }
+
     override func layout() {
         super.layout()
         previewLayer?.frame = bounds
     }
 
     func startCameraIfAuthorized() {
+        guard !isDisposed else { return }
         switch AVCaptureDevice.authorizationStatus(for: .video) {
         case .authorized:
             setupSession()
@@ -53,10 +65,11 @@ final class MirrorPreviewContainerView: NSView {
             statusLabel.stringValue = "Đang xin quyền Camera..."
             AVCaptureDevice.requestAccess(for: .video) { [weak self] granted in
                 DispatchQueue.main.async {
+                    guard let self, !self.isDisposed else { return }
                     if granted {
-                        self?.setupSession()
+                        self.setupSession()
                     } else {
-                        self?.statusLabel.stringValue = "Chưa cấp quyền Camera trong Cài đặt"
+                        self.statusLabel.stringValue = "Chưa cấp quyền Camera trong Cài đặt"
                     }
                 }
             }
@@ -66,7 +79,7 @@ final class MirrorPreviewContainerView: NSView {
     }
 
     private func setupSession() {
-        guard session == nil else { return }
+        guard !isDisposed, session == nil else { return }
         guard let device = AVCaptureDevice.default(for: .video),
               let input = try? AVCaptureDeviceInput(device: device) else {
             statusLabel.stringValue = "Không tìm thấy Camera"
@@ -89,18 +102,20 @@ final class MirrorPreviewContainerView: NSView {
         self.session = cap
         statusLabel.stringValue = ""
 
-        DispatchQueue.global(qos: .userInitiated).async {
+        cameraQueue.async { [weak self] in
+            guard let self, !self.isDisposed else { return }
             cap.startRunning()
         }
     }
 
     func stopCamera() {
+        isDisposed = true
         let cap = session
         session = nil
         previewLayer?.removeFromSuperlayer()
         previewLayer = nil
         if let cap {
-            DispatchQueue.global(qos: .userInitiated).async {
+            cameraQueue.async {
                 if cap.isRunning { cap.stopRunning() }
             }
         }

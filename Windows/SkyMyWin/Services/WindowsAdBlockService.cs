@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Net.Http;
 using System.Net.NetworkInformation;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 
@@ -123,6 +124,8 @@ public sealed class WindowsAdBlockService
                     }
                     if (!string.IsNullOrWhiteSpace(rawDownloaded))
                         await File.WriteAllTextAsync(cacheFile, rawDownloaded);
+                    else
+                        return (false, "Không tải được danh sách chặn quảng cáo trực tuyến. Vui lòng kiểm tra kết nối mạng.");
                 }
             }
 
@@ -130,24 +133,47 @@ public sealed class WindowsAdBlockService
             string stageFile = Path.Combine(Path.GetTempPath(), $"skymymac_win_hosts_{Guid.NewGuid():N}.txt");
             var sb = new StringBuilder(domains.Count * 28);
             foreach (var d in domains) sb.Append("0.0.0.0 ").AppendLine(d);
-            await File.WriteAllTextAsync(stageFile, sb.ToString(), Encoding.UTF8);
+            byte[] stageBytes = new UTF8Encoding(false).GetBytes(sb.ToString());
+            await File.WriteAllBytesAsync(stageFile, stageBytes);
+            string expectedSha = Convert.ToHexString(SHA256.HashData(stageBytes)).ToLowerInvariant();
+            string escapedHosts = HostsFilePath.Replace("'", "''");
+            string escapedStage = stageFile.Replace("'", "''");
 
+            // Immutable -EncodedCommand verifies SHA-256 + strict line regex + one-time backup + atomic File.Replace
             string ps = $$"""
 $ErrorActionPreference = 'Stop'
-$hosts = '{{HostsFilePath}}'
-$stage = '{{stageFile}}'
-$lines = if (Test-Path $hosts) { Get-Content $hosts } else { @() }
+$hosts = '{{escapedHosts}}'
+$stage = '{{escapedStage}}'
+$expectedSha = '{{expectedSha}}'
+$actualSha = (Get-FileHash -Path $stage -Algorithm SHA256).Hash.ToLowerInvariant()
+if ($actualSha -ne $expectedSha) { throw 'Stage hash mismatch' }
+$stageLines = Get-Content -Path $stage -Encoding UTF8
+foreach ($sl in $stageLines) {
+  if ($sl -ne '' -and $sl -notmatch '^0\.0\.0\.0 [a-z0-9][a-z0-9._-]*\.[a-z0-9-]+$') { throw 'Invalid host entry' }
+}
+$backup = "$hosts.skymymac.orig"
+if ((Test-Path $hosts) -and -not (Test-Path $backup)) { Copy-Item -Path $hosts -Destination $backup -Force }
+$lines = if (Test-Path $hosts) { Get-Content -Path $hosts -Encoding UTF8 } else { @('127.0.0.1 localhost') }
+$startCnt = ($lines | Where-Object { $_ -eq '# >>> SKYMYMAC ADBLOCK START' }).Count
+$endCnt = ($lines | Where-Object { $_ -eq '# <<< SKYMYMAC ADBLOCK END' }).Count
+if ($startCnt -ne $endCnt) { throw 'Unbalanced SkyMyMac AdBlock markers in hosts' }
 $out = New-Object System.Collections.Generic.List[string]
 $skip = $false
 foreach ($l in $lines) {
-  if ($l -like '# >>> SKYMYMAC ADBLOCK START*') { $skip = $true; continue }
-  if ($l -like '# <<< SKYMYMAC ADBLOCK END*') { $skip = $false; continue }
+  if ($l -eq '# >>> SKYMYMAC ADBLOCK START') { $skip = $true; continue }
+  if ($l -eq '# <<< SKYMYMAC ADBLOCK END') { $skip = $false; continue }
   if (-not $skip) { $out.Add($l) }
 }
 $out.Add('# >>> SKYMYMAC ADBLOCK START')
-$out.AddRange([string[]](Get-Content $stage))
+$out.AddRange([string[]]$stageLines)
 $out.Add('# <<< SKYMYMAC ADBLOCK END')
-[System.IO.File]::WriteAllLines($hosts, $out, [System.Text.UTF8Encoding]::new($false))
+$tmp = "$hosts.skymymac.tmp"
+[System.IO.File]::WriteAllLines($tmp, $out, [System.Text.UTF8Encoding]::new($false))
+if (Test-Path $hosts) {
+  $attr = [System.IO.File]::GetAttributes($hosts)
+  if ($attr -band [System.IO.FileAttributes]::ReadOnly) { [System.IO.File]::SetAttributes($hosts, $attr -band (-bnot [System.IO.FileAttributes]::ReadOnly)) }
+}
+Move-Item -Path $tmp -Destination $hosts -Force
 Remove-Item $stage -Force -ErrorAction SilentlyContinue
 ipconfig /flushdns | Out-Null
 """;
@@ -165,19 +191,27 @@ ipconfig /flushdns | Out-Null
 
     public async Task<(bool Ok, string Message)> ClearAsync()
     {
+        string escapedHosts = HostsFilePath.Replace("'", "''");
         string ps = $$"""
 $ErrorActionPreference = 'Stop'
-$hosts = '{{HostsFilePath}}'
+$hosts = '{{escapedHosts}}'
 if (Test-Path $hosts) {
-  $lines = Get-Content $hosts
+  $lines = Get-Content -Path $hosts -Encoding UTF8
+  $startCnt = ($lines | Where-Object { $_ -eq '# >>> SKYMYMAC ADBLOCK START' }).Count
+  $endCnt = ($lines | Where-Object { $_ -eq '# <<< SKYMYMAC ADBLOCK END' }).Count
+  if ($startCnt -ne $endCnt) { throw 'Unbalanced SkyMyMac AdBlock markers in hosts' }
   $out = New-Object System.Collections.Generic.List[string]
   $skip = $false
   foreach ($l in $lines) {
-    if ($l -like '# >>> SKYMYMAC ADBLOCK START*') { $skip = $true; continue }
-    if ($l -like '# <<< SKYMYMAC ADBLOCK END*') { $skip = $false; continue }
+    if ($l -eq '# >>> SKYMYMAC ADBLOCK START') { $skip = $true; continue }
+    if ($l -eq '# <<< SKYMYMAC ADBLOCK END') { $skip = $false; continue }
     if (-not $skip) { $out.Add($l) }
   }
-  [System.IO.File]::WriteAllLines($hosts, $out, [System.Text.UTF8Encoding]::new($false))
+  $tmp = "$hosts.skymymac.tmp"
+  [System.IO.File]::WriteAllLines($tmp, $out, [System.Text.UTF8Encoding]::new($false))
+  $attr = [System.IO.File]::GetAttributes($hosts)
+  if ($attr -band [System.IO.FileAttributes]::ReadOnly) { [System.IO.File]::SetAttributes($hosts, $attr -band (-bnot [System.IO.FileAttributes]::ReadOnly)) }
+  Move-Item -Path $tmp -Destination $hosts -Force
 }
 ipconfig /flushdns | Out-Null
 """;
@@ -196,12 +230,16 @@ ipconfig /flushdns | Out-Null
         if (activeNic == null)
             return (false, "Không tìm thấy card mạng Wi-Fi / LAN đang kết nối Internet.");
 
-        string nicName = activeNic.Name.Replace("'", "''");
+        int ifIndex = activeNic.GetIPProperties().GetIPv4Properties()?.Index ?? -1;
+        if (ifIndex <= 0)
+            return (false, "Không đọc được chỉ số card mạng IPv4.");
+
+        // Use numeric -InterfaceIndex (eliminates PowerShell 5.1 Unicode smart-quote injection on NIC names)
         string ps = mode switch
         {
-            WinDnsMode.DefaultDhcp => $"Set-DnsClientServerAddress -InterfaceAlias '{nicName}' -ResetServerAddresses; ipconfig /flushdns | Out-Null",
-            WinDnsMode.AdGuard => $"Set-DnsClientServerAddress -InterfaceAlias '{nicName}' -ServerAddresses ('94.140.14.14','94.140.15.15'); ipconfig /flushdns | Out-Null",
-            WinDnsMode.CloudflareSafe => $"Set-DnsClientServerAddress -InterfaceAlias '{nicName}' -ServerAddresses ('1.1.1.2','1.0.0.2'); ipconfig /flushdns | Out-Null",
+            WinDnsMode.DefaultDhcp => $"Set-DnsClientServerAddress -InterfaceIndex {ifIndex} -ResetServerAddresses; ipconfig /flushdns | Out-Null",
+            WinDnsMode.AdGuard => $"Set-DnsClientServerAddress -InterfaceIndex {ifIndex} -ServerAddresses ('94.140.14.14','94.140.15.15'); ipconfig /flushdns | Out-Null",
+            WinDnsMode.CloudflareSafe => $"Set-DnsClientServerAddress -InterfaceIndex {ifIndex} -ServerAddresses ('1.1.1.2','1.0.0.2'); ipconfig /flushdns | Out-Null",
             _ => "ipconfig /flushdns | Out-Null"
         };
 
@@ -226,12 +264,12 @@ ipconfig /flushdns | Out-Null
 
     private static async Task<bool> RunElevatedPowerShellAsync(string script)
     {
-        string scriptPath = Path.Combine(Path.GetTempPath(), $"skymymac_elev_{Guid.NewGuid():N}.ps1");
-        await File.WriteAllTextAsync(scriptPath, script, Encoding.UTF8);
+        // Pass script via immutable -EncodedCommand (UTF-16LE Base64) — eliminates %TEMP% .ps1 UAC TOCTOU LPE!
+        string encoded = Convert.ToBase64String(Encoding.Unicode.GetBytes(script));
         try
         {
             var psi = new ProcessStartInfo("powershell.exe",
-                $"-NoProfile -ExecutionPolicy Bypass -File \"{scriptPath}\"")
+                $"-NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand {encoded}")
             {
                 Verb = "runas",
                 UseShellExecute = true,
@@ -243,10 +281,6 @@ ipconfig /flushdns | Out-Null
             return proc.ExitCode == 0;
         }
         catch { return false; }
-        finally
-        {
-            try { if (File.Exists(scriptPath)) File.Delete(scriptPath); } catch { }
-        }
     }
 
     public static string? NormalizeDomain(string raw)

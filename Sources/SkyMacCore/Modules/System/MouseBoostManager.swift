@@ -185,11 +185,19 @@ public final class MouseBoostManager: NSObject, ObservableObject, SkyModule {
     // MARK: - Context Query & Popup NSMenu
 
     public func presentContextMenuAtCursor() {
-        let ctx = queryFinderContext()
+        guard let ctx = queryFinderContext() else {
+            HUDToastManager.shared.show(
+                icon: "exclamationmark.triangle.fill",
+                title: tr("Chưa đọc được thư mục Finder", "Could not query Finder window"),
+                subtitle: tr("Hãy cấp quyền Automation cho Finder trong Cài đặt Hệ thống.", "Grant Finder Automation permission in System Settings."),
+                tint: Tone.warn
+            )
+            return
+        }
         presentMenu(directory: ctx.directory, selectedURLs: ctx.selected)
     }
 
-    private func queryFinderContext() -> (directory: URL, selected: [URL]) {
+    private func queryFinderContext() -> (directory: URL, selected: [URL])? {
         let scriptSrc = """
         tell application "Finder"
             set targetDir to ""
@@ -219,8 +227,7 @@ public final class MouseBoostManager: NSObject, ObservableObject, SkyModule {
                 return (dirURL, selURLs)
             }
         }
-        let desktop = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Desktop")
-        return (desktop, [])
+        return nil
     }
 
     private func presentMenu(directory: URL, selectedURLs: [URL]) {
@@ -607,9 +614,11 @@ public final class MouseBoostManager: NSObject, ObservableObject, SkyModule {
             "Thao tác này bỏ qua Thùng rác và KHÔNG THỂ hoàn tác:\n• \(names)",
             "This skips the Trash and CANNOT be undone:\n• \(names)"
         )
-        alert.addButton(withTitle: tr("Xóa vĩnh viễn", "Delete Immediately"))
-        alert.addButton(withTitle: tr("Hủy", "Cancel"))
-        if alert.runModal() == .alertFirstButtonReturn {
+        let cancelBtn = alert.addButton(withTitle: tr("Hủy", "Cancel"))
+        let deleteBtn = alert.addButton(withTitle: tr("Xóa vĩnh viễn", "Delete Immediately"))
+        cancelBtn.keyEquivalent = "\u{1b}"
+        deleteBtn.hasDestructiveAction = true
+        if alert.runModal() == .alertSecondButtonReturn {
             var deleted = 0
             for u in urls {
                 if (try? FileManager.default.removeItem(at: u)) != nil {
@@ -646,19 +655,35 @@ public final class MouseBoostManager: NSObject, ObservableObject, SkyModule {
 
     /// Global shortcut helper: compresses currently selected Finder items into `.zip`.
     public func compressFinderSelectionNow() {
-        let ctx = queryFinderContext()
-        let targets = ctx.selected.isEmpty ? [ctx.directory] : ctx.selected
-        compressItems(urls: targets, in: ctx.directory, format: "zip")
+        guard let ctx = queryFinderContext() else {
+            HUDToastManager.shared.show(icon: "exclamationmark.triangle.fill", title: tr("Không lấy được mục đang chọn trong Finder", "Could not read Finder selection"), tint: Tone.warn)
+            return
+        }
+        if ctx.selected.isEmpty {
+            // Never write the zip inside the directory being archived! Place it in parent directory.
+            let parent = ctx.directory.deletingLastPathComponent()
+            compressItems(urls: [ctx.directory], in: parent, format: "zip")
+        } else {
+            compressItems(urls: ctx.selected, in: ctx.directory, format: "zip")
+        }
     }
 
     public func compressItems(urls: [URL], in directory: URL, format: String) {
         guard !urls.isEmpty else { return }
         let baseName = urls.count == 1 ? urls[0].deletingPathExtension().lastPathComponent : "Archive"
         let ext = format == "targz" ? "tar.gz" : (format == "7z" ? "7z" : "zip")
-        let dest = Self.uniqueDestinationURL(in: directory, preferredName: "\(baseName).\(ext)")
+        // Ensure destination is never placed inside any source directory being compressed
+        let safeOutDir: URL = {
+            if urls.count == 1 && urls[0].standardizedFileURL == directory.standardizedFileURL {
+                return directory.deletingLastPathComponent()
+            }
+            return directory
+        }()
+        let dest = Self.uniqueDestinationURL(in: safeOutDir, preferredName: "\(baseName).\(ext)")
 
         DispatchQueue.global(qos: .userInitiated).async {
             var ok = false
+            let names = urls.map(\.lastPathComponent)
             if format == "zip" {
                 if urls.count == 1 {
                     let p = Process()
@@ -669,25 +694,28 @@ public final class MouseBoostManager: NSObject, ObservableObject, SkyModule {
                 } else {
                     let p = Process()
                     p.executableURL = URL(fileURLWithPath: "/usr/bin/zip")
-                    p.currentDirectoryURL = directory
-                    p.arguments = ["-r", dest.path] + urls.map(\.lastPathComponent)
+                    p.currentDirectoryURL = safeOutDir
+                    p.arguments = ["-r", dest.path, "--"] + names
                     try? p.run(); p.waitUntilExit()
                     ok = (p.terminationStatus == 0)
                 }
             } else if format == "targz" {
                 let p = Process()
                 p.executableURL = URL(fileURLWithPath: "/usr/bin/tar")
-                p.currentDirectoryURL = directory
-                p.arguments = ["-czf", dest.path] + urls.map(\.lastPathComponent)
+                p.currentDirectoryURL = safeOutDir
+                p.arguments = ["-czf", dest.path, "--"] + names
                 try? p.run(); p.waitUntilExit()
                 ok = (p.terminationStatus == 0)
             } else if format == "7z", let bin7z = Self.find7ZipBinary() {
                 let p = Process()
                 p.executableURL = URL(fileURLWithPath: bin7z)
-                p.currentDirectoryURL = directory
-                p.arguments = ["a", dest.path] + urls.map(\.lastPathComponent)
+                p.currentDirectoryURL = safeOutDir
+                p.arguments = ["a", "--", dest.path] + names
                 try? p.run(); p.waitUntilExit()
                 ok = (p.terminationStatus == 0)
+            }
+            if !ok {
+                try? FileManager.default.removeItem(at: dest)
             }
             Task { @MainActor [weak self] in
                 if ok {
@@ -752,12 +780,20 @@ public final class MouseBoostManager: NSObject, ObservableObject, SkyModule {
     }
 
     public nonisolated static func batchRenameFiles(urls: [URL], prefix: String, startIndex: Int = 1) -> Int {
+        let sanitizedPrefix = prefix
+            .replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: "\\", with: "_")
+            .replacingOccurrences(of: ":", with: "_")
+            .replacingOccurrences(of: "\0", with: "")
+            .replacingOccurrences(of: "..", with: "_")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !sanitizedPrefix.isEmpty else { return 0 }
         let fm = FileManager.default
         var count = 0
         for (idx, url) in urls.enumerated() {
             let num = String(format: "%02d", startIndex + idx)
             let ext = url.pathExtension
-            let newName = ext.isEmpty ? "\(prefix)\(num)" : "\(prefix)\(num).\(ext)"
+            let newName = ext.isEmpty ? "\(sanitizedPrefix)\(num)" : "\(sanitizedPrefix)\(num).\(ext)"
             let dest = uniqueDestinationURL(in: url.deletingLastPathComponent(), preferredName: newName)
             if (try? fm.moveItem(at: url, to: dest)) != nil {
                 count += 1

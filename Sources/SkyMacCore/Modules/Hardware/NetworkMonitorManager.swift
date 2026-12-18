@@ -51,6 +51,12 @@ public final class NetworkMonitorManager: ObservableObject, SkyModule {
         prevSample = nil
     }
 
+    public func didWake(sleepDuration: TimeInterval) {
+        prevSample = nil
+        localIPAddress = Self.readLocalIPv4() ?? "—"
+        if isPopoverVisible { refreshWifiSSID() }
+    }
+
     public func setPopoverVisible(_ visible: Bool) {
         isPopoverVisible = visible
         if visible {
@@ -148,13 +154,15 @@ public final class NetworkMonitorManager: ObservableObject, SkyModule {
         proc.standardError = errPipe
         do {
             try proc.run()
-            proc.waitUntilExit()
         } catch {
             return .failure(error.localizedDescription)
         }
-        let out = String(data: outPipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8)?
+        let outData = outPipe.fileHandleForReading.readDataToEndOfFile()
+        let errData = errPipe.fileHandleForReading.readDataToEndOfFile()
+        proc.waitUntilExit()
+        let out = String(data: outData, encoding: .utf8)?
             .trimmingCharacters(in: .newlines) ?? ""
-        let err = String(data: errPipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8)?
+        let err = String(data: errData, encoding: .utf8)?
             .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
 
         if proc.terminationStatus == 0 {
@@ -187,8 +195,9 @@ public final class NetworkMonitorManager: ObservableObject, SkyModule {
         ipProc.standardOutput = ipPipe
         ipProc.standardError = FileHandle.nullDevice
         if (try? ipProc.run()) != nil {
+            let ipData = ipPipe.fileHandleForReading.readDataToEndOfFile()
             ipProc.waitUntilExit()
-            let out = String(data: ipPipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+            let out = String(data: ipData, encoding: .utf8) ?? ""
             for line in out.split(whereSeparator: \.isNewline) {
                 let trimmed = line.trimmingCharacters(in: .whitespaces)
                 if trimmed.hasPrefix("SSID : ") {
@@ -208,8 +217,9 @@ public final class NetworkMonitorManager: ObservableObject, SkyModule {
         nsProc.standardOutput = nsPipe
         nsProc.standardError = FileHandle.nullDevice
         if (try? nsProc.run()) != nil {
+            let nsData = nsPipe.fileHandleForReading.readDataToEndOfFile()
             nsProc.waitUntilExit()
-            let out = String(data: nsPipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8)?
+            let out = String(data: nsData, encoding: .utf8)?
                 .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             if let range = out.range(of: "Current Wi-Fi Network: ") {
                 let val = String(out[range.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines)
@@ -234,8 +244,9 @@ public final class NetworkMonitorManager: ObservableObject, SkyModule {
         proc.standardOutput = pipe
         proc.standardError = FileHandle.nullDevice
         guard (try? proc.run()) != nil else { return false }
+        let outData = pipe.fileHandleForReading.readDataToEndOfFile()
         proc.waitUntilExit()
-        let out = String(data: pipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+        let out = String(data: outData, encoding: .utf8) ?? ""
         return out.contains("status: active")
     }
 
@@ -247,8 +258,9 @@ public final class NetworkMonitorManager: ObservableObject, SkyModule {
         proc.standardOutput = pipe
         proc.standardError = FileHandle.nullDevice
         guard (try? proc.run()) != nil else { return nil }
+        let outData = pipe.fileHandleForReading.readDataToEndOfFile()
         proc.waitUntilExit()
-        let out = String(data: pipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+        let out = String(data: outData, encoding: .utf8) ?? ""
         for line in out.split(whereSeparator: \.isNewline) {
             let raw = String(line)
             if raw.hasPrefix("\t") || raw.hasPrefix("    ") {
@@ -269,8 +281,9 @@ public final class NetworkMonitorManager: ObservableObject, SkyModule {
         proc.standardOutput = pipe
         proc.standardError = FileHandle.nullDevice
         guard (try? proc.run()) != nil else { return nil }
+        let outData = pipe.fileHandleForReading.readDataToEndOfFile()
         proc.waitUntilExit()
-        let out = String(data: pipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+        let out = String(data: outData, encoding: .utf8) ?? ""
         var sawWifi = false
         for line in out.split(whereSeparator: \.isNewline) {
             let trimmed = line.trimmingCharacters(in: .whitespaces)
@@ -331,8 +344,14 @@ public final class NetworkMonitorManager: ObservableObject, SkyModule {
         let dt = max(0.25, now.timeIntervalSince(prev.date))
         let dRx = counts.rx >= prev.rx ? counts.rx - prev.rx : 0
         let dTx = counts.tx >= prev.tx ? counts.tx - prev.tx : 0
-        downloadBytesPerSec = Double(dRx) / dt
-        uploadBytesPerSec = Double(dTx) / dt
+        let nextDl = Double(dRx) / dt
+        let nextUl = Double(dTx) / dt
+        if abs(downloadBytesPerSec - nextDl) >= 512 || (nextDl == 0 && downloadBytesPerSec != 0) {
+            downloadBytesPerSec = nextDl
+        }
+        if abs(uploadBytesPerSec - nextUl) >= 512 || (nextUl == 0 && uploadBytesPerSec != 0) {
+            uploadBytesPerSec = nextUl
+        }
         onStatsUpdate?()
     }
 
@@ -352,8 +371,8 @@ public final class NetworkMonitorManager: ObservableObject, SkyModule {
 
             do {
                 try proc.run()
-                proc.waitUntilExit()
                 let data = pipe.fileHandleForReading.readDataToEndOfFile()
+                proc.waitUntilExit()
                 guard proc.terminationStatus == 0,
                       let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
                     Task { @MainActor [weak self] in

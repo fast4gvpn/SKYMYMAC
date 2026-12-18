@@ -180,6 +180,10 @@ public final class NTFSManager: ObservableObject, SkyModule {
         pendingPassTask?.cancel()
         pendingPassTask = nil
         if let session = daSession {
+            let ctx = Unmanaged.passUnretained(self).toOpaque()
+            DAUnregisterCallback(session, unsafeBitCast(daDiskAppearedCallback, to: UnsafeMutableRawPointer.self), ctx)
+            DAUnregisterCallback(session, unsafeBitCast(daDiskDescriptionChangedCallback, to: UnsafeMutableRawPointer.self), ctx)
+            DAUnregisterCallback(session, unsafeBitCast(daDiskDisappearedCallback, to: UnsafeMutableRawPointer.self), ctx)
             DASessionUnscheduleFromRunLoop(session, CFRunLoopGetMain(), CFRunLoopMode.commonModes.rawValue)
             daSession = nil
         }
@@ -289,30 +293,49 @@ public final class NTFSManager: ObservableObject, SkyModule {
             }
         }
 
-        // Run synchronously on a worker thread with a 2.5s cap so drives unmount cleanly before macOS sleeps
+        // Safety timeout: if user cancels sleep after willSleepNotification, restore auto-remount after 15s
+        DispatchQueue.main.asyncAfter(deadline: .now() + 15.0) { [weak self] in
+            if self?.isUnmountingForSleep == true {
+                self?.isUnmountingForSleep = false
+            }
+        }
+
+        // Run synchronously on a worker thread with a 4.0s cap so graceful unmount completes cleanly before macOS sleeps
         let currentVolumes = volumes
         let sem = DispatchSemaphore(value: 0)
+        var unmountExitCode: Int32 = 0
         DispatchQueue.global(qos: .userInitiated).async {
-            if PrivilegedHelper.isInstalled {
-                _ = PrivilegedHelper.runPowerCommand(["ntfs-unmount-all"])
+            if PrivilegedHelper.isInstalled && PrivilegedHelper.installedVersion() >= PrivilegedHelper.ntfsMinVersion {
+                let res = PrivilegedHelper.runPowerCommand(["ntfs-unmount-all"])
+                unmountExitCode = res.exitCode
             } else {
                 for vol in currentVolumes {
                     let proc = Process()
                     proc.executableURL = URL(fileURLWithPath: "/usr/sbin/diskutil")
-                    proc.arguments = ["unmount", "/dev/\(vol.id)"]
+                    let target = vol.id.hasPrefix("fuset:") ? vol.mountPath : "/dev/\(vol.id)"
+                    proc.arguments = ["unmount", target]
                     try? proc.run()
                     proc.waitUntilExit()
+                    if proc.terminationStatus != 0 { unmountExitCode = proc.terminationStatus }
                 }
             }
             sem.signal()
         }
-        _ = sem.wait(timeout: .now() + 2.5)
+        let waitRes = sem.wait(timeout: .now() + 4.0)
         refresh()
-        statusIsError = false
-        statusMessage = tr(
-            "🌙 Đã tự ngắt ổ NTFS trước khi Sleep để tránh treo hệ thống.",
-            "🌙 Safely unmounted NTFS drives before Sleep."
-        )
+        if waitRes == .timedOut || unmountExitCode != 0 {
+            statusIsError = true
+            statusMessage = tr(
+                "⚠️ Có ổ NTFS đang bận nên chưa thể ngắt hoàn toàn trước khi Sleep — hãy đóng tệp đang ghi.",
+                "⚠️ An NTFS drive was busy and could not safely unmount before Sleep."
+            )
+        } else {
+            statusIsError = false
+            statusMessage = tr(
+                "🌙 Đã tự ngắt ổ NTFS trước khi Sleep để tránh treo hệ thống.",
+                "🌙 Safely unmounted NTFS drives before Sleep."
+            )
+        }
     }
 
     public nonisolated static func extractWholeDiskBSD(from partitionBSD: String) -> String? {
@@ -402,34 +425,28 @@ public final class NTFSManager: ObservableObject, SkyModule {
 
     public nonisolated static func detectAvailableDriver() -> NTFSDriverKind {
         let fm = FileManager.default
+        // Align strictly with skymac-power trusted paths (exclude /opt/homebrew which skymac-power rejects)
         let ntfs3gPaths = [
+            "/Library/Application Support/SkyMyMac/ntfs/ntfs-3g",
             "/usr/local/bin/ntfs-3g",
-            "/opt/homebrew/bin/ntfs-3g",
-            "/opt/homebrew/sbin/ntfs-3g",
             "/usr/local/sbin/ntfs-3g"
         ]
         if let activePath = ntfs3gPaths.first(where: { fm.isExecutableFile(atPath: $0) }) {
             let resolvedName = URL(fileURLWithPath: activePath).resolvingSymlinksInPath().lastPathComponent
             if resolvedName == "ntfs-3g-macfuse" {
-                if fm.fileExists(atPath: "/Library/Filesystems/macfuse.fs"),
-                   fm.fileExists(atPath: "/usr/local/lib/libfuse.2.dylib") {
+                if isMacFUSEInstalled() {
                     return .macFUSE
                 }
-                return .none
-            }
-            if resolvedName == "ntfs-3g-fuset" {
-                if fm.fileExists(atPath: "/Library/Filesystems/fuse-t.fs") || fm.fileExists(atPath: "/Library/Application Support/fuse-t") {
+                // Fall through to commercial drivers instead of hiding Tuxera/Paragon on broken symlink
+            } else if resolvedName == "ntfs-3g-fuset" {
+                if isFuseTInstalled() {
                     return .fuseT
                 }
-                return .none
-            }
-            if fm.fileExists(atPath: "/Library/Filesystems/macfuse.fs") {
+            } else if isMacFUSEInstalled() {
                 return .macFUSE
-            }
-            if fm.fileExists(atPath: "/Library/Filesystems/fuse-t.fs") || fm.fileExists(atPath: "/Library/Application Support/fuse-t") {
+            } else if isFuseTInstalled() {
                 return .fuseT
             }
-            return .fuseT
         }
         if fm.isExecutableFile(atPath: "/Library/Filesystems/tuxera_ntfs.fs/Contents/Resources/mount_tuxera_ntfs") {
             return .tuxera
@@ -560,10 +577,12 @@ public final class NTFSManager: ObservableObject, SkyModule {
                 itemID = "fuset:\(mnt)"
             } else {
                 guard let partBSD = extractPartitionBSD(from: dev) else { continue }
+                // Filter out internal Boot Camp partitions and virtual .dmg disk images
+                if Self.isInternalOrVirtualPartition(partBSD) { continue }
                 itemID = partBSD
             }
 
-            let isRO = isFuseTNFS ? false : (((flags & MNT_RDONLY) != 0) || (vals?.volumeIsReadOnly == true))
+            let isRO = ((flags & MNT_RDONLY) != 0) || (vals?.volumeIsReadOnly == true)
             let blockSize = Double(stat.f_bsize)
             let freeGB = (Double(stat.f_bavail) * blockSize) / 1_000_000_000.0
             let totalGB = (Double(stat.f_blocks) * blockSize) / 1_000_000_000.0
@@ -582,7 +601,22 @@ public final class NTFSManager: ObservableObject, SkyModule {
         return items.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
 
+    public nonisolated static func isInternalOrVirtualPartition(_ partitionBSD: String) -> Bool {
+        guard let session = DASessionCreate(kCFAllocatorDefault),
+              let disk = DADiskCreateFromBSDName(kCFAllocatorDefault, session, partitionBSD),
+              let desc = DADiskCopyDescription(disk) as? [String: Any] else {
+            return false
+        }
+        if (desc[kDADiskDescriptionDeviceInternalKey as String] as? Bool) == true { return true }
+        if let model = (desc[kDADiskDescriptionDeviceModelKey as String] as? String)?.lowercased(),
+           model.contains("disk image") {
+            return true
+        }
+        return false
+    }
+
     public func enableReadWrite(for volume: NTFSVolumeItem) {
+        guard !isUnmountingForSleep else { return }
         failureCounts[volume.id] = 0
         if busyPartitionID != nil {
             if !remountQueue.contains(where: { $0.id == volume.id }) {
@@ -619,7 +653,29 @@ public final class NTFSManager: ObservableObject, SkyModule {
 
         DispatchQueue.global(qos: .userInitiated).async {
             if !PrivilegedHelper.isInstalled || PrivilegedHelper.installedVersion() < PrivilegedHelper.ntfsMinVersion {
-                _ = PrivilegedHelper.install()
+                if isAutomatic {
+                    // Never ambush the user with an unsolicited admin password modal on background plug-in
+                    Task { @MainActor [weak self] in
+                        guard let self else { return }
+                        self.busyPartitionID = nil
+                        self.statusIsError = true
+                        self.statusMessage = tr(
+                            "Cần cập nhật Helper SMC/NTFS lên phiên bản mới (v\(PrivilegedHelper.ntfsMinVersion)). Bấm 'Mở Đọc/Ghi' để nâng cấp 1 lần.",
+                            "Hardware/NTFS Helper needs updating to v\(PrivilegedHelper.ntfsMinVersion). Click 'Enable R/W' to upgrade once."
+                        )
+                    }
+                    return
+                }
+                guard PrivilegedHelper.install() else {
+                    Task { @MainActor [weak self] in
+                        guard let self else { return }
+                        self.busyPartitionID = nil
+                        self.statusIsError = true
+                        self.statusMessage = tr("Đã huỷ hoặc cài Helper NTFS thất bại.", "NTFS helper installation canceled or failed.")
+                        self.processNextInQueue()
+                    }
+                    return
+                }
             }
             let res = PrivilegedHelper.runPowerCommand(["ntfs-rw", partID, volName, uid, gid])
             Task { @MainActor [weak self] in
@@ -670,7 +726,16 @@ public final class NTFSManager: ObservableObject, SkyModule {
 
         DispatchQueue.global(qos: .userInitiated).async {
             if !PrivilegedHelper.isInstalled || PrivilegedHelper.installedVersion() < PrivilegedHelper.ntfsMinVersion {
-                _ = PrivilegedHelper.install()
+                guard PrivilegedHelper.install() else {
+                    Task { @MainActor [weak self] in
+                        guard let self else { return }
+                        self.busyPartitionID = nil
+                        self.statusIsError = true
+                        self.statusMessage = tr("Đã huỷ hoặc cài Helper NTFS thất bại.", "NTFS helper installation canceled or failed.")
+                        self.processNextInQueue()
+                    }
+                    return
+                }
             }
             let res = PrivilegedHelper.runPowerCommand(["ntfs-fix", partID])
             Task { @MainActor [weak self] in
@@ -725,7 +790,8 @@ public final class NTFSManager: ObservableObject, SkyModule {
             let binFix = root.appendingPathComponent("ntfsfix")
             if fm.fileExists(atPath: binFuset.path),
                fm.fileExists(atPath: binMacfuse.path),
-               fm.fileExists(atPath: binFix.path) {
+               fm.fileExists(atPath: binFix.path),
+               fm.fileExists(atPath: binFix.path + "-macfuse") {
                 return (binFuset, binMacfuse, binFix)
             }
         }
@@ -735,11 +801,14 @@ public final class NTFSManager: ObservableObject, SkyModule {
     public nonisolated static func isFuseTInstalled() -> Bool {
         let fm = FileManager.default
         return fm.fileExists(atPath: "/Library/Application Support/fuse-t")
+            || fm.fileExists(atPath: "/Library/Filesystems/fuse-t.fs")
             || fm.fileExists(atPath: "/usr/local/lib/libfuse-t.dylib")
     }
 
     public nonisolated static func isMacFUSEInstalled() -> Bool {
-        FileManager.default.fileExists(atPath: "/Library/Filesystems/macfuse.fs")
+        let fm = FileManager.default
+        return fm.fileExists(atPath: "/Library/Filesystems/macfuse.fs")
+            && fm.fileExists(atPath: "/usr/local/lib/libfuse.2.dylib")
     }
 
     public nonisolated static func buildDirectInstallCommand(
@@ -753,48 +822,67 @@ public final class NTFSManager: ObservableObject, SkyModule {
         }
         var lines: [String] = ["set -e"]
 
-        // Never leave both FUSE-T and macFUSE active simultaneously (prevents duplicate mount loops)
+        // Never leave both FUSE-T and macFUSE active simultaneously (gracefully sync + unmount before stopping daemon)
         if mode == .macFUSE {
-            lines.append("/usr/bin/pkill -9 -f go-nfsv4 >/dev/null 2>&1 || true")
-            lines.append("mount | awk -F' on ' '/^fuse-t:\\// && /\\(nfs/ { sub(/ \\(nfs.*/, \"\", $2); print $2 }' | while IFS= read -r MNT; do [ -n \"$MNT\" ] && (/sbin/umount -f \"$MNT\" >/dev/null 2>&1 || true); done")
+            lines.append("/bin/sync >/dev/null 2>&1 || true")
+            lines.append("mount | awk -F' on ' '/^fuse-t:\\// && /\\(nfs/ { sub(/ \\(nfs.*/, \"\", $2); print $2 }' | while IFS= read -r MNT; do [ -n \"$MNT\" ] && (/sbin/umount \"$MNT\" >/dev/null 2>&1 || /sbin/umount -f \"$MNT\" >/dev/null 2>&1 || true); done")
+            lines.append("/usr/bin/pkill -TERM -f go-nfsv4 >/dev/null 2>&1 || true; sleep 0.3; /usr/bin/pkill -9 -f go-nfsv4 >/dev/null 2>&1 || true")
             lines.append("if [ -x '/Library/Application Support/fuse-t/uninstall.sh' ]; then printf 'Y\\n' | '/Library/Application Support/fuse-t/uninstall.sh' >/dev/null 2>&1 || true; fi")
-            lines.append("rm -rf '/Applications/fuse-t.app' '/Library/Application Support/fuse-t' /usr/local/bin/ntfs-3g-fuset")
+            lines.append("rm -rf '/Applications/fuse-t.app' '/Library/Application Support/fuse-t' '/Library/Filesystems/fuse-t.fs' /usr/local/lib/libfuse-t.dylib /usr/local/bin/ntfs-3g-fuset '/Library/Application Support/SkyMyMac/ntfs/ntfs-3g-fuset' 2>/dev/null || true")
         } else {
-            lines.append("if [ -x '/Library/Filesystems/macfuse.fs/Contents/Resources/uninstall_macfuse' ]; then '/Library/Filesystems/macfuse.fs/Contents/Resources/uninstall_macfuse' >/dev/null 2>&1 || true; fi")
-            lines.append("rm -rf /usr/local/bin/ntfs-3g-macfuse")
+            lines.append("if [ -x '/Library/Filesystems/macfuse.fs/Contents/Resources/uninstall_macfuse.app/Contents/Resources/Scripts/uninstall_macfuse.sh' ]; then '/Library/Filesystems/macfuse.fs/Contents/Resources/uninstall_macfuse.app/Contents/Resources/Scripts/uninstall_macfuse.sh' >/dev/null 2>&1 || true; elif [ -x '/Library/Filesystems/macfuse.fs/Contents/Resources/uninstall_macfuse' ]; then '/Library/Filesystems/macfuse.fs/Contents/Resources/uninstall_macfuse' >/dev/null 2>&1 || true; fi")
+            lines.append("rm -rf /usr/local/bin/ntfs-3g-macfuse '/Library/Application Support/SkyMyMac/ntfs/ntfs-3g-macfuse' 2>/dev/null || true")
         }
+
+        // Ensure target system directories have clean root:wheel 0755 permissions to prevent PKInstallErrorDomain 120
+        lines.append("mkdir -p /Library/Filesystems /usr/local/bin /usr/local/lib '/Library/Application Support/SkyMyMac/ntfs'")
+        lines.append("chown root:wheel '/Library/Application Support/SkyMyMac' '/Library/Application Support/SkyMyMac/ntfs' 2>/dev/null || true")
+        lines.append("chmod 755 /Library/Filesystems /usr/local/bin /usr/local/lib '/Library/Application Support/SkyMyMac' '/Library/Application Support/SkyMyMac/ntfs' 2>/dev/null || true")
 
         if let pkg = packagePath {
             switch mode {
             case .fuseT:
+                lines.append("/usr/sbin/pkgutil --check-signature \(shQuote(pkg)) >/dev/null")
                 lines.append("/usr/sbin/installer -pkg \(shQuote(pkg)) -target /")
                 lines.append("rm -f \(shQuote(pkg))")
             case .macFUSE:
-                lines.append("MNT_DIR=\"/tmp/skymymac-macfuse-mnt\"")
-                lines.append("/usr/bin/hdiutil detach \"$MNT_DIR\" -force >/dev/null 2>&1 || true")
-                lines.append("rm -rf \"$MNT_DIR\" && mkdir -p \"$MNT_DIR\"")
-                lines.append("/usr/bin/hdiutil attach \(shQuote(pkg)) -mountpoint \"$MNT_DIR\" -nobrowse -readonly -noverify -noautoopen >/dev/null")
+                lines.append("MNT_DIR=$(/usr/bin/mktemp -d /private/tmp/skymymac-macfuse.XXXXXXXX)")
+                lines.append("PKG_STAGE=$(/usr/bin/mktemp -d /private/tmp/skymymac-pkgstage.XXXXXXXX)")
+                lines.append("chmod 755 \"$MNT_DIR\" \"$PKG_STAGE\"")
+                lines.append("trap '/usr/bin/hdiutil detach \"$MNT_DIR\" -force >/dev/null 2>&1 || true; /bin/rm -rf \"$MNT_DIR\" \"$PKG_STAGE\" \(shQuote(pkg)) 2>/dev/null || true' EXIT")
+                lines.append("/usr/bin/hdiutil attach \(shQuote(pkg)) -mountpoint \"$MNT_DIR\" -nobrowse -readonly -noautoopen >/dev/null")
                 lines.append("PKG_PATH=\"$(find \"$MNT_DIR/Extras\" -maxdepth 1 -name 'macFUSE*.pkg' 2>/dev/null | head -n 1)\"")
                 lines.append("if [ -z \"$PKG_PATH\" ]; then PKG_PATH=\"$(find \"$MNT_DIR\" -maxdepth 3 -name '*.pkg' 2>/dev/null | head -n 1)\"; fi")
                 lines.append("if [ -z \"$PKG_PATH\" ] || [ ! -e \"$PKG_PATH\" ]; then echo 'ERROR: Không tìm thấy file .pkg trong macFUSE.dmg'; exit 1; fi")
-                lines.append("/usr/sbin/installer -pkg \"$PKG_PATH\" -target /")
+                lines.append("STAGED_PKG=\"$PKG_STAGE/macFUSE.pkg\"")
+                lines.append("/bin/cp -p \"$PKG_PATH\" \"$STAGED_PKG\" && chown root:wheel \"$STAGED_PKG\" && chmod 644 \"$STAGED_PKG\"")
+                lines.append("/usr/sbin/pkgutil --check-signature \"$STAGED_PKG\" >/dev/null")
+                lines.append("/usr/sbin/installer -pkg \"$STAGED_PKG\" -target /")
                 lines.append("/usr/bin/hdiutil detach \"$MNT_DIR\" -force >/dev/null 2>&1 || true")
-                lines.append("rm -rf \"$MNT_DIR\" \(shQuote(pkg))")
+                lines.append("/bin/rm -rf \"$MNT_DIR\" \"$PKG_STAGE\" \(shQuote(pkg)) 2>/dev/null || true")
+                lines.append("trap - EXIT")
             }
         }
 
         let targetName = (mode == .macFUSE) ? "ntfs-3g-macfuse" : "ntfs-3g-fuset"
+        let managedDir = "/Library/Application Support/SkyMyMac/ntfs"
+        let managedBin = "\(managedDir)/\(targetName)"
         let targetBin = "/usr/local/bin/\(targetName)"
-        lines.append("mkdir -p /usr/local/bin")
-        lines.append("/usr/bin/install -o root -g wheel -m 755 \(shQuote(binaryPath)) \(targetBin)")
-        lines.append("/usr/bin/install -o root -g wheel -m 755 \(shQuote(ntfsfixPath)) /usr/local/bin/ntfsfix")
-        lines.append("ln -sf \(targetBin) /usr/local/bin/ntfs-3g")
-        lines.append("chmod 755 \(targetBin) /usr/local/bin/ntfsfix")
-        lines.append("xattr -dr com.apple.quarantine \(targetBin) /usr/local/bin/ntfsfix 2>/dev/null || true")
+        let selectedFix = mode == .macFUSE ? ntfsfixPath + "-macfuse" : ntfsfixPath
 
-        // Re-mount external NTFS partitions so DiskArbitration / NTFSManager unlocks them on the new driver
-        lines.append("for DSK in $(/usr/sbin/diskutil list external physical | awk '/Windows_NTFS|Microsoft Basic Data/ {print $NF}'); do case \"$DSK\" in disk[24-9]s[1-9]*|disk[1-9][0-9]*s[1-9]*) /usr/sbin/diskutil mount \"/dev/$DSK\" >/dev/null 2>&1 || true ;; esac; done")
-        return lines.joined(separator: " && ")
+        // Install into SkyMyMac's root-owned directory (immune to user-owned /usr/local/bin) AND maintain /usr/local/bin symlink
+        lines.append("/usr/bin/install -o root -g wheel -m 755 \(shQuote(binaryPath)) \(shQuote(managedBin))")
+        lines.append("/usr/bin/install -o root -g wheel -m 755 \(shQuote(selectedFix)) \(shQuote(managedDir + "/ntfsfix"))")
+        lines.append("ln -sf \(shQuote(managedBin)) \(shQuote(managedDir + "/ntfs-3g"))")
+        lines.append("/usr/bin/install -o root -g wheel -m 755 \(shQuote(binaryPath)) \(targetBin)")
+        lines.append("/usr/bin/install -o root -g wheel -m 755 \(shQuote(selectedFix)) /usr/local/bin/ntfsfix")
+        lines.append("ln -sf \(targetBin) /usr/local/bin/ntfs-3g")
+        lines.append("chmod 755 \(targetBin) /usr/local/bin/ntfsfix \(shQuote(managedBin)) \(shQuote(managedDir + "/ntfsfix"))")
+        lines.append("xattr -dr com.apple.quarantine \(targetBin) /usr/local/bin/ntfsfix \(shQuote(managedBin)) \(shQuote(managedDir + "/ntfsfix")) 2>/dev/null || true")
+
+        // Re-mount external physical Windows_NTFS partitions only (never touch ExFAT/FAT32)
+        lines.append("for DSK in $(/usr/sbin/diskutil list external physical | awk '/Windows_NTFS/ {print $NF}'); do /usr/sbin/diskutil mount \"/dev/$DSK\" >/dev/null 2>&1 || true; done")
+        return lines.joined(separator: "\n")
     }
 
     /// 1-click zero-Brew installer supporting both native local-disk macFUSE (recommended, Recovery enabled) and kext-less FUSE-T (quick mode).
@@ -834,9 +922,11 @@ public final class NTFSManager: ObservableObject, SkyModule {
                             userInfo: [NSLocalizedDescriptionKey: "HTTP \(http.statusCode)"]
                         )
                     }
-                    let dest = FileManager.default.temporaryDirectory.appendingPathComponent("skymymac-\(modeName.lowercased())-\(UUID().uuidString).\(ext)")
+                    // Stage downloaded installer in /private/tmp with 0644 perms so root installd never hits PKInstallErrorDomain 120
+                    let dest = URL(fileURLWithPath: "/private/tmp/skymymac-\(modeName.lowercased())-\(UUID().uuidString).\(ext)")
                     try? FileManager.default.removeItem(at: dest)
                     try FileManager.default.moveItem(at: tempFile, to: dest)
+                    try? FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: dest.path)
                     downloadedPkgURL = dest
                 }
 
@@ -877,9 +967,9 @@ public final class NTFSManager: ObservableObject, SkyModule {
                         proc.standardError = pipe
                         do {
                             try proc.run()
+                            let data = pipe.fileHandleForReading.readDataToEndOfFile()
                             proc.waitUntilExit()
                             try? FileManager.default.removeItem(at: scriptURL)
-                            let data = pipe.fileHandleForReading.readDataToEndOfFile()
                             let out = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
                             continuation.resume(returning: (proc.terminationStatus, out))
                         } catch {
@@ -942,29 +1032,44 @@ public final class NTFSManager: ObservableObject, SkyModule {
     public func cleanupConflictingFuseT() {
         let cmd = """
         set -e
-        /usr/bin/pkill -9 -f go-nfsv4 >/dev/null 2>&1 || true
-        mount | awk -F' on ' '/^fuse-t:\\// && /\\(nfs/ { sub(/ \\(nfs.*/, "", $2); print $2 }' | while IFS= read -r MNT; do [ -n "$MNT" ] && (/sbin/umount -f "$MNT" >/dev/null 2>&1 || true); done
+        /bin/sync >/dev/null 2>&1 || true
+        mount | awk -F' on ' '/^fuse-t:\\// && /\\(nfs/ { sub(/ \\(nfs.*/, "", $2); print $2 }' | while IFS= read -r MNT; do [ -n "$MNT" ] && (/sbin/umount "$MNT" >/dev/null 2>&1 || /sbin/umount -f "$MNT" >/dev/null 2>&1 || true); done
+        /usr/bin/pkill -TERM -f go-nfsv4 >/dev/null 2>&1 || true; sleep 0.3; /usr/bin/pkill -9 -f go-nfsv4 >/dev/null 2>&1 || true
         if [ -x '/Library/Application Support/fuse-t/uninstall.sh' ]; then printf 'Y\\n' | '/Library/Application Support/fuse-t/uninstall.sh' >/dev/null 2>&1 || true; fi
-        rm -rf '/Applications/fuse-t.app' '/Library/Application Support/fuse-t' /usr/local/bin/ntfs-3g-fuset
+        rm -rf '/Applications/fuse-t.app' '/Library/Application Support/fuse-t' '/Library/Filesystems/fuse-t.fs' /usr/local/lib/libfuse-t.dylib /usr/local/bin/ntfs-3g-fuset '/Library/Application Support/SkyMyMac/ntfs/ntfs-3g-fuset' 2>/dev/null || true
         """
         DispatchQueue.global(qos: .userInitiated).async {
             let escaped = cmd
                 .replacingOccurrences(of: "\\", with: "\\\\")
                 .replacingOccurrences(of: "\"", with: "\\\"")
             let proc = Process()
+            let pipe = Pipe()
             proc.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
             proc.arguments = ["-e", "do shell script \"\(escaped)\" with administrator privileges"]
+            proc.standardOutput = pipe
+            proc.standardError = pipe
             try? proc.run()
+            let errData = pipe.fileHandleForReading.readDataToEndOfFile()
             proc.waitUntilExit()
+            let errText = String(data: errData, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let exitStatus = proc.terminationStatus
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 self.failureCounts.removeAll()
                 self.refresh()
-                self.statusIsError = false
-                self.statusMessage = tr(
-                    "Đã gỡ sạch FUSE-T cũ để tránh trùng ổ. Nếu macFUSE chưa chạy, hãy bấm 'Mở Bảo mật' → Cho phép → khởi động lại Mac.",
-                    "Removed old FUSE-T cleanly. If macFUSE isn't active yet, open Security → Allow → restart Mac."
-                )
+                if exitStatus == 0 {
+                    self.statusIsError = false
+                    self.statusMessage = tr(
+                        "Đã gỡ sạch FUSE-T cũ để tránh trùng ổ. Nếu macFUSE chưa chạy, hãy bấm 'Mở Bảo mật' → Cho phép → khởi động lại Mac.",
+                        "Removed old FUSE-T cleanly. If macFUSE isn't active yet, open Security → Allow → restart Mac."
+                    )
+                } else if errText.lowercased().contains("user canceled") || errText.contains("-128") {
+                    self.statusIsError = false
+                    self.statusMessage = tr("Đã huỷ gỡ FUSE-T.", "Canceled FUSE-T cleanup.")
+                } else {
+                    self.statusIsError = true
+                    self.statusMessage = errText.isEmpty ? tr("Gỡ FUSE-T thất bại.", "Failed to remove FUSE-T.") : errText
+                }
             }
         }
     }

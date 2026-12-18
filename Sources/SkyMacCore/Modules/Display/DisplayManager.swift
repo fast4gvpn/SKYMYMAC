@@ -52,6 +52,7 @@ public final class DisplayManager: ObservableObject, SkyModule {
     @Published public var monitors: [DisplayInfo] = []
     @Published public var selectedMainTab: Int = 0
     @Published public var selectedSystemSection: Int = 0
+    @Published public var selectedProductivitySection: Int = 0
     @Published public var statusAlert: String?
     @Published public var isCursorBasedBrightness: Bool {
         didSet {
@@ -86,8 +87,15 @@ public final class DisplayManager: ObservableObject, SkyModule {
         refreshDisplays()
     }
 
+    private static let softDimActiveKey = "skymymac_soft_dim_active"
+
     public func start() {
         KeyInterceptor.shared.isCursorBrightnessEnabled = isCursorBasedBrightness
+        // Crash recovery: if previous session crashed while soft-dim gamma was active, restore OS ColorSync gamma
+        if UserDefaults.standard.bool(forKey: Self.softDimActiveKey) {
+            CGDisplayRestoreColorSyncSettings()
+            UserDefaults.standard.set(false, forKey: Self.softDimActiveKey)
+        }
         refreshDisplays()
     }
 
@@ -95,6 +103,7 @@ public final class DisplayManager: ObservableObject, SkyModule {
         syncTimer?.invalidate()
         syncTimer = nil
         restoreHardwareGammaIfNeeded()
+        UserDefaults.standard.set(false, forKey: Self.softDimActiveKey)
     }
 
     public func setPopoverVisible(_ visible: Bool) {
@@ -200,7 +209,10 @@ public final class DisplayManager: ObservableObject, SkyModule {
     }
 
     public func canDisconnect(_ monitor: DisplayInfo) -> Bool {
-        monitors.filter(\.isConnected).count > 1
+        let virtualID = VirtualDisplayManager.shared.virtualDisplayID
+        if monitor.id == virtualID { return true }
+        let activePhysical = monitors.filter { $0.isConnected && $0.id != virtualID }
+        return activePhysical.count > 1
     }
 
     public func toggleDisplayPower(for monitor: DisplayInfo) {
@@ -251,6 +263,14 @@ public final class DisplayManager: ObservableObject, SkyModule {
         for monitor in monitors where !monitor.isConnected {
             toggleDisplayPower(for: monitor)
         }
+        dimmedDisplays.removeAll()
+        gammaSnapshots.removeAll()
+        CGDisplayRestoreColorSyncSettings()
+        UserDefaults.standard.set(false, forKey: Self.softDimActiveKey)
+        for idx in monitors.indices {
+            monitors[idx].isDimmed = false
+        }
+        VirtualDisplayManager.shared.restoreRealDisplayIfNeeded()
         if let builtIn = monitors.first(where: { $0.isBuiltIn }), builtIn.brightness < 0.25 {
             setBrightness(0.75, for: builtIn.id)
         }
@@ -296,14 +316,18 @@ public final class DisplayManager: ObservableObject, SkyModule {
     public func toggleSoftDim(for displayID: CGDirectDisplayID) {
         if dimmedDisplays.contains(displayID) {
             dimmedDisplays.remove(displayID)
+            if dimmedDisplays.isEmpty {
+                UserDefaults.standard.set(false, forKey: Self.softDimActiveKey)
+            }
             let target = brightnessCache[displayID] ?? 0.8
             setBrightness(target, for: displayID)
         } else {
             dimmedDisplays.insert(displayID)
+            UserDefaults.standard.set(true, forKey: Self.softDimActiveKey)
             if let idx = monitors.firstIndex(where: { $0.id == displayID }) {
                 monitors[idx].isDimmed = true
             }
-            applyColorSyncGamma(scale: 0.05, for: displayID)
+            applyColorSyncGamma(scale: 0.15, for: displayID)
         }
     }
 

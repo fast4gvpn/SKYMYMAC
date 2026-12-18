@@ -26,6 +26,58 @@ trusted_executable() {
 }
 # END trusted_executable
 
+# Validate regular file / shared library (e.g. libfuse.2.dylib) and all ancestors are root-owned and non-group/other-writable.
+trusted_file() {
+    [ -f "$1" ] || return 1
+    /usr/bin/perl -MCwd=abs_path -MFile::Basename=dirname -e '
+        my $path = abs_path($ARGV[0]);
+        defined($path) or exit 1;
+        my $current = $path;
+        while (1) {
+            my @s = stat($current);
+            @s && $s[4] == 0 && !($s[2] & 0022) or exit 1;
+            last if $current eq "/";
+            $current = dirname($current);
+        }
+        print $path;
+    ' -- "$1"
+}
+
+# Verify a BSD partition (diskXsY) is an external, physical, non-whole, non-root partition.
+verify_external_physical_partition() {
+    local part="$1"
+    case "$part" in
+        disk[0-9]*s[0-9]*) ;;
+        *) echo "ERROR: Invalid disk identifier ($part)"; return 2 ;;
+    esac
+    if ! printf '%s' "$part" | /usr/bin/grep -Eq '^disk[0-9]+s[0-9]+$'; then
+        echo "ERROR: Invalid disk identifier format ($part)"; return 2
+    fi
+    if [ ! -b "/dev/$part" ]; then
+        echo "ERROR: Block device /dev/$part not found"; return 3
+    fi
+    local root_disk part_whole
+    root_disk=$(df /System/Volumes/Data 2>/dev/null | tail -n 1 | awk '{print $1}' | sed -E 's#^/dev/(disk[0-9]+).*#\1#')
+    part_whole=$(printf '%s' "$part" | sed -E 's#^(disk[0-9]+).*#\1#')
+    if [ -n "$root_disk" ] && [ "$part_whole" = "$root_disk" ]; then
+        echo "ERROR: Refusing to modify system disk ($part)"; return 2
+    fi
+    local plist
+    plist=$(/usr/sbin/diskutil info -plist "/dev/$part" 2>/dev/null) || {
+        echo "ERROR: Unable to inspect /dev/$part"; return 3
+    }
+    if printf '%s' "$plist" | /usr/bin/grep -A1 '<key>Internal</key>' | /usr/bin/grep -q '<true/>'; then
+        echo "ERROR: Refusing to operate on internal disk ($part)"; return 2
+    fi
+    if printf '%s' "$plist" | /usr/bin/grep -A1 '<key>WholeDisk</key>' | /usr/bin/grep -q '<true/>'; then
+        echo "ERROR: Refusing to operate on whole disk ($part)"; return 2
+    fi
+    if printf '%s' "$plist" | /usr/bin/grep -A1 '<key>VirtualOrPhysical</key>' | /usr/bin/grep -qi 'Virtual'; then
+        echo "ERROR: Refusing to operate on virtual disk image ($part)"; return 2
+    fi
+    return 0
+}
+
 if ! SMC=$(trusted_executable "$SMC"); then
     echo "ERROR: smc binary not found"
     exit 1
@@ -210,51 +262,47 @@ case "$1" in
         echo "MODE:" $("$SMC" -k "F${ID}Md" -r 2>/dev/null || true)
         ;;
     version)
-        echo "HELPER_VERSION:12"
+        echo "HELPER_VERSION:13"
         ;;
     ntfs-rw)
         PART="${2:-}"
         RAW_NAME="${3:-NTFS_Drive}"
-        UID_NUM="${4:-501}"
-        GID_NUM="${5:-20}"
-
-        # Strict BSD partition check (e.g. disk4s1, disk5s2). Never touch disk0/disk1/disk3 internal disks.
-        case "$PART" in
-            disk[24-9]s[1-9]*|disk[1-9][0-9]*s[1-9]*) ;;
-            *) echo "ERROR: Invalid or protected disk identifier ($PART)"; exit 2 ;;
-        esac
-        case "$PART" in
-            *[!A-Za-z0-9]*) echo "ERROR: Invalid characters in disk identifier"; exit 2 ;;
-        esac
+        # Never trust caller-supplied root UID/GID: prefer SUDO_UID/SUDO_GID and forbid uid=0/gid=0
+        UID_NUM="${SUDO_UID:-${4:-501}}"
+        GID_NUM="${SUDO_GID:-${5:-20}}"
         case "$UID_NUM" in ''|*[!0-9]*) UID_NUM=501 ;; esac
         case "$GID_NUM" in ''|*[!0-9]*) GID_NUM=20 ;; esac
-
-        if [ ! -b "/dev/$PART" ]; then
-            echo "ERROR: Block device /dev/$PART not found"
-            exit 3
-        fi
-
-        # Double-check not root/system partition
-        ROOT_DISK=$(df /System/Volumes/Data 2>/dev/null | tail -n 1 | awk '{print $1}' | sed -E 's#^/dev/(disk[0-9]+).*#\1#')
-        PART_WHOLE=$(echo "$PART" | sed -E 's#^(disk[0-9]+).*#\1#')
-        if [ -n "$ROOT_DISK" ] && [ "$PART_WHOLE" = "$ROOT_DISK" ]; then
-            echo "ERROR: Refusing to remount system disk"
+        if [ "$UID_NUM" -lt 500 ] || [ "$GID_NUM" -eq 0 ]; then
+            echo "ERROR: Refusing privileged uid/gid ($UID_NUM:$GID_NUM)"
             exit 2
         fi
 
-        # Sanitize volume name (strip slashes, colons, dots-only, control chars)
-        SAFE_NAME=$(printf '%s' "$RAW_NAME" | tr -d '/:\\\000-\037' | sed -E 's/^[. ]+//; s/[. ]+$//')
+        verify_external_physical_partition "$PART" || exit $?
+
+        # Sanitize volume name strictly (no commas, slashes, colons, quotes, or control chars — prevents FUSE option injection)
+        SAFE_NAME=$(printf '%s' "$RAW_NAME" | tr -cd 'A-Za-z0-9 ._()-' | sed -E 's/^[. ]+//; s/[. ]+$//')
         [ -z "$SAFE_NAME" ] && SAFE_NAME="NTFS_${PART}"
 
-        # Unmount current read-only mount cleanly (fall back to 'unmount force' when Spotlight mds_stores holds newly plugged-in R/O volume)
-        /usr/sbin/diskutil unmount "/dev/$PART" >/dev/null 2>&1 ||
-        /usr/sbin/diskutil unmount force "/dev/$PART" >/dev/null 2>&1 ||
-        /sbin/umount -f "/dev/$PART" >/dev/null 2>&1 || true
-        sleep 0.2
+        # Unmount current read-only mount cleanly; abort if still mounted to avoid double-mount corruption
+        if mount | /usr/bin/grep -Eq "^[^ ]*/dev/${PART}[[:space:]]+on[[:space:]]+"; then
+            /usr/sbin/diskutil unmount "/dev/$PART" >/dev/null 2>&1 ||
+            /usr/sbin/diskutil unmount force "/dev/$PART" >/dev/null 2>&1 || true
+            sleep 0.25
+        fi
+        if mount | /usr/bin/grep -Eq "^[^ ]*/dev/${PART}[[:space:]]+on[[:space:]]+"; then
+            echo "ERROR: Không thể ngắt ổ /dev/$PART (đang bận — hãy đóng các tệp đang mở rồi thử lại)."
+            exit 4
+        fi
 
         MNT_POINT="/Volumes/$SAFE_NAME"
-        if mount | grep -qF " on ${MNT_POINT} ("; then
+        if mount | grep -qF " on ${MNT_POINT} (" || [ -e "$MNT_POINT" ]; then
             MNT_POINT="/Volumes/${SAFE_NAME}_RW"
+            IDX=2
+            while mount | grep -qF " on ${MNT_POINT} (" || [ -e "$MNT_POINT" ]; do
+                MNT_POINT="/Volumes/${SAFE_NAME}_RW_${IDX}"
+                IDX=$((IDX + 1))
+                [ "$IDX" -gt 20 ] && break
+            done
         fi
         mkdir -p "$MNT_POINT"
 
@@ -263,19 +311,25 @@ case "$1" in
         LAST_NTFS_ERR=""
 
         try_mount_drivers() {
-            # Priority 1: ntfs-3g (macFUSE native disks or FUSE-T) with sync + windows_names for crash/unplug safety
-            for CANDIDATE in /usr/local/bin/ntfs-3g /usr/local/sbin/ntfs-3g; do
+            # Priority 1: SkyMyMac root-managed ntfs-3g, then /usr/local/bin/ntfs-3g
+            for CANDIDATE in "/Library/Application Support/SkyMyMac/ntfs/ntfs-3g" /usr/local/bin/ntfs-3g /usr/local/sbin/ntfs-3g; do
                 if BIN=$(trusted_executable "$CANDIDATE"); then
                     RESOLVED_BIN=$(/usr/bin/readlink "$CANDIDATE" 2>/dev/null || echo "$CANDIDATE")
                     case "$RESOLVED_BIN" in
                         *ntfs-3g-macfuse)
-                            if [ ! -f /usr/local/lib/libfuse.2.dylib ]; then
-                                LAST_NTFS_ERR="Thiếu thư viện macFUSE (/usr/local/lib/libfuse.2.dylib). Hãy cài lại macFUSE hoặc chuyển sang tab 'Cài nhanh (FUSE-T)'."
+                            if ! trusted_file /usr/local/lib/libfuse.2.dylib >/dev/null; then
+                                LAST_NTFS_ERR="Thư viện macFUSE (/usr/local/lib/libfuse.2.dylib) thiếu hoặc không an toàn (không thuộc root). Hãy cài lại macFUSE."
+                                continue
+                            fi
+                            ;;
+                        *)
+                            if [ -e /usr/local/lib/libfuse-t.dylib ] && ! trusted_file /usr/local/lib/libfuse-t.dylib >/dev/null; then
+                                LAST_NTFS_ERR="Thư viện FUSE-T (/usr/local/lib/libfuse-t.dylib) không an toàn (không thuộc root)."
                                 continue
                             fi
                             ;;
                     esac
-                    LAST_NTFS_ERR=$("$BIN" "/dev/$PART" "$MNT_POINT" -o "local,allow_other,auto_xattr,recover,sync,windows_names,uid=${UID_NUM},gid=${GID_NUM},volname=${SAFE_NAME}" 2>&1)
+                    LAST_NTFS_ERR=$("$BIN" "/dev/$PART" "$MNT_POINT" -o "local,allow_other,nodev,nosuid,auto_xattr,recover,sync,windows_names,uid=${UID_NUM},gid=${GID_NUM},volname=${SAFE_NAME}" 2>&1)
                     if [ $? -eq 0 ]; then
                         MOUNTED_OK=1
                         DRIVER_USED="ntfs-3g-sync"
@@ -286,7 +340,7 @@ case "$1" in
                 fi
             done
 
-            # Priority 2: Tuxera NTFS driver (try with sync first, fallback to standard rw)
+            # Priority 2: Tuxera NTFS driver
             TUXERA_BIN="/Library/Filesystems/tuxera_ntfs.fs/Contents/Resources/mount_tuxera_ntfs"
             if TUXERA_BIN=$(trusted_executable "$TUXERA_BIN"); then
                 if "$TUXERA_BIN" -o rw,sync,auto,nodev,nosuid,noowners "/dev/$PART" "$MNT_POINT" >/dev/null 2>&1 ||
@@ -310,19 +364,8 @@ case "$1" in
             return 1
         }
 
-        if ! try_mount_drivers; then
-            # Attempt dirty-bit / Windows Fast-Startup repair once, then retry
-            for CANDIDATE in /usr/local/bin/ntfsfix; do
-                if FIXBIN=$(trusted_executable "$CANDIDATE"); then
-                    "$FIXBIN" -d "/dev/$PART" >/dev/null 2>&1 || true
-                    break
-                fi
-            done
-            if REPAIR_BIN=$(trusted_executable "/Library/Filesystems/tuxera_ntfs.fs/Contents/Resources/Support/tuxera_ntfs_autorepair"); then
-                "$REPAIR_BIN" "/dev/$PART" >/dev/null 2>&1 || true
-            fi
-            try_mount_drivers || true
-        fi
+        # Never silently run ntfsfix -d inside ntfs-rw (avoids corrupting hibernated/damaged volumes without explicit user action)
+        try_mount_drivers || true
 
         if [ "$MOUNTED_OK" -eq 1 ]; then
             echo "NTFS_RW_OK:${DRIVER_USED}:${MNT_POINT}"
@@ -330,7 +373,7 @@ case "$1" in
         else
             rmdir "$MNT_POINT" 2>/dev/null || true
             /usr/sbin/diskutil mount "/dev/$PART" >/dev/null 2>&1 || true
-            RESOLVED_NTFS=$(/usr/bin/readlink /usr/local/bin/ntfs-3g 2>/dev/null || true)
+            RESOLVED_NTFS=$(/usr/bin/readlink "/Library/Application Support/SkyMyMac/ntfs/ntfs-3g" 2>/dev/null || /usr/bin/readlink /usr/local/bin/ntfs-3g 2>/dev/null || true)
             case "$RESOLVED_NTFS" in
                 *ntfs-3g-macfuse)
                     if [ ! -f /usr/local/lib/libfuse.2.dylib ]; then
@@ -339,28 +382,40 @@ case "$1" in
                     fi
                     ;;
             esac
-            if [ -d "/Library/Filesystems/macfuse.fs" ] && ! /usr/sbin/kextstat 2>/dev/null | grep -qi "macfuse"; then
-                echo "ERROR: macFUSE chưa được macOS nạp (cần bấm 'Mở Bảo mật' -> Cho phép 'Benjamin Fleischer' và khởi động lại Mac 1 lần)."
-                exit 5
+            MACFUSE_FSKIT=0
+            if [ -d "/Library/Filesystems/macfuse.fs/Contents/Extensions" ] && /usr/bin/pluginkit -m -v 2>/dev/null | /usr/bin/grep -qi "macfuse"; then
+                MACFUSE_FSKIT=1
+            fi
+            if [ -d "/Library/Filesystems/macfuse.fs" ] && [ "$MACFUSE_FSKIT" -eq 0 ] && ! /usr/sbin/kextstat 2>/dev/null | /usr/bin/grep -qi "macfuse"; then
+                if ! printf '%s' "$LAST_NTFS_ERR" | /usr/bin/grep -qiE 'hibernat|dirty|unsafe|unclean'; then
+                    echo "ERROR: macFUSE chưa được macOS nạp (cần bấm 'Mở Bảo mật' -> Cho phép 'Benjamin Fleischer' và khởi động lại Mac 1 lần)."
+                    exit 5
+                fi
             fi
             if [ -n "$LAST_NTFS_ERR" ]; then
                 echo "ERROR: $LAST_NTFS_ERR"
             else
-                echo "ERROR: Không tìm thấy driver ghi NTFS hoạt động hoặc ổ đang bị khoá Hibernate từ Windows."
+                echo "ERROR: Không tìm thấy driver ghi NTFS hoạt động hoặc ổ đang bị khoá Hibernate từ Windows (hãy bấm 'Sửa khoá' nếu chắc chắn không đang ngủ đông Windows)."
             fi
             exit 4
         fi
         ;;
     ntfs-fix)
         PART="${2:-}"
-        case "$PART" in
-            disk[24-9]s[1-9]*|disk[1-9][0-9]*s[1-9]*) ;;
-            *) echo "ERROR: Invalid disk identifier ($PART)"; exit 2 ;;
-        esac
-        case "$PART" in *[!A-Za-z0-9]*) echo "ERROR: Invalid characters"; exit 2 ;; esac
-        /usr/sbin/diskutil unmount "/dev/$PART" >/dev/null 2>&1 || true
+        verify_external_physical_partition "$PART" || exit $?
+        if mount | /usr/bin/grep -Eq "^[^ ]*/dev/${PART}[[:space:]]+on[[:space:]]+"; then
+            /usr/sbin/diskutil unmount "/dev/$PART" >/dev/null 2>&1 || {
+                echo "ERROR: Không thể ngắt ổ /dev/$PART trước khi sửa khoá (ổ đang bận)."
+                exit 4
+            }
+            sleep 0.2
+        fi
+        if mount | /usr/bin/grep -Eq "^[^ ]*/dev/${PART}[[:space:]]+on[[:space:]]+"; then
+            echo "ERROR: Ổ /dev/$PART vẫn đang được gắn — từ chối chạy ntfsfix để bảo vệ dữ liệu."
+            exit 4
+        fi
         FIXED=0
-        for CANDIDATE in /usr/local/bin/ntfsfix; do
+        for CANDIDATE in "/Library/Application Support/SkyMyMac/ntfs/ntfsfix" /usr/local/bin/ntfsfix; do
             if FIXBIN=$(trusted_executable "$CANDIDATE"); then
                 "$FIXBIN" -d "/dev/$PART" && FIXED=1
                 break
@@ -374,84 +429,135 @@ case "$1" in
             echo "NTFS_FIX_OK"
             exit 0
         else
-            echo "ERROR: Không tìm thấy công cụ sửa lỗi NTFS (ntfsfix / tuxera_autorepair)."
+            echo "ERROR: Không tìm thấy công cụ sửa lỗi NTFS an toàn (ntfsfix / tuxera_autorepair)."
             exit 4
         fi
         ;;
     ntfs-remount-fskit)
+        /bin/sync >/dev/null 2>&1 || true
         mount | awk -F' on ' '/^fuse-t:\// && /\(nfs/ { sub(/ \(nfs.*/, "", $2); print $2 }' | while IFS= read -r MNT; do
-            [ -n "$MNT" ] && (/sbin/umount "$MNT" >/dev/null 2>&1 || /sbin/umount -f "$MNT" >/dev/null 2>&1 || true)
+            [ -n "$MNT" ] && (/sbin/umount "$MNT" >/dev/null 2>&1 || true)
         done
-        for DSK in $(/usr/sbin/diskutil list external physical | awk '/Windows_NTFS|Microsoft Basic Data/ {print $NF}'); do
-            case "$DSK" in
-                disk[24-9]s[1-9]*|disk[1-9][0-9]*s[1-9]*)
-                    /usr/sbin/diskutil mount "/dev/$DSK" >/dev/null 2>&1 || true
-                    ;;
-            esac
+        for DSK in $(/usr/sbin/diskutil list external physical | awk '/Windows_NTFS/ {print $NF}'); do
+            if verify_external_physical_partition "$DSK" >/dev/null 2>&1; then
+                /usr/sbin/diskutil mount "/dev/$DSK" >/dev/null 2>&1 || true
+            fi
         done
         echo "NTFS_REMOUNT_FSKIT_OK"
         exit 0
         ;;
     ntfs-unmount-all)
         /bin/sync >/dev/null 2>&1 || true
-        # Unmount fuse-t NFS shares first
-        mount | awk -F' on ' '/^fuse-t:\// && /\(nfs/ { sub(/ \(nfs.*/, "", $2); print $2 }' | while IFS= read -r MNT; do
-            [ -n "$MNT" ] && (/sbin/umount "$MNT" >/dev/null 2>&1 || /sbin/umount -f "$MNT" >/dev/null 2>&1 || true)
-        done
-        # Unmount any mounted external NTFS / ntfs-3g / tuxera / paragon partitions
-        mount | awk '/ntfs|macfuse|fuse-t|tuxera|ufsd_NTFS/ { if ($1 ~ /\/dev\/disk/) { sub(/^.*\/dev\//, "", $1); print $1 } }' | sort -u | while IFS= read -r DSK; do
-            case "$DSK" in
-                disk[24-9]s[1-9]*|disk[1-9][0-9]*s[1-9]*)
-                    /usr/sbin/diskutil unmount "/dev/$DSK" >/dev/null 2>&1 ||
-                    /usr/sbin/diskutil unmount force "/dev/$DSK" >/dev/null 2>&1 ||
-                    /sbin/umount -f "/dev/$DSK" >/dev/null 2>&1 || true
-                    ;;
-            esac
-        done
+        BUSY_LIST=""
+        # Unmount fuse-t NFS shares gracefully
+        while IFS= read -r MNT; do
+            if [ -n "$MNT" ]; then
+                if ! /sbin/umount "$MNT" >/dev/null 2>&1; then
+                    BUSY_LIST="${BUSY_LIST} ${MNT}"
+                fi
+            fi
+        done < <(mount | awk -F' on ' '/^fuse-t:\// && /\(nfs/ { sub(/ \(nfs.*/, "", $2); print $2 }')
+
+        # Match filesystem type ONLY inside parentheses (...) — never match mountpoint name!
+        while IFS= read -r DSK; do
+            if [ -n "$DSK" ] && verify_external_physical_partition "$DSK" >/dev/null 2>&1; then
+                if ! /usr/sbin/diskutil unmount "/dev/$DSK" >/dev/null 2>&1; then
+                    BUSY_LIST="${BUSY_LIST} ${DSK}"
+                fi
+            fi
+        done < <(mount | awk '/\((ntfs|macfuse|fuse-t|tuxera_ntfs|ufsd_NTFS)[,)]/ { if ($1 ~ /\/dev\/disk[0-9]+s[0-9]+$/) { sub(/^.*\/dev\//, "", $1); print $1 } }' | sort -u)
+
+        if [ -n "$BUSY_LIST" ]; then
+            echo "NTFS_UNMOUNT_BUSY:${BUSY_LIST}"
+            exit 6
+        fi
         echo "NTFS_UNMOUNT_ALL_OK"
         exit 0
         ;;
     adblock-apply)
-        STAGE_FILE="${2:-}"
-        case "$STAGE_FILE" in
-            /tmp/skymymac_adblock_hosts_[A-Za-z0-9_-]*.txt) ;;
-            *) echo "ERROR: Invalid adblock staging path"; exit 2 ;;
-        esac
-        if [ -L "$STAGE_FILE" ] || [ ! -f "$STAGE_FILE" ]; then
-            echo "ERROR: Staging file not found"; exit 2
+        set -euo pipefail
+        umask 077
+        # Read domain list directly from stdin (eliminates /tmp TOCTOU & path traversal completely)
+        STAGE_TMP=$(/usr/bin/mktemp /etc/hosts.skymymac.stage.XXXXXXXX)
+        HOSTS_TMP=$(/usr/bin/mktemp /etc/hosts.skymymac.tmp.XXXXXXXX)
+        trap '/bin/rm -f "$STAGE_TMP" "$HOSTS_TMP"' EXIT
+
+        # Cap stdin at 20 MiB
+        /usr/bin/head -c 20971520 > "$STAGE_TMP"
+
+        # Validate every line strictly: blank or '0.0.0.0 <valid-hostname>' (forbid markers, comments, localhost)
+        if /usr/bin/grep -qvE '^(0\.0\.0\.0 [A-Za-z0-9]([A-Za-z0-9._-]*[A-Za-z0-9])?|)$' "$STAGE_TMP"; then
+            echo "ERROR: Invalid host entry in stdin"
+            exit 2
         fi
-        # Validate every line in staging file is either comment, blank, or '0.0.0.0 <valid-domain>'
-        if /usr/bin/grep -qvE '^(#.*|0\.0\.0\.0 [A-Za-z0-9._-]+|)$' "$STAGE_FILE"; then
-            echo "ERROR: Invalid host entry in staging file"; exit 2
+        if /usr/bin/grep -qiE '^0\.0\.0\.0 (localhost|localhost\.localdomain|broadcasthost)$' "$STAGE_TMP"; then
+            echo "ERROR: Refusing to block localhost"
+            exit 2
         fi
-        HOSTS_TMP="/etc/hosts.skymymac.tmp.$$"
+
+        # Create one-time original backup before first modification
+        if [ ! -f /etc/hosts.skymymac.orig ]; then
+            /bin/cp -p /etc/hosts /etc/hosts.skymymac.orig
+        fi
+
+        # Verify paired START..END markers (never truncate trailing user entries if END is missing)
+        START_CNT=$(/usr/bin/grep -c '^# >>> SKYMYMAC ADBLOCK START$' /etc/hosts || true)
+        END_CNT=$(/usr/bin/grep -c '^# <<< SKYMYMAC ADBLOCK END$' /etc/hosts || true)
+        if [ "$START_CNT" -ne "$END_CNT" ]; then
+            echo "ERROR: Unbalanced SkyMyMac AdBlock markers in /etc/hosts"
+            exit 3
+        fi
+
         /usr/bin/awk '
-            /^# >>> SKYMYMAC ADBLOCK START/ { skip=1; next }
-            /^# <<< SKYMYMAC ADBLOCK END/ { skip=0; next }
+            /^# >>> SKYMYMAC ADBLOCK START$/ { skip=1; next }
+            /^# <<< SKYMYMAC ADBLOCK END$/ { skip=0; next }
             !skip { print }
         ' /etc/hosts > "$HOSTS_TMP"
         {
             echo "# >>> SKYMYMAC ADBLOCK START"
-            /bin/cat "$STAGE_FILE"
+            /bin/cat "$STAGE_TMP"
             echo "# <<< SKYMYMAC ADBLOCK END"
         } >> "$HOSTS_TMP"
+
+        if [ ! -s "$HOSTS_TMP" ] || ! /usr/bin/grep -q 'localhost' "$HOSTS_TMP"; then
+            echo "ERROR: Refusing to write invalid /etc/hosts"
+            exit 3
+        fi
         /bin/chmod 644 "$HOSTS_TMP"
         /bin/mv -f "$HOSTS_TMP" /etc/hosts
-        /bin/rm -f "$STAGE_FILE"
+        /bin/rm -f "$STAGE_TMP"
+        trap - EXIT
         /usr/bin/dscacheutil -flushcache >/dev/null 2>&1 || true
         /usr/bin/killall -HUP mDNSResponder >/dev/null 2>&1 || true
         echo "ADBLOCK_APPLY_OK"
         exit 0
         ;;
     adblock-clear)
-        HOSTS_TMP="/etc/hosts.skymymac.tmp.$$"
+        set -euo pipefail
+        umask 077
+        HOSTS_TMP=$(/usr/bin/mktemp /etc/hosts.skymymac.tmp.XXXXXXXX)
+        trap '/bin/rm -f "$HOSTS_TMP"' EXIT
+
+        START_CNT=$(/usr/bin/grep -c '^# >>> SKYMYMAC ADBLOCK START$' /etc/hosts || true)
+        END_CNT=$(/usr/bin/grep -c '^# <<< SKYMYMAC ADBLOCK END$' /etc/hosts || true)
+        if [ "$START_CNT" -ne "$END_CNT" ]; then
+            echo "ERROR: Unbalanced SkyMyMac AdBlock markers in /etc/hosts"
+            exit 3
+        fi
+
         /usr/bin/awk '
-            /^# >>> SKYMYMAC ADBLOCK START/ { skip=1; next }
-            /^# <<< SKYMYMAC ADBLOCK END/ { skip=0; next }
+            /^# >>> SKYMYMAC ADBLOCK START$/ { skip=1; next }
+            /^# <<< SKYMYMAC ADBLOCK END$/ { skip=0; next }
             !skip { print }
         ' /etc/hosts > "$HOSTS_TMP"
+
+        if [ ! -s "$HOSTS_TMP" ] || ! /usr/bin/grep -q 'localhost' "$HOSTS_TMP"; then
+            echo "ERROR: Refusing to write invalid /etc/hosts"
+            exit 3
+        fi
         /bin/chmod 644 "$HOSTS_TMP"
         /bin/mv -f "$HOSTS_TMP" /etc/hosts
+        trap - EXIT
         /usr/bin/dscacheutil -flushcache >/dev/null 2>&1 || true
         /usr/bin/killall -HUP mDNSResponder >/dev/null 2>&1 || true
         echo "ADBLOCK_CLEAR_OK"
@@ -471,7 +577,7 @@ case "$1" in
         else
             for IP in "$@"; do
                 case "$IP" in
-                    *[!0-9a-fA-F.:]*) echo "ERROR: Invalid DNS IP"; exit 2 ;;
+                    ''|*[!0-9a-fA-F.:]*) echo "ERROR: Invalid DNS IP"; exit 2 ;;
                 esac
             done
             /usr/sbin/networksetup -setdnsservers "$SERVICE" "$@"

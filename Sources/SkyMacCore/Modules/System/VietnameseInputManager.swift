@@ -1,7 +1,66 @@
 import AppKit
 import ApplicationServices
+import Carbon
 import CoreGraphics
 import Combine
+
+public enum VietnameseDelayPreset: Int, CaseIterable, Identifiable, Codable, Sendable {
+    case auto = -1
+    case none = 0
+    case low = 1
+    case medium = 2
+    case high = 3
+    case veryHigh = 4
+
+    public var id: Int { rawValue }
+
+    @MainActor
+    public var displayName: String {
+        switch self {
+        case .auto: return tr("Tự động", "Auto")
+        case .none: return tr("Không", "None")
+        case .low: return tr("Thấp", "Low")
+        case .medium: return tr("Vừa", "Medium")
+        case .high: return tr("Cao", "High")
+        case .veryHigh: return tr("Rất cao", "Very High")
+        }
+    }
+
+    /// Delay tuple: (backspace µs, wait µs, text µs) — matching GoNhanh `DelayPreset.delays`.
+    public var delays: (UInt32, UInt32, UInt32)? {
+        switch self {
+        case .auto: return nil
+        case .none: return (200, 800, 500)
+        case .low: return (1000, 3000, 1500)
+        case .medium: return (3000, 8000, 3000)
+        case .high: return (8000, 25000, 8000)
+        case .veryHigh: return (12000, 25000, 12000)
+        }
+    }
+}
+
+public enum VietnameseInjectionOverride: Int, CaseIterable, Identifiable, Codable, Sendable {
+    case auto = -1
+    case fast = 0
+    case slow = 1
+    case charByChar = 2
+    case selection = 3
+    case emptyCharPrefix = 4
+
+    public var id: Int { rawValue }
+
+    @MainActor
+    public var displayName: String {
+        switch self {
+        case .auto: return tr("Tự động", "Auto")
+        case .fast: return "Fast"
+        case .slow: return "Slow (IDE/Electron)"
+        case .charByChar: return "Char-by-char"
+        case .selection: return "Selection"
+        case .emptyCharPrefix: return "Empty char"
+        }
+    }
+}
 
 @MainActor
 public final class VietnameseInputManager: ObservableObject, SkyModule {
@@ -25,6 +84,8 @@ public final class VietnameseInputManager: ObservableObject, SkyModule {
         static let snippets = "skymymac_vi_snippets"
         static let smartPerApp = "skymymac_vi_smart_per_app"
         static let perAppModes = "skymymac_vi_per_app_modes"
+        static let perAppDelays = "skymymac_vi_per_app_delays"
+        static let perAppOverrides = "skymymac_vi_per_app_overrides"
     }
 
     @Published public var isEnabled: Bool {
@@ -55,7 +116,22 @@ public final class VietnameseInputManager: ObservableObject, SkyModule {
         }
     }
 
+    @Published public private(set) var perAppDelayPresets: [String: Int] {
+        didSet {
+            UserDefaults.standard.set(perAppDelayPresets, forKey: Keys.perAppDelays)
+            cachedMode = nil
+        }
+    }
+
+    @Published public private(set) var perAppInjectionOverrides: [String: Int] {
+        didSet {
+            UserDefaults.standard.set(perAppInjectionOverrides, forKey: Keys.perAppOverrides)
+            cachedMode = nil
+        }
+    }
+
     @Published public private(set) var activeAppDisplayName: String = ""
+    @Published public private(set) var activeAppBundleID: String = ""
 
     @Published public var method: InputMethodMode {
         didSet {
@@ -132,12 +208,19 @@ public final class VietnameseInputManager: ObservableObject, SkyModule {
     ]
 
     private static let slowEditorBundleIDs: Set<String> = [
+        "com.google.android.studio", "com.google.android.studio-EAP",
         "com.google.antigravity-ide", "com.microsoft.VSCode", "com.todesktop.cursor",
         "com.visualstudio.code.oss", "com.vscodium",
         "com.apple.Terminal", "com.googlecode.iterm2", "dev.warp.Warp-Stable",
         "com.mitchellh.ghostty", "net.kovidgoyal.kitty", "io.alacritty",
         "dev.zed.Zed", "com.sublimetext.4", "com.sublimetext.3", "notion.id",
-        "com.todesktop.230313mzl4w4u92"
+        "com.todesktop.230313mzl4w4u92",
+        "com.tinyspeck.slackmacgap", "com.hnc.Discord",
+        "ru.keepcoder.Telegram", "org.telegram.desktop",
+        "com.vng.zalo", "vn.com.vng.zalo",
+        "net.whatsapp.WhatsApp", "com.facebook.archon",
+        "com.figma.Desktop", "md.obsidian", "com.linear",
+        "com.openai.chat", "com.anthropic.claudefordesktop"
     ]
 
     private init() {
@@ -149,6 +232,8 @@ public final class VietnameseInputManager: ObservableObject, SkyModule {
             self.isSmartPerAppEnabled = true
         }
         self.perAppModes = (UserDefaults.standard.dictionary(forKey: Keys.perAppModes) as? [String: Bool]) ?? [:]
+        self.perAppDelayPresets = (UserDefaults.standard.dictionary(forKey: Keys.perAppDelays) as? [String: Int]) ?? [:]
+        self.perAppInjectionOverrides = (UserDefaults.standard.dictionary(forKey: Keys.perAppOverrides) as? [String: Int]) ?? [:]
         self.isEnabled = savedEnabled
         if let raw = UserDefaults.standard.string(forKey: Keys.method),
            let saved = InputMethodMode(rawValue: raw) {
@@ -193,6 +278,7 @@ public final class VietnameseInputManager: ObservableObject, SkyModule {
         lastExternalBundleID = bid
         lastExternalAppName = app.localizedName ?? bid
         activeAppDisplayName = lastExternalAppName
+        activeAppBundleID = bid
 
         guard isSmartPerAppEnabled else { return }
         let desired = perAppModes[bid] ?? Self.defaultSmartState(for: bid, globalFallback: globalPreferredEnabled)
@@ -201,6 +287,45 @@ public final class VietnameseInputManager: ObservableObject, SkyModule {
             isEnabled = desired
             isApplyingSmartAppSwitch = false
         }
+    }
+
+    public func delayPreset(for bundleID: String) -> VietnameseDelayPreset {
+        guard let raw = perAppDelayPresets[bundleID], let parsed = VietnameseDelayPreset(rawValue: raw) else {
+            return .auto
+        }
+        return parsed
+    }
+
+    public func setDelayPreset(_ preset: VietnameseDelayPreset, for bundleID: String) {
+        guard !bundleID.isEmpty else { return }
+        if preset == .auto {
+            perAppDelayPresets.removeValue(forKey: bundleID)
+        } else {
+            perAppDelayPresets[bundleID] = preset.rawValue
+        }
+    }
+
+    public func injectionOverride(for bundleID: String) -> VietnameseInjectionOverride {
+        guard let raw = perAppInjectionOverrides[bundleID], let parsed = VietnameseInjectionOverride(rawValue: raw) else {
+            return .auto
+        }
+        return parsed
+    }
+
+    public func setInjectionOverride(_ overrideMode: VietnameseInjectionOverride, for bundleID: String) {
+        guard !bundleID.isEmpty else { return }
+        if overrideMode == .auto {
+            perAppInjectionOverrides.removeValue(forKey: bundleID)
+        } else {
+            perAppInjectionOverrides[bundleID] = overrideMode.rawValue
+        }
+    }
+
+    public nonisolated static func resolveDelayTuple(
+        base: (UInt32, UInt32, UInt32),
+        preset: VietnameseDelayPreset
+    ) -> (UInt32, UInt32, UInt32) {
+        preset.delays ?? base
     }
 
     private func recordCurrentAppPreferenceIfNeeded(_ state: Bool) {
@@ -219,6 +344,8 @@ public final class VietnameseInputManager: ObservableObject, SkyModule {
 
     public func clearPerAppRules() {
         perAppModes.removeAll()
+        perAppDelayPresets.removeAll()
+        perAppInjectionOverrides.removeAll()
     }
 
     public func stop() {
@@ -259,6 +386,7 @@ public final class VietnameseInputManager: ObservableObject, SkyModule {
 
     public func resetBuffer() {
         engine.reset()
+        cachedMode = nil
     }
 
     public func addSnippet(trigger: String, expansion: String) {
@@ -274,6 +402,13 @@ public final class VietnameseInputManager: ObservableObject, SkyModule {
 
     public func handleKeyEvent(proxy: CGEventTapProxy, event: CGEvent, keyCode: UInt16, flags: CGEventFlags) -> Bool {
         guard isEnabled else { return false }
+
+        // Never intercept password fields or macOS Secure Event Input sessions
+        if IsSecureEventInputEnabled() {
+            engine.reset()
+            cachedMode = nil
+            return false
+        }
 
         if event.getIntegerValueField(.keyboardEventAutorepeat) != 0 {
             engine.reset()
@@ -291,8 +426,13 @@ public final class VietnameseInputManager: ObservableObject, SkyModule {
             return false
         }
 
+        if keyCode == 48 || keyCode == 36 || keyCode == 76 || keyCode == 53 {
+            cachedMode = nil
+        }
+
         let mode = detectInjectionMode()
         if case .passthrough = mode {
+            engine.reset()
             return false
         }
 
@@ -300,7 +440,7 @@ public final class VietnameseInputManager: ObservableObject, SkyModule {
             if let snippetResult = engine.processWordBoundarySnippet(isSpace: keyCode == 49) {
                 injectReplacement(snippetResult, appendSpace: keyCode == 49, mode: mode, proxy: proxy)
                 if keyCode != 49 {
-                    postReturnKey()
+                    postReturnKey(proxy: proxy)
                 }
                 return true
             }
@@ -340,6 +480,7 @@ public final class VietnameseInputManager: ObservableObject, SkyModule {
 
         var bundleId = frontBundle
         var role: String?
+        var subrole: String?
         let systemWide = AXUIElementCreateSystemWide()
         AXUIElementSetMessagingTimeout(systemWide, 0.05)
         var focusedRef: CFTypeRef?
@@ -350,6 +491,10 @@ public final class VietnameseInputManager: ObservableObject, SkyModule {
             if AXUIElementCopyAttributeValue(axEl, kAXRoleAttribute as CFString, &roleVal) == .success {
                 role = roleVal as? String
             }
+            var subroleVal: CFTypeRef?
+            if AXUIElementCopyAttributeValue(axEl, kAXSubroleAttribute as CFString, &subroleVal) == .success {
+                subrole = subroleVal as? String
+            }
             var pid: pid_t = 0
             if AXUIElementGetPid(axEl, &pid) == .success,
                let ownerBid = NSRunningApplication(processIdentifier: pid)?.bundleIdentifier {
@@ -357,32 +502,90 @@ public final class VietnameseInputManager: ObservableObject, SkyModule {
             }
         }
 
-        let mode: InjectionMode
-        if ["com.apple.ScreenContinuity", "com.carriez.rustdesk", "com.philandro.anydesk", "com.teamviewer.TeamViewer"].contains(bundleId) {
-            mode = .passthrough
+        var baseMode: InjectionMode
+        if role == "AXSecureTextField" || subrole == "AXSecureTextField" || IsSecureEventInputEnabled() {
+            baseMode = .passthrough
+        } else if ["com.apple.ScreenContinuity", "com.carriez.rustdesk", "com.philandro.anydesk", "com.teamviewer.TeamViewer"].contains(bundleId) {
+            baseMode = .passthrough
         } else if role == "AXComboBox" || role == "AXSearchField" {
-            mode = .selection(1000, 3000, 2000)
+            baseMode = .selection(1000, 3000, 2000)
         } else if bundleId == "com.apple.Spotlight" || bundleId == "com.apple.systemuiserver" {
-            mode = .axDirect
+            baseMode = .axDirect
         } else if bundleId == "com.apple.Safari" || bundleId == "com.apple.SafariTechnologyPreview" {
-            mode = (role == "AXTextField") ? .emptyCharPrefix(3000, 8000, 3000) : .charByChar(3000, 8000, 3000)
+            baseMode = (role == "AXTextField") ? .emptyCharPrefix(3000, 8000, 3000) : .charByChar(3000, 8000, 3000)
         } else if Self.browserBundleIDs.contains(bundleId) {
-            // Matching GoNhanh RustBridge.swift:2011: emptyCharPrefix for omnibox, safe backspace for textareas
-            mode = (role == "AXTextField") ? .emptyCharPrefix(3000, 8000, 3000) : .slow(3000, 8000, 3000)
+            // Matching GoNhanh RustBridge.swift:2011: emptyCharPrefix + medium delays for all Chromium/Firefox/Arc browsers
+            baseMode = .emptyCharPrefix(3000, 8000, 3000)
         } else if bundleId == "com.microsoft.Word" || bundleId == "com.microsoft.Excel" {
-            mode = .slow(3000, 8000, 3000)
+            baseMode = .slow(3000, 8000, 3000)
         } else if bundleId == "com.microsoft.Outlook" {
-            mode = .slow(8000, 15000, 8000)
-        } else if Self.slowEditorBundleIDs.contains(bundleId) || bundleId.hasPrefix("com.jetbrains") {
-            mode = .slow(8000, 25000, 8000)
+            baseMode = .slow(8000, 15000, 8000)
+        } else if bundleId == "notion.id"
+                    || bundleId == "com.google.android.studio"
+                    || bundleId == "com.google.android.studio-EAP"
+                    || bundleId.lowercased().contains("android.studio")
+                    || bundleId == "com.google.antigravity-ide"
+                    || bundleId == "com.todesktop.230313mzl4w4u92"
+                    || bundleId == "com.anthropic.claudefordesktop" {
+            // Heavy JCEF / Electron / IDE chat panes (Android Studio, Antigravity, Notion, Claude): GoNhanh "Very High" preset
+            baseMode = .slow(12000, 25000, 12000)
+        } else if Self.slowEditorBundleIDs.contains(bundleId)
+                    || bundleId.hasPrefix("com.jetbrains")
+                    || bundleId.lowercased().contains("electron") {
+            // Code editors, JetBrains IDEs & terminals: GoNhanh "High" preset (8ms / 25ms / 8ms)
+            baseMode = .slow(8000, 25000, 8000)
         } else if bundleId.hasPrefix("com.adobe.") {
-            mode = .charByChar(3000, 8000, 3000)
+            baseMode = .charByChar(3000, 8000, 3000)
         } else {
-            mode = .fast(1000, 3000, 1500)
+            baseMode = .fast(1000, 3000, 1500)
         }
 
+        // Apply per-app user delay & injection overrides (GoNhanh PerAppConfig style)
+        let mode = applyPerAppOverrides(to: baseMode, bundleID: bundleId)
         cachedMode = (mode, frontBundle, now)
         return mode
+    }
+
+    private func applyPerAppOverrides(to base: InjectionMode, bundleID: String) -> InjectionMode {
+        guard case .passthrough = base else {
+            let preset = delayPreset(for: bundleID)
+            let overrideMethod = injectionOverride(for: bundleID)
+            if preset == .auto && overrideMethod == .auto {
+                return base
+            }
+
+            let baseDelays: (UInt32, UInt32, UInt32)
+            switch base {
+            case .fast(let a, let b, let c),
+                 .slow(let a, let b, let c),
+                 .charByChar(let a, let b, let c),
+                 .selection(let a, let b, let c),
+                 .emptyCharPrefix(let a, let b, let c):
+                baseDelays = (a, b, c)
+            case .axDirect, .passthrough:
+                baseDelays = (1000, 3000, 1500)
+            }
+
+            let d = Self.resolveDelayTuple(base: baseDelays, preset: preset)
+            switch overrideMethod {
+            case .auto:
+                switch base {
+                case .fast: return .fast(d.0, d.1, d.2)
+                case .slow: return .slow(d.0, d.1, d.2)
+                case .charByChar: return .charByChar(d.0, d.1, d.2)
+                case .selection: return .selection(d.0, d.1, d.2)
+                case .emptyCharPrefix: return .emptyCharPrefix(d.0, d.1, d.2)
+                case .axDirect: return .axDirect
+                case .passthrough: return .passthrough
+                }
+            case .fast: return .fast(d.0, d.1, d.2)
+            case .slow: return .slow(d.0, d.1, d.2)
+            case .charByChar: return .charByChar(d.0, d.1, d.2)
+            case .selection: return .selection(d.0, d.1, d.2)
+            case .emptyCharPrefix: return .emptyCharPrefix(d.0, d.1, d.2)
+            }
+        }
+        return base
     }
 
     private func injectReplacement(_ result: KeyTransformResult, appendSpace: Bool, mode: InjectionMode, proxy: CGEventTapProxy) {
@@ -391,6 +594,9 @@ public final class VietnameseInputManager: ObservableObject, SkyModule {
 
         let text = appendSpace ? (result.replacement + " ") : result.replacement
 
+        // Exact GoNhanh RustBridge.swift architecture:
+        // Post via `.cgSessionEventTap` with atomic chunkSize=20 (except `.charByChar` which uses chunkSize=1),
+        // and 20ms post-injection settle time for `.slow` apps (IDEs / Electron / JCEF / Terminals).
         switch mode {
         case .selection(let d0, let d1, let d2):
             injectViaSelection(bs: result.backspaceCount, text: text, delays: (d0, d1, d2))
@@ -417,7 +623,7 @@ public final class VietnameseInputManager: ObservableObject, SkyModule {
         }
     }
 
-    private func postReturnKey() {
+    private func postReturnKey(proxy: CGEventTapProxy) {
         guard let src = CGEventSource(stateID: .privateState),
               let dn = CGEvent(keyboardEventSource: src, virtualKey: 36, keyDown: true),
               let up = CGEvent(keyboardEventSource: src, virtualKey: 36, keyDown: false) else { return }
@@ -586,20 +792,17 @@ public final class VietnameseInputManager: ObservableObject, SkyModule {
         guard AXValueGetValue(rv as! AXValue, .cfRange, &range), range.location >= 0 else { return false }
 
         let utf16View = fullText.utf16
-        let cursorUTF16 = min(range.location, utf16View.count)
-        let userText: String
-        if range.length > 0, cursorUTF16 <= utf16View.count {
-            let endIdx = utf16View.index(utf16View.startIndex, offsetBy: cursorUTF16)
-            userText = String(fullText[..<endIdx])
-        } else {
-            userText = fullText
-        }
+        let cursorUTF16 = min(max(0, range.location), utf16View.count)
+        let selectionEndUTF16 = min(cursorUTF16 + max(0, range.length), utf16View.count)
 
-        let charsToKeep = max(0, userText.count - bs)
-        let prefixEndIdx = userText.index(userText.startIndex, offsetBy: charsToKeep)
-        let suffixStartIdx = userText.utf16.index(userText.utf16.startIndex, offsetBy: min(cursorUTF16, userText.utf16.count))
-        let prefix = String(userText[..<prefixEndIdx])
-        let suffix = String(userText[suffixStartIdx...])
+        let cursorIdx = utf16View.index(utf16View.startIndex, offsetBy: cursorUTF16)
+        let suffixStartIdx = utf16View.index(utf16View.startIndex, offsetBy: selectionEndUTF16)
+
+        let beforeCursor = String(fullText[..<cursorIdx])
+        let charsToKeep = max(0, beforeCursor.count - bs)
+        let prefixEndIdx = beforeCursor.index(beforeCursor.startIndex, offsetBy: charsToKeep)
+        let prefix = String(beforeCursor[..<prefixEndIdx])
+        let suffix = String(fullText[suffixStartIdx...])
         let newText = (prefix + text + suffix).precomposedStringWithCanonicalMapping
 
         guard AXUIElementSetAttributeValue(axEl, kAXValueAttribute as CFString, newText as CFTypeRef) == .success else {

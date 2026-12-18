@@ -45,11 +45,20 @@ public final class FinderCutPasteManager: ObservableObject, SkyModule {
         }
 
         switch keyCode {
-        case 7: // Cmd+X -> trigger Cmd+C then mark cut state
+        case 7: // Cmd+X -> trigger Cmd+C then mark cut state ONLY if pasteboard updated with file URLs
+            let beforeCount = NSPasteboard.general.changeCount
             synthesizeKey(keyCode: 8, flags: .maskCommand)
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.06) { [weak self] in
-                self?.cutChangeCount = NSPasteboard.general.changeCount
-                self?.hasCutItems = true
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { [weak self] in
+                guard let self else { return }
+                let pb = NSPasteboard.general
+                guard pb.changeCount != beforeCount,
+                      pb.canReadObject(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) else {
+                    self.hasCutItems = false
+                    self.cutChangeCount = nil
+                    return
+                }
+                self.cutChangeCount = pb.changeCount
+                self.hasCutItems = true
             }
             return true
         case 8: // Cmd+C -> cancel cut state
@@ -71,21 +80,34 @@ public final class FinderCutPasteManager: ObservableObject, SkyModule {
 
     private func isEditingTextFieldInFinder() -> Bool {
         let systemWide = AXUIElementCreateSystemWide()
+        AXUIElementSetMessagingTimeout(systemWide, 0.05)
         var focused: CFTypeRef?
         guard AXUIElementCopyAttributeValue(systemWide, kAXFocusedUIElementAttribute as CFString, &focused) == .success,
               let elem = focused else { return false }
+        let axEl = elem as! AXUIElement
         var roleRef: CFTypeRef?
-        AXUIElementCopyAttributeValue(elem as! AXUIElement, kAXRoleAttribute as CFString, &roleRef)
+        AXUIElementCopyAttributeValue(axEl, kAXRoleAttribute as CFString, &roleRef)
         let role = roleRef as? String ?? ""
-        return role == (kAXTextFieldRole as String) || role == (kAXTextAreaRole as String)
+        var subroleRef: CFTypeRef?
+        AXUIElementCopyAttributeValue(axEl, kAXSubroleAttribute as CFString, &subroleRef)
+        let subrole = subroleRef as? String ?? ""
+        return role == (kAXTextFieldRole as String)
+            || role == (kAXTextAreaRole as String)
+            || role == "AXComboBox"
+            || role == "AXSearchField"
+            || role == "AXSecureTextField"
+            || subrole == "AXSearchField"
+            || subrole == "AXSecureTextField"
     }
 
     private func synthesizeKey(keyCode: CGKeyCode, flags: CGEventFlags) {
-        let src = CGEventSource(stateID: .hidSystemState)
+        let src = CGEventSource(stateID: .privateState)
         let down = CGEvent(keyboardEventSource: src, virtualKey: keyCode, keyDown: true)
         let up = CGEvent(keyboardEventSource: src, virtualKey: keyCode, keyDown: false)
         down?.flags = flags
         up?.flags = flags
+        down?.setIntegerValueField(.eventSourceUserData, value: VietnameseInputManager.syntheticEventMarker)
+        up?.setIntegerValueField(.eventSourceUserData, value: VietnameseInputManager.syntheticEventMarker)
         down?.post(tap: .cgSessionEventTap)
         up?.post(tap: .cgSessionEventTap)
     }

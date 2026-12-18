@@ -142,6 +142,8 @@ public final class ClipboardManager: ObservableObject, SkyModule {
         self.hudHeight = savedH >= 280 ? min(900, savedH) : 540
 
         try? FileManager.default.createDirectory(at: imagesDirectory, withIntermediateDirectories: true)
+        try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: rootDir.path)
+        try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: imagesDirectory.path)
         loadItems()
         _ = applyRetentionPolicy()
 
@@ -158,6 +160,7 @@ public final class ClipboardManager: ObservableObject, SkyModule {
     public func stop() {
         pollTimer?.invalidate()
         pollTimer = nil
+        hideHUD()
     }
 
     private func syncTimer() {
@@ -260,6 +263,7 @@ public final class ClipboardManager: ObservableObject, SkyModule {
                 let destURL = imagesDir.appendingPathComponent(fileName)
                 if !FileManager.default.fileExists(atPath: destURL.path) {
                     try? pngData.write(to: destURL, options: .atomic)
+                    try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: destURL.path)
                 }
                 let dims = "\(rep.pixelsWide)×\(rep.pixelsHigh)"
                 Task { @MainActor [weak self] in
@@ -492,6 +496,25 @@ public final class ClipboardManager: ObservableObject, SkyModule {
             return 0
         }
         let imported = MaccyImporter.importItems(from: url, imagesDirectory: imagesDirectory, limit: 200)
+        return mergeImportedItems(imported)
+    }
+
+    public func syncFromMaccyInBackground(databaseURL: URL? = nil) {
+        guard let url = databaseURL ?? MaccyImporter.locateDatabase() else {
+            maccySyncMessage = tr("Không tìm thấy dữ liệu Maccy.", "Maccy database not found.")
+            return
+        }
+        let imagesDir = imagesDirectory
+        maccySyncMessage = tr("Đang đồng bộ Maccy...", "Syncing from Maccy...")
+        DispatchQueue.global(qos: .userInitiated).async {
+            let imported = MaccyImporter.importItems(from: url, imagesDirectory: imagesDir, limit: 200)
+            Task { @MainActor [weak self] in
+                _ = self?.mergeImportedItems(imported)
+            }
+        }
+    }
+
+    private func mergeImportedItems(_ imported: [ClipItem]) -> Int {
         var added = 0
         for item in imported.reversed() {
             if let existingIdx = items.firstIndex(where: { isSameContent($0, item) }) {
@@ -629,7 +652,7 @@ public final class ClipboardManager: ObservableObject, SkyModule {
 
         // Synthesize Cmd+V after returning focus to previous app
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.06) {
-            let src = CGEventSource(stateID: .hidSystemState)
+            let src = CGEventSource(stateID: .privateState)
             if let down = CGEvent(keyboardEventSource: src, virtualKey: 9, keyDown: true),
                let up = CGEvent(keyboardEventSource: src, virtualKey: 9, keyDown: false) {
                 down.flags = .maskCommand
@@ -696,12 +719,15 @@ public final class ClipboardManager: ObservableObject, SkyModule {
         deduplicateExistingItems()
     }
 
+    private static let persistenceQueue = DispatchQueue(label: "com.skymymac.clipboard.persistence", qos: .utility)
+
     private func saveItems() {
         let snapshot = items
         let url = historyFileURL
-        DispatchQueue.global(qos: .utility).async {
+        Self.persistenceQueue.async {
             if let data = try? JSONEncoder().encode(snapshot) {
                 try? data.write(to: url, options: .atomic)
+                try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
             }
         }
     }

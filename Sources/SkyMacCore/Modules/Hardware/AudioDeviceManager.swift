@@ -106,6 +106,14 @@ public final class AudioDeviceManager: ObservableObject, SkyModule {
         refresh()
     }
 
+    public func setOutputVolume(_ level: Float) {
+        let clamped = max(0.0, min(1.0, level))
+        let dev = currentOutputID != 0 ? currentOutputID : Self.defaultDevice(selector: kAudioHardwarePropertyDefaultOutputDevice)
+        guard dev != 0 else { return }
+        Self.writeVolume(deviceID: dev, scope: kAudioObjectPropertyScopeOutput, volume: clamped)
+        outputVolume = clamped
+    }
+
     public func toggleMicMute() {
         setMicMuted(!isMicMuted)
         HUDToastManager.shared.show(

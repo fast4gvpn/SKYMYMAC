@@ -93,6 +93,7 @@ public final class CleanModeManager: ObservableObject, SkyModule {
                 backing: .buffered,
                 defer: false
             )
+            win.isReleasedWhenClosed = false
             win.level = .screenSaver
             win.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
             win.backgroundColor = NSColor.black.withAlphaComponent(0.84)

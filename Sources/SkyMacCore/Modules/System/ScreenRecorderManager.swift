@@ -56,7 +56,7 @@ public final class ScreenRecorderManager: ObservableObject, SkyModule {
     public func stop() {
         cancelRegionSelection()
         if isRecording {
-            stopRecording()
+            stopRecording(waitForCompletion: true)
         }
     }
 
@@ -175,10 +175,20 @@ public final class ScreenRecorderManager: ObservableObject, SkyModule {
             config.height = evenH
 
             let outURL = Self.makeDesktopOutputURL()
-            let mp4Writer = try MP4StreamWriter(outputURL: outURL, width: evenW, height: evenH, fps: fps)
-            let scStream = SCStream(filter: filter, configuration: config, delegate: nil)
-            try scStream.addStreamOutput(mp4Writer, type: .screen, sampleHandlerQueue: mp4Writer.writerQueue)
-            try await scStream.startCapture()
+            let mp4Writer = try MP4StreamWriter(outputURL: outURL, width: evenW, height: evenH, fps: fps) { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    guard let self, self.isRecording else { return }
+                    self.stopRecording()
+                }
+            }
+            let scStream = SCStream(filter: filter, configuration: config, delegate: mp4Writer)
+            do {
+                try scStream.addStreamOutput(mp4Writer, type: .screen, sampleHandlerQueue: mp4Writer.writerQueue)
+                try await scStream.startCapture()
+            } catch {
+                mp4Writer.cancelAndCleanup()
+                throw error
+            }
 
             self.writer = mp4Writer
             self.stream = scStream
@@ -202,7 +212,7 @@ public final class ScreenRecorderManager: ObservableObject, SkyModule {
         }
     }
 
-    public func stopRecording() {
+    public func stopRecording(waitForCompletion: Bool = false) {
         guard isRecording else { return }
         isRecording = false
         timer?.invalidate()
@@ -213,6 +223,21 @@ public final class ScreenRecorderManager: ObservableObject, SkyModule {
         let activeWriter = writer
         stream = nil
         writer = nil
+
+        if waitForCompletion {
+            let sem = DispatchSemaphore(value: 0)
+            Task.detached {
+                if let activeStream {
+                    try? await activeStream.stopCapture()
+                }
+                if let activeWriter {
+                    _ = await activeWriter.finish()
+                }
+                sem.signal()
+            }
+            _ = sem.wait(timeout: .now() + 2.5)
+            return
+        }
 
         Task {
             if let activeStream {
@@ -520,16 +545,24 @@ private struct RegionSelectionOverlayView: View {
 
 // MARK: - Hardware H.264 MP4 Stream Writer
 
-private final class MP4StreamWriter: NSObject, SCStreamOutput, @unchecked Sendable {
+private final class MP4StreamWriter: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sendable {
     let outputURL: URL
     let writerQueue = DispatchQueue(label: "com.opensource.skymymac.mp4writer", qos: .userInitiated)
     private let assetWriter: AVAssetWriter
     private let videoInput: AVAssetWriterInput
+    private let onUnexpectedStop: (@Sendable (Error) -> Void)?
     private var hasStartedSession = false
     private var isFinished = false
 
-    init(outputURL: URL, width: Int, height: Int, fps: Int) throws {
+    init(
+        outputURL: URL,
+        width: Int,
+        height: Int,
+        fps: Int,
+        onUnexpectedStop: (@Sendable (Error) -> Void)? = nil
+    ) throws {
         self.outputURL = outputURL
+        self.onUnexpectedStop = onUnexpectedStop
         if FileManager.default.fileExists(atPath: outputURL.path) {
             try? FileManager.default.removeItem(at: outputURL)
         }
@@ -587,6 +620,19 @@ private final class MP4StreamWriter: NSObject, SCStreamOutput, @unchecked Sendab
         }
     }
 
+    func stream(_ stream: SCStream, didStopWithError error: Error) {
+        onUnexpectedStop?(error)
+    }
+
+    func cancelAndCleanup() {
+        writerQueue.sync {
+            guard !isFinished else { return }
+            isFinished = true
+            assetWriter.cancelWriting()
+            try? FileManager.default.removeItem(at: outputURL)
+        }
+    }
+
     func finish() async -> URL? {
         await withCheckedContinuation { continuation in
             writerQueue.async { [weak self] in
@@ -595,7 +641,7 @@ private final class MP4StreamWriter: NSObject, SCStreamOutput, @unchecked Sendab
                     return
                 }
                 if self.isFinished {
-                    continuation.resume(returning: self.hasStartedSession ? self.outputURL : nil)
+                    continuation.resume(returning: (self.hasStartedSession && self.assetWriter.status == .completed) ? self.outputURL : nil)
                     return
                 }
                 self.isFinished = true
@@ -607,8 +653,14 @@ private final class MP4StreamWriter: NSObject, SCStreamOutput, @unchecked Sendab
                 }
                 self.videoInput.markAsFinished()
                 let url = self.outputURL
-                self.assetWriter.finishWriting {
-                    continuation.resume(returning: url)
+                self.assetWriter.finishWriting { [weak self] in
+                    let completed = (self?.assetWriter.status == .completed)
+                    if completed {
+                        continuation.resume(returning: url)
+                    } else {
+                        try? FileManager.default.removeItem(at: url)
+                        continuation.resume(returning: nil)
+                    }
                 }
             }
         }

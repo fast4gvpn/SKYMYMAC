@@ -108,6 +108,36 @@ struct VietnameseInputTests {
     }
 
     @Test
+    func trailingDuplicateVowelNeverShiftsToneIntoCaii() {
+        #expect(VietnameseInputEngine.render(raw: "caif", method: .telex) == "cài")
+        #expect(VietnameseInputEngine.render(raw: "caifi", method: .telex) == "càii")
+        #expect(VietnameseInputEngine.render(raw: "mays", method: .telex) == "máy")
+        #expect(VietnameseInputEngine.render(raw: "maysy", method: .telex) == "máyy")
+        #expect(VietnameseInputEngine.render(raw: "ngoaif", method: .telex) == "ngoài")
+        #expect(VietnameseInputEngine.render(raw: "ngoaifi", method: .telex) == "ngoàii")
+
+        // Incremental typing: typing an extra 'i' after "cài" appends directly (nil), never mangling into "caìi"
+        let engine = VietnameseInputEngine(method: .telex)
+        #expect(engine.process(character: "c") == nil)
+        #expect(engine.process(character: "a") == nil)
+        #expect(engine.process(character: "i") == nil)
+        #expect(engine.process(character: "f") == KeyTransformResult(backspaceCount: 2, replacement: "ài"))
+        #expect(engine.process(character: "i") == nil)
+
+        // "thao tacs" -> "thao tác" (bs=2, replacement="ác") and GoNhanh delay presets
+        engine.reset()
+        #expect(engine.process(character: "t") == nil)
+        #expect(engine.process(character: "a") == nil)
+        #expect(engine.process(character: "c") == nil)
+        #expect(engine.process(character: "s") == KeyTransformResult(backspaceCount: 2, replacement: "ác"))
+
+        let veryHigh = VietnameseInputManager.resolveDelayTuple(base: (1000, 3000, 1500), preset: .veryHigh)
+        #expect(veryHigh.0 == 12000 && veryHigh.1 == 25000 && veryHigh.2 == 12000)
+        let autoKeep = VietnameseInputManager.resolveDelayTuple(base: (8000, 25000, 8000), preset: .auto)
+        #expect(autoKeep.0 == 8000 && autoKeep.1 == 25000 && autoKeep.2 == 8000)
+    }
+
+    @Test
     func networkRateFormatting() {
         #expect(NetworkMonitorManager.formatRate(0) == "0K")
         #expect(NetworkMonitorManager.formatRate(512_000) == "500K")

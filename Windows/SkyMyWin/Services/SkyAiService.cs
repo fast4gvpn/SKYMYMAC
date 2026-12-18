@@ -6,8 +6,10 @@ using System.Drawing.Imaging;
 using System.IO;
 using System.Net.Http;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 
 namespace SkyMyWin.Services;
@@ -15,7 +17,10 @@ namespace SkyMyWin.Services;
 public sealed class SkyAiSettingsModel
 {
     public string Provider { get; set; } = "gemini"; // gemini | openai | ollama | custom
-    public string ApiKey { get; set; } = "";
+    [JsonIgnore] public string ApiKey { get; set; } = "";
+    public string? ApiKeyProtected { get; set; }
+    // Legacy plaintext migration only (cleared on save)
+    [JsonPropertyName("ApiKey")] public string? LegacyPlainApiKey { get; set; }
     public string Model { get; set; } = "gemini-3.5-flash-lite";
     public string Endpoint { get; set; } = "https://generativelanguage.googleapis.com/v1beta";
 }
@@ -39,9 +44,18 @@ public sealed class SkyAiService
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
         "SkyMyMac", "skyai.json");
 
-    private const string SystemPrompt =
-        "Bạn là SkyAI — trợ lý tích hợp trên Dynamic Island của SkyMyMac Windows. " +
-        "Trả lời ngắn gọn, súc tích, đúng trọng tâm bằng Tiếng Việt (trừ khi người dùng yêu cầu ngôn ngữ khác).";
+    private static string BuildSystemPrompt()
+    {
+        var now = DateTime.Now;
+        var tz = TimeZoneInfo.Local;
+        var offset = tz.GetUtcOffset(now);
+        string sign = offset.TotalMinutes >= 0 ? "+" : "-";
+        string clockLine = $"Thời gian thực hiện tại trên máy người dùng: {now:dddd, dd/MM/yyyy HH:mm} (Múi giờ: {tz.DisplayName}, GMT{sign}{Math.Abs(offset.Hours)}).";
+        return clockLine + " " +
+            "Luôn sử dụng chính xác ngày/tháng/năm và giờ thực tế này khi trả lời câu hỏi về hôm nay hoặc thời gian hiện tại — không dùng mốc huấn luyện cũ. " +
+            "Bạn là SkyAI — trợ lý tích hợp trên Dynamic Island của SkyMyMac Windows. " +
+            "Trả lời ngắn gọn, súc tích, đúng trọng tâm bằng Tiếng Việt (trừ khi người dùng yêu cầu ngôn ngữ khác).";
+    }
 
     public SkyAiSettingsModel Settings { get; private set; } = new();
 
@@ -53,6 +67,8 @@ public sealed class SkyAiService
     {
         LoadSettings();
     }
+
+    private static readonly byte[] DpapiEntropy = Encoding.UTF8.GetBytes("SkyMyMac-SkyAI-DPAPI-v1");
 
     public void LoadSettings()
     {
@@ -68,7 +84,25 @@ public sealed class SkyAiService
                     {
                         loaded.Model = "gemini-3.5-flash-lite";
                     }
+                    bool needsMigration = false;
+                    if (!string.IsNullOrWhiteSpace(loaded.ApiKeyProtected))
+                    {
+                        try
+                        {
+                            byte[] enc = Convert.FromBase64String(loaded.ApiKeyProtected);
+                            byte[] dec = ProtectedData.Unprotect(enc, DpapiEntropy, DataProtectionScope.CurrentUser);
+                            loaded.ApiKey = Encoding.UTF8.GetString(dec);
+                        }
+                        catch { loaded.ApiKey = ""; }
+                    }
+                    else if (!string.IsNullOrWhiteSpace(loaded.LegacyPlainApiKey))
+                    {
+                        loaded.ApiKey = loaded.LegacyPlainApiKey.Trim();
+                        needsMigration = true;
+                    }
+                    loaded.LegacyPlainApiKey = null;
                     Settings = loaded;
+                    if (needsMigration) SaveSettings(Settings.Provider, Settings.ApiKey, Settings.Model, Settings.Endpoint);
                 }
             }
         }
@@ -79,6 +113,20 @@ public sealed class SkyAiService
     {
         Settings.Provider = string.IsNullOrWhiteSpace(provider) ? "gemini" : provider.Trim().ToLowerInvariant();
         Settings.ApiKey = (apiKey ?? "").Trim();
+        Settings.LegacyPlainApiKey = null;
+        if (!string.IsNullOrEmpty(Settings.ApiKey))
+        {
+            try
+            {
+                byte[] enc = ProtectedData.Protect(Encoding.UTF8.GetBytes(Settings.ApiKey), DpapiEntropy, DataProtectionScope.CurrentUser);
+                Settings.ApiKeyProtected = Convert.ToBase64String(enc);
+            }
+            catch { Settings.ApiKeyProtected = null; }
+        }
+        else
+        {
+            Settings.ApiKeyProtected = null;
+        }
         Settings.Model = string.IsNullOrWhiteSpace(model) ? DefaultModelFor(Settings.Provider) : model.Trim();
         Settings.Endpoint = string.IsNullOrWhiteSpace(endpoint) ? DefaultEndpointFor(Settings.Provider) : endpoint.Trim();
         try
@@ -109,6 +157,9 @@ public sealed class SkyAiService
     {
         string lower = (raw ?? "").Trim().ToLowerInvariant();
         if (string.IsNullOrEmpty(lower)) return null;
+        // Do not hijack informational questions ("làm sao để dọn rác?", "how to ...")
+        if (lower.EndsWith('?') || lower.Contains("làm sao") || lower.Contains("cách ") || lower.Contains("hướng dẫn") || lower.Contains("how to"))
+            return null;
 
         var numMatch = Regex.Match(lower, @"\d+");
         int? firstNum = numMatch.Success && int.TryParse(numMatch.Value, out int n) ? n : null;
@@ -261,10 +312,23 @@ public sealed class SkyAiService
         }
     }
 
+    private static bool IsAllowedEndpoint(string endpoint, bool allowLocalHttp)
+    {
+        if (!Uri.TryCreate(endpoint, UriKind.Absolute, out var uri)) return false;
+        if (string.Equals(uri.Scheme, "https", StringComparison.OrdinalIgnoreCase)) return true;
+        if (allowLocalHttp && string.Equals(uri.Scheme, "http", StringComparison.OrdinalIgnoreCase) &&
+            (uri.IsLoopback || string.Equals(uri.Host, "localhost", StringComparison.OrdinalIgnoreCase)))
+            return true;
+        return false;
+    }
+
     private static async Task<string> CallGeminiAsync(string apiKey, string model, string baseUrl, string prompt, byte[]? imageJpeg)
     {
         string trimmed = baseUrl.TrimEnd('/');
-        string url = $"{trimmed}/models/{model}:generateContent?key={Uri.EscapeDataString(apiKey)}";
+        string cleanModel = model.StartsWith("models/", StringComparison.OrdinalIgnoreCase) ? model[7..] : model;
+        string url = $"{trimmed}/models/{Uri.EscapeDataString(cleanModel)}:generateContent";
+        if (!IsAllowedEndpoint(url, allowLocalHttp: false))
+            throw new Exception("URL Gemini phải sử dụng HTTPS hợp lệ.");
 
         var parts = new List<object> { new { text = prompt } };
         if (imageJpeg != null && imageJpeg.Length > 0)
@@ -281,32 +345,36 @@ public sealed class SkyAiService
 
         var payload = new
         {
-            system_instruction = new { parts = new[] { new { text = SystemPrompt } } },
+            system_instruction = new { parts = new[] { new { text = BuildSystemPrompt() } } },
             contents = new[] { new { role = "user", parts } },
             generationConfig = new { temperature = 0.4, maxOutputTokens = 850 }
         };
-        using var content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json");
-        using var resp = await Http.PostAsync(url, content);
+        using var req = new HttpRequestMessage(HttpMethod.Post, url);
+        req.Content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json");
+        req.Headers.Add("x-goog-api-key", apiKey);
+        using var resp = await Http.SendAsync(req);
         string body = await resp.Content.ReadAsStringAsync();
         if (!resp.IsSuccessStatusCode)
             throw new Exception($"Gemini HTTP {(int)resp.StatusCode}: {ExtractApiError(body)}");
 
         using var doc = JsonDocument.Parse(body);
         var sb = new StringBuilder();
-        var candidates = doc.RootElement.GetProperty("candidates");
-        if (candidates.GetArrayLength() > 0)
+        if (doc.RootElement.TryGetProperty("candidates", out var candidates) && candidates.GetArrayLength() > 0 &&
+            candidates[0].TryGetProperty("content", out var contentEl) &&
+            contentEl.TryGetProperty("parts", out var respParts))
         {
-            var respParts = candidates[0].GetProperty("content").GetProperty("parts");
             foreach (var p in respParts.EnumerateArray())
             {
                 if (p.TryGetProperty("text", out var t)) sb.Append(t.GetString());
             }
         }
-        return sb.ToString().Trim();
+        return sb.Length > 0 ? sb.ToString().Trim() : "AI không trả về nội dung (có thể bị bộ lọc an toàn chặn).";
     }
 
     private static async Task<string> CallOpenAiCompatibleAsync(string apiKey, string model, string endpoint, string prompt, byte[]? imageJpeg)
     {
+        if (!IsAllowedEndpoint(endpoint, allowLocalHttp: false))
+            throw new Exception("Endpoint API phải sử dụng HTTPS hợp lệ.");
         object userContent = imageJpeg != null && imageJpeg.Length > 0
             ? new object[]
             {
@@ -322,7 +390,7 @@ public sealed class SkyAiService
             max_tokens = 850,
             messages = new object[]
             {
-                new { role = "system", content = SystemPrompt },
+                new { role = "system", content = BuildSystemPrompt() },
                 new { role = "user", content = userContent }
             }
         };
@@ -337,11 +405,19 @@ public sealed class SkyAiService
             throw new Exception($"AI HTTP {(int)resp.StatusCode}: {ExtractApiError(body)}");
 
         using var doc = JsonDocument.Parse(body);
-        return doc.RootElement.GetProperty("choices")[0].GetProperty("message").GetProperty("content").GetString()?.Trim() ?? "";
+        if (doc.RootElement.TryGetProperty("choices", out var choices) && choices.GetArrayLength() > 0 &&
+            choices[0].TryGetProperty("message", out var msgEl) &&
+            msgEl.TryGetProperty("content", out var contentEl))
+        {
+            return contentEl.GetString()?.Trim() ?? "";
+        }
+        return "";
     }
 
     private static async Task<string> CallOllamaAsync(string model, string endpoint, string prompt, byte[]? imageJpeg)
     {
+        if (!IsAllowedEndpoint(endpoint, allowLocalHttp: true))
+            throw new Exception("URL Ollama phải là localhost hoặc HTTPS.");
         var userMsg = new Dictionary<string, object> { ["role"] = "user", ["content"] = prompt };
         if (imageJpeg != null && imageJpeg.Length > 0)
             userMsg["images"] = new[] { Convert.ToBase64String(imageJpeg) };
@@ -352,7 +428,7 @@ public sealed class SkyAiService
             stream = false,
             messages = new object[]
             {
-                new Dictionary<string, object> { ["role"] = "system", ["content"] = SystemPrompt },
+                new Dictionary<string, object> { ["role"] = "system", ["content"] = BuildSystemPrompt() },
                 userMsg
             }
         };
@@ -363,7 +439,12 @@ public sealed class SkyAiService
             throw new Exception($"Ollama HTTP {(int)resp.StatusCode}");
 
         using var doc = JsonDocument.Parse(body);
-        return doc.RootElement.GetProperty("message").GetProperty("content").GetString()?.Trim() ?? "";
+        if (doc.RootElement.TryGetProperty("message", out var msgEl) &&
+            msgEl.TryGetProperty("content", out var contentEl))
+        {
+            return contentEl.GetString()?.Trim() ?? "";
+        }
+        return "";
     }
 
     private static string ExtractApiError(string json)

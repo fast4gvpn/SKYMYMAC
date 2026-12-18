@@ -22,7 +22,12 @@ final class SkyMacApp: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private var popover: NSPopover!
     private var expandedWindow: NSWindow?
     private var popoverOutsideClickMonitor: Any?
+    private var sleepObserver: NSObjectProtocol?
+    private var wakeObserver: NSObjectProtocol?
+    private var lastSleepDate: Date?
     private var isModalPanelOpen: Bool = false
+    private let baseMenuBarIcon: NSImage = SkyMacApp.makeMenuBarIcon()
+    private var lastMenuBarRenderKey: String = ""
 
     private let modules: [any SkyModule] = [
         PermissionsManager.shared,
@@ -57,6 +62,7 @@ final class SkyMacApp: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         ColorPickerManager.shared,
         ImageToolsManager.shared,
         ScreenRecorderManager.shared,
+        CameraRawXmpManager.shared,
         DynamicIslandManager.shared,
         AdBlockManager.shared,
         SkyLinkManager.shared,
@@ -132,13 +138,43 @@ final class SkyMacApp: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
         modules.forEach { $0.start() }
         CGDisplayRegisterReconfigurationCallback(displayReconfigCallback, nil)
+        registerCentralSleepWakeObservers()
         refreshMenuBarTitle()
         SkyLogger.log("SkyMyMac v\(SkyLogger.appVersion) launched successfully.")
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        let nc = NSWorkspace.shared.notificationCenter
+        if let s = sleepObserver { nc.removeObserver(s); sleepObserver = nil }
+        if let w = wakeObserver { nc.removeObserver(w); wakeObserver = nil }
+        removePopoverOutsideMonitor()
+        CGDisplayRemoveReconfigurationCallback(displayReconfigCallback, nil)
+        SkyLinkWebPortal.shared.stop()
         KeyInterceptor.shared.stop()
         modules.reversed().forEach { $0.stop() }
+    }
+
+    private func registerCentralSleepWakeObservers() {
+        let nc = NSWorkspace.shared.notificationCenter
+        sleepObserver = nc.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.lastSleepDate = Date()
+                self.modules.forEach { $0.willSleep() }
+            }
+        }
+        wakeObserver = nc.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                let slept = self.lastSleepDate.map { max(0, Date().timeIntervalSince($0)) } ?? 0
+                self.lastSleepDate = nil
+                self.modules.forEach { $0.didWake(sleepDuration: slept) }
+                KeyInterceptor.shared.ensureTapEnabled()
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
+                    DisplayManager.shared.refreshDisplays()
+                }
+            }
+        }
     }
 
     /// Accessory (LSUIElement) apps have no default MainMenu, which disables ⌘V / ⌘C / ⌘X / ⌘A / ⌘Z
@@ -261,8 +297,29 @@ final class SkyMacApp: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
     private func refreshMenuBarTitle() {
         guard let button = statusItem?.button else { return }
-        let baseIcon = Self.makeMenuBarIcon()
-        if let badge = SystemMonitorManager.shared.renderCompactMenuBarImage() {
+        let sys = SystemMonitorManager.shared
+        let net = NetworkMonitorManager.shared
+
+        var parts: [String] = []
+        if let sysText = sys.formattedMenuBarSummary() {
+            parts.append(sysText)
+        }
+        if let netText = net.formattedMenuBarSummary() {
+            parts.append(netText)
+        }
+        let nextTitle = parts.isEmpty ? "" : (" " + parts.joined(separator: " · "))
+        let compactKey: String
+        if sys.compactMenuBarMode && (sys.showCPURAMMenuBar || (sys.showGPUMenuBar && sys.hasGPU)) {
+            compactKey = "C\(Int(sys.cpuUsagePercent.rounded()))-R\(Int(sys.ramUsagePercent.rounded()))-G\(Int(sys.gpuUsagePercent.rounded()))-\(sys.showCPURAMMenuBar)-\(sys.showGPUMenuBar)"
+        } else {
+            compactKey = "icon-only"
+        }
+        let renderKey = "\(compactKey)|\(nextTitle)"
+        guard renderKey != lastMenuBarRenderKey else { return }
+        lastMenuBarRenderKey = renderKey
+
+        let baseIcon = baseMenuBarIcon
+        if let badge = sys.renderCompactMenuBarImage() {
             let spacing: CGFloat = 5
             let combinedSize = NSSize(
                 width: baseIcon.size.width + spacing + badge.size.width,
@@ -284,15 +341,8 @@ final class SkyMacApp: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             button.image = baseIcon
         }
 
-        var parts: [String] = []
-        if let sys = SystemMonitorManager.shared.formattedMenuBarSummary() {
-            parts.append(sys)
-        }
-        if let net = NetworkMonitorManager.shared.formattedMenuBarSummary() {
-            parts.append(net)
-        }
-        if !parts.isEmpty {
-            button.title = " " + parts.joined(separator: " · ")
+        if !nextTitle.isEmpty {
+            button.title = nextTitle
             button.imagePosition = .imageLeading
         } else {
             button.title = ""
@@ -413,6 +463,12 @@ final class SkyMacApp: NSObject, NSApplicationDelegate, NSPopoverDelegate {
                 DispatchQueue.main.async {
                     self?.popover.performClose(nil)
                     ScreenRecorderManager.shared.toggleRecordingShortcut()
+                }
+                return true
+            case .cameraRawSaveXMP:
+                guard CameraRawXmpManager.shared.hasOpenCameraRawWindow() else { return false }
+                DispatchQueue.main.async {
+                    CameraRawXmpManager.shared.triggerHotkeySave()
                 }
                 return true
             case .dropShelf:

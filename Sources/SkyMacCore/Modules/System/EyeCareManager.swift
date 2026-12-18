@@ -71,6 +71,22 @@ public final class EyeCareManager: ObservableObject, SkyModule {
         stopAll()
     }
 
+    public func willSleep() {
+        timer?.invalidate()
+        timer = nil
+        dismissHUD()
+        if isOnBreak { isOnBreak = false }
+    }
+
+    public func didWake(sleepDuration: TimeInterval) {
+        guard isEnabled else { return }
+        if sleepDuration >= idleAutoResetThresholdSeconds {
+            resetWorkTimer()
+        } else {
+            ensureTimerRunning()
+        }
+    }
+
     public func triggerBreakNow() {
         startBreak()
     }
@@ -141,15 +157,16 @@ public final class EyeCareManager: ObservableObject, SkyModule {
         // If user stepped away for >= 2 minutes, treat that as a natural break and reset the timer.
         let idleSecs = Self.systemIdleSeconds()
         if idleSecs >= idleAutoResetThresholdSeconds {
-            isPausedDueToIdle = true
-            remainingSeconds = intervalMinutes * 60
+            if !isPausedDueToIdle { isPausedDueToIdle = true }
+            let full = intervalMinutes * 60
+            if remainingSeconds != full { remainingSeconds = full }
             return
         }
         if idleSecs >= idlePauseThresholdSeconds {
-            isPausedDueToIdle = true
+            if !isPausedDueToIdle { isPausedDueToIdle = true }
             return
         }
-        isPausedDueToIdle = false
+        if isPausedDueToIdle { isPausedDueToIdle = false }
 
         if remainingSeconds > 1 {
             remainingSeconds -= 1

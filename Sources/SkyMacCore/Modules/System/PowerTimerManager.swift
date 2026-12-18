@@ -40,11 +40,24 @@ public final class PowerTimerManager: ObservableObject, SkyModule {
     @Published public private(set) var statusMessage: String?
 
     private var timer: Timer?
+    private var endDate: Date?
 
     private init() {}
     public func start() {}
     public func stop() {
         cancel()
+    }
+
+    public func didWake(sleepDuration: TimeInterval) {
+        guard isActive, let end = endDate else { return }
+        let remaining = Int(ceil(end.timeIntervalSinceNow))
+        if remaining <= 0 {
+            // Do not immediately put the Mac back to sleep right after the user wakes it up
+            cancel()
+            statusMessage = tr("Đã huỷ hẹn giờ cũ khi máy ngủ.", "Cancelled expired timer after sleep.")
+        } else {
+            remainingSeconds = remaining
+        }
     }
 
     public var remainingFormatted: String {
@@ -62,14 +75,16 @@ public final class PowerTimerManager: ObservableObject, SkyModule {
         if let minutes { selectedMinutes = max(1, min(720, minutes)) }
         timer?.invalidate()
         remainingSeconds = selectedMinutes * 60
+        endDate = Date().addingTimeInterval(TimeInterval(remainingSeconds))
         isActive = true
         statusMessage = nil
 
         let t = Timer(timeInterval: 1.0, repeats: true) { [weak self] _ in
             Task { @MainActor [weak self] in
-                guard let self, self.isActive else { return }
-                if self.remainingSeconds > 1 {
-                    self.remainingSeconds -= 1
+                guard let self, self.isActive, let end = self.endDate else { return }
+                let rem = Int(ceil(end.timeIntervalSinceNow))
+                if rem > 0 {
+                    if self.remainingSeconds != rem { self.remainingSeconds = rem }
                 } else {
                     self.executeActionAndStop()
                 }
@@ -82,6 +97,7 @@ public final class PowerTimerManager: ObservableObject, SkyModule {
     public func cancel() {
         timer?.invalidate()
         timer = nil
+        endDate = nil
         isActive = false
         remainingSeconds = 0
     }

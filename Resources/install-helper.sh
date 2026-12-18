@@ -32,13 +32,25 @@ mkdir -p "$DIR" /etc/sudoers.d
 chown root:wheel "$DIR"
 chmod 755 "$DIR"
 
-install -o root -g wheel -m 755 "$SRC_SMC" "$SMC"
-install -o root -g wheel -m 755 "$SRC_HELPER" "$POWER"
+TMP=$(/usr/bin/mktemp /private/tmp/skymac-sudoers.XXXXXXXX)
+SMC_NEW="${SMC}.new.$$"
+POWER_NEW="${POWER}.new.$$"
+trap '/bin/rm -f "$TMP" "$SMC_NEW" "$POWER_NEW"' EXIT
 
-TMP=$(mktemp)
-trap 'rm -f "$TMP"' EXIT
-echo "$TARGET_USER ALL=(root) NOPASSWD: $POWER" > "$TMP"
-visudo -cf "$TMP" >/dev/null
-install -o root -g wheel -m 440 "$TMP" "$SUDOERS"
+# Preserve other users' valid entries on multi-user Macs while updating TARGET_USER
+if [ -f "$SUDOERS" ]; then
+    /usr/bin/grep -v "^${TARGET_USER} ALL=(root) NOPASSWD: " "$SUDOERS" > "$TMP" || true
+fi
+echo "$TARGET_USER ALL=(root) NOPASSWD: $POWER" >> "$TMP"
+/usr/sbin/visudo -cf "$TMP" >/dev/null
 
+# Stage binaries first and atomically swap only after visudo validation passes
+/usr/bin/install -o root -g wheel -m 755 "$SRC_SMC" "$SMC_NEW"
+/usr/bin/install -o root -g wheel -m 755 "$SRC_HELPER" "$POWER_NEW"
+/bin/mv -f "$SMC_NEW" "$SMC"
+/bin/mv -f "$POWER_NEW" "$POWER"
+/usr/bin/install -o root -g wheel -m 440 "$TMP" "$SUDOERS"
+
+trap - EXIT
+/bin/rm -f "$TMP"
 echo "SUCCESS"

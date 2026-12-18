@@ -87,6 +87,10 @@ public final class SystemMonitorManager: ObservableObject, SkyModule {
         pollTimer = nil
     }
 
+    public func didWake(sleepDuration: TimeInterval) {
+        prevCoreTicks = nil
+    }
+
     public func setPopoverVisible(_ visible: Bool) {
         isPopoverVisible = visible
         syncPollingState()
@@ -193,23 +197,25 @@ public final class SystemMonitorManager: ObservableObject, SkyModule {
     }
 
     private func sampleMetrics() {
-        if let cpu = readCPUUsage() {
+        if let cpu = readCPUUsage(), abs(cpuUsagePercent - cpu) >= 0.4 {
             cpuUsagePercent = cpu
         }
         let ram = Self.readRAMUsage()
-        ramUsagePercent = ram.percent
-        ramUsedGB = ram.usedGB
-        ramCachedGB = ram.cachedGB
+        if abs(ramUsagePercent - ram.percent) >= 0.2 { ramUsagePercent = ram.percent }
+        if abs(ramUsedGB - ram.usedGB) >= 0.05 { ramUsedGB = ram.usedGB }
+        if abs(ramCachedGB - ram.cachedGB) >= 0.05 { ramCachedGB = ram.cachedGB }
         if let gpu = Self.readGPUUtilization() {
-            hasGPU = true
-            gpuUsagePercent = gpu
+            if !hasGPU { hasGPU = true }
+            if abs(gpuUsagePercent - gpu) >= 0.5 { gpuUsagePercent = gpu }
         }
-        cpuHistory.append(cpuUsagePercent)
-        if cpuHistory.count > 30 { cpuHistory.removeFirst(cpuHistory.count - 30) }
-        let sysW = BatteryManager.shared.systemPowerWatts
-        if sysW > 0 {
-            powerHistory.append(sysW)
-            if powerHistory.count > 30 { powerHistory.removeFirst(powerHistory.count - 30) }
+        if isPopoverVisible {
+            cpuHistory.append(cpuUsagePercent)
+            if cpuHistory.count > 30 { cpuHistory.removeFirst(cpuHistory.count - 30) }
+            let sysW = BatteryManager.shared.systemPowerWatts
+            if sysW > 0 {
+                powerHistory.append(sysW)
+                if powerHistory.count > 30 { powerHistory.removeFirst(powerHistory.count - 30) }
+            }
         }
         onStatsUpdate?()
     }

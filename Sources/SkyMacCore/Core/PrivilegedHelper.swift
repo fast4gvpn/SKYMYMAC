@@ -4,9 +4,9 @@ public enum PrivilegedHelper {
     public static let powerPath = "/Library/PrivilegedHelperTools/com.opensource.skymac.power"
     public static let smcPath = "/Library/PrivilegedHelperTools/com.opensource.skymac.smc"
     public static let sudoersPath = "/etc/sudoers.d/skymac_power"
-    public static let requiredVersion = 10
-    public static let ntfsMinVersion = 12
-    public static let adBlockMinVersion = 11
+    public static let requiredVersion = 13
+    public static let ntfsMinVersion = 13
+    public static let adBlockMinVersion = 13
 
     public static var isInstalled: Bool {
         let fm = FileManager.default
@@ -26,23 +26,47 @@ public enum PrivilegedHelper {
         return 0
     }
 
-    public static func runPowerCommand(_ arguments: [String]) -> (exitCode: Int32, output: String) {
+    public static func runPowerCommand(_ arguments: [String], stdinData: Data? = nil) -> (exitCode: Int32, output: String) {
         guard isInstalled else { return (-1, "Helper not installed") }
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/sudo")
         process.arguments = ["-n", powerPath] + arguments
-        let pipe = Pipe()
-        process.standardOutput = pipe
-        process.standardError = pipe
+        let outPipe = Pipe()
+        process.standardOutput = outPipe
+        process.standardError = outPipe
+
+        var inPipe: Pipe?
+        if stdinData != nil {
+            let p = Pipe()
+            process.standardInput = p
+            inPipe = p
+        }
+
         do {
             try process.run()
+            if let dataToWrite = stdinData, let writer = inPipe?.fileHandleForWriting {
+                // Write stdin on a background thread so large payloads cannot deadlock stdout reading
+                DispatchQueue.global(qos: .userInitiated).async {
+                    try? writer.write(contentsOf: dataToWrite)
+                    try? writer.close()
+                }
+            }
+            let data = outPipe.fileHandleForReading.readDataToEndOfFile()
             process.waitUntilExit()
-            let data = pipe.fileHandleForReading.readDataToEndOfFile()
             let out = String(data: data, encoding: .utf8) ?? ""
             return (process.terminationStatus, out.trimmingCharacters(in: .whitespacesAndNewlines))
         } catch {
             return (-1, error.localizedDescription)
         }
+    }
+
+    private static func shellQuote(_ s: String) -> String {
+        "'" + s.replacingOccurrences(of: "'", with: "'\\''") + "'"
+    }
+
+    private static func appleScriptEscape(_ s: String) -> String {
+        s.replacingOccurrences(of: "\\", with: "\\\\")
+            .replacingOccurrences(of: "\"", with: "\\\"")
     }
 
     public static func install() -> Bool {
@@ -59,12 +83,12 @@ public enum PrivilegedHelper {
             return false
         }
 
-        // Stage in /private/tmp so root isn't blocked by TCC on ~/Documents
+        // Stage in a strict 0700 /private/tmp directory so other local users cannot tamper during UAC/auth prompt
         let stageDir = URL(fileURLWithPath: "/private/tmp/skymac-helper-\(UUID().uuidString)")
         defer { try? fm.removeItem(at: stageDir) }
 
         do {
-            try fm.createDirectory(at: stageDir, withIntermediateDirectories: true)
+            try fm.createDirectory(at: stageDir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
             let stagedSMC = stageDir.appendingPathComponent("smc")
             let stagedPower = stageDir.appendingPathComponent("skymac-power")
             let stagedScript = stageDir.appendingPathComponent("install-helper.sh")
@@ -73,15 +97,24 @@ public enum PrivilegedHelper {
             try fm.copyItem(at: scriptSrc, to: stagedScript)
 
             let user = NSUserName()
-            let cmd = "bash '\(stagedScript.path)' '\(stagedSMC.path)' '\(stagedPower.path)' '\(user)'"
-            let appleScript = "do shell script \"\(cmd)\" with administrator privileges"
+            let cmd = "/bin/bash \(shellQuote(stagedScript.path)) \(shellQuote(stagedSMC.path)) \(shellQuote(stagedPower.path)) \(shellQuote(user))"
+            let appleScript = "do shell script \"\(appleScriptEscape(cmd))\" with administrator privileges"
 
             let proc = Process()
+            let pipe = Pipe()
             proc.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
             proc.arguments = ["-e", appleScript]
+            proc.standardOutput = pipe
+            proc.standardError = pipe
             try proc.run()
+            let errData = pipe.fileHandleForReading.readDataToEndOfFile()
             proc.waitUntilExit()
-            return proc.terminationStatus == 0 && isInstalled
+            if proc.terminationStatus != 0 {
+                let errOut = String(data: errData, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                SkyLogger.log("PrivilegedHelper install failed (exit \(proc.terminationStatus)): \(errOut)")
+                return false
+            }
+            return isInstalled
         } catch {
             SkyLogger.log("PrivilegedHelper install error: \(error.localizedDescription)")
             return false

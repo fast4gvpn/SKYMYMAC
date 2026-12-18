@@ -4,6 +4,38 @@ Tài liệu này ghi nhận toàn bộ tính năng mới, bản sửa lỗi và 
 
 ---
 
+## v2.3.0 (2026-12-19) — SkyAI Giọng Nói Neural Zero-Key, Chuột Mượt Không Khoảng Đen, Gõ Nhanh Chuẩn IDE, Phân Nhóm Tiện Ích & Camera Raw XMP 🚀
+
+### 🧭 Sắp Xếp Lại Tab *Tiện Ích* Gọn Gàng Theo Mức Độ Người Dùng
+- **Tách gọn 14 thẻ tiện ích thành 2 phân nhóm cân đối (`UniformSegmentedBar`)** ngay trên đầu tab *Tiện ích*:
+  - **Phổ thông (7):** *Bộ gõ Tiếng Việt (Gõ Nhanh), Mac Mouse Fix, SkyAI, Dynamic Island Tai Thỏ, Lịch sử Clipboard, Cửa sổ & Phím tắt, Thu gọn Menu Bar* — gọn nhẹ, bật là dùng ngay hằng ngày.
+  - **Chuyên sâu (7):** *Studio Nhanh (OCR / Chấm màu / Quay MP4 / Nén ảnh), SkyLink & QR đa thiết bị, Menu Chuột Phải Finder (MouseBoost), Khay Kéo-Thả & Ghim ảnh nổi, Lưu XMP Camera Raw, Chặn quảng cáo AdBlock, Thao tác nhanh Mac*.
+
+### 🤖 Lột Xác `SkyAI` — Trò Chuyện Giọng Nói Tự Nhiên Zero-Key, Báo Thức Thật & Apple Intelligence
+- **Giọng nói Neural mượt ngay từ lần đầu cài (KHÔNG cần API Key):** Tự động sử dụng chuỗi giọng đọc **Edge Neural (`Hoài My` / `Nam Minh` / `Ava`) → Google Voice MP3 → macOS Premium/Enhanced Offline** (lọc sạch Markdown/emoji, sửa lỗi kẹt nút Dừng, có nút **▶ Nghe thử**), kèm tùy chọn nâng cao **Gemini Native Voice** & **OpenAI Voice**.
+- **Trò chuyện & hỏi đáp thực tế 3 tầng (chạy tốt cả khi chưa nhập Key):**
+  - **Tầng 1 (0ms Offline):** Trò chuyện thân thiện, ngày giờ & **Âm lịch Việt Nam**, đọc **Lịch họp hôm nay/ngày mai** (`EventKit`), hỏi tình trạng thật máy Mac (Pin/độ chai, Nhiệt độ CPU, RAM & top app nặng, Pin phụ kiện Bluetooth, Wi-Fi, bài nhạc đang phát), toán nói tự nhiên & đổi đơn vị (`°C/°F`, `km/dặm`, `inch/cm`, `%`).
+  - **Tầng 1.5 (Online miễn phí 100%, không cần Key):** Thời tiết thực tế (`Open-Meteo`), tỷ giá ngoại tệ (`open.er-api.com`), giá vàng thế giới + tin tức Google News VN RSS, dịch nhanh, điểm tin VnExpress RSS và Wikipedia Tiếng Việt.
+  - **Tầng 2:** Tích hợp sẵn **Apple Intelligence On-Device (`FoundationModels` cho macOS 26+)**, tự phát hiện **Ollama cục bộ**, cùng **hội thoại nhiều lượt (Multi-turn)** cho Gemini / OpenAI / Custom API.
+- **Sửa triệt để lỗi Gemini Free Tier báo hết hạn mức oan (HTTP 429) khi hỏi tin thực tế:** Tự động nhận diện giới hạn `google_search` trả phí của Free Tier, chuyển sang nạp dữ liệu tìm kiếm thực tế miễn phí (Google News VN + Giá vàng XAU live) rồi gọi `gemini-3.5-flash-lite` hoàn toàn miễn phí kèm nguồn tham khảo bấm mở được.
+- **Thao tác Báo thức & Đếm ngược thật trên Tai Thỏ:** Hỗ trợ đặt báo thức theo giờ thực (*"Đặt báo thức 7 giờ 30 sáng"*), đếm ngược đủ giây/phút/giờ (*"Đếm ngược 30 giây"*, *"Hẹn 1 phút 30 giây"*), đổ chuông 3 hồi + đọc giọng nhắc khi tới giờ, và hỗ trợ Gemini tự đặt qua thẻ lệnh `[[ACTION:alarm:...]]` / `[[ACTION:countdown_sec:...]]`.
+- **Chế độ Trò chuyện rảnh tay (Hands-free Voice Chat) & sửa lỗi gửi trùng 2 lần** từ callback `SFSpeechRecognizer`.
+
+### 🖱️ Nâng Cấp `Mac Mouse Fix` — Cuộn Mượt 120Hz Không Khoảng Đen Kịch Trần
+- **Hết hoàn toàn khoảng đen kéo giãn quá mép trang (Rubber-banding):** Đặt mặc định `scrollPhase = 0` & `momentumPhase = 0` (vẫn giữ cuộn mượt từng pixel 120Hz), chạm đỉnh/đáy dừng cứng chuẩn Mac Mouse Fix và hết lỗi lỡ vuốt Back/Forward trình duyệt; bổ sung công tắc bật lại hiệu ứng nảy mép kiểu Trackpad cho ai thích.
+- **Đường cong gia tốc mượt liên tục + 3 preset độ mượt** (*Sắc nét / Mượt chuẩn / Trượt dài*), **Giữ `Shift + Lăn` để cuộn ngang mượt** (Excel / Figma / Timeline / Camera Raw), và **Ngoại lệ theo ứng dụng** (mặc định loại trừ Parsec / RustDesk / TeamViewer / VM + nút 1 chạm loại trừ app vừa dùng).
+
+### ⌨️ Sửa Bộ Gõ Tiếng Việt (`Gõ Nhanh`) Chuẩn IDE & Chống Nuốt / Dư Chữ
+- **Sửa lỗi đẩy dấu sang nguyên âm lặp (`caìi`, `maýy`)** trong `VietnameseInputEngine` khi lỡ gõ dư nguyên âm sau từ đã bỏ dấu.
+- **Đồng bộ cơ chế chèn phím 1:1 theo Gõ Nhanh (`khaphanspace/gonhanh.org`):** Khôi phục gửi qua `.cgSessionEventTap` với cụm Unicode nguyên khối + mức delay **Rất cao `(12/25/12ms + 20ms settle)`** cho Android Studio / Antigravity / Notion / Claude Desktop và **Cao `(8/25/8ms)`** cho JetBrains / VS Code / Cursor / Terminal — trị dứt điểm lỗi nuốt chữ (`thao tacs → thao tc`) và rớt Backspace (`caài / maáy`).
+- **Thêm tuỳ chỉnh Delay & Kiểu chèn theo từng App** (`Không / Thấp / Vừa / Cao / Rất cao`) ngay trong thẻ Bộ gõ Tiếng Việt.
+
+### 📸 Camera Raw XMP, Bảo Mật Hệ Thống & Nâng Cấp Windows
+- **Lưu XMP Adobe Camera Raw 1 chạm (`⌥⇧S` — macOS & Windows):** Lưu toàn bộ ảnh trong Camera Raw không cần bấm Done, chống mất màu khi treo Photoshop/Bridge, kèm tự động sao lưu xoay vòng XMP và nhắc lưu định kỳ.
+- **SkyLauncher Spotlight (`Alt+Space`) trên Windows**, nâng cấp mã hoá **AES-GCM + AAD** cho SkyLink & Web Drop, gia cố bảo mật bộ cập nhật / Helper phần cứng / Dọn dẹp hệ thống (bổ sung bộ kiểm thử `AuditHardeningTests`, `CameraRawXmpTests`, `WebDropSafetyTests` — tổng **80/80 unit tests pass**).
+
+---
+
 ## v2.2.1 (2026-12-16) — Sửa lỗi kết nối SkyAI Gemini, phím tắt `⌘V` & vỡ Popover trên macOS 26 Tahoe 🛠️
 ### 🤖 Nâng cấp & Sửa lỗi kết nối `SkyAI` (macOS & Windows)
 - **Tự động nâng cấp & tự dò model Google Gemini:** Chuyển model mặc định sang `gemini-3.5-flash-lite` (khắc phục lỗi Google ngừng hỗ trợ `gemini-2.5-flash` cho key mới), đồng thời tự động gọi `/v1beta/models` dò model khả dụng và thử lại ngầm khi Google đổi tên model trong tương lai.

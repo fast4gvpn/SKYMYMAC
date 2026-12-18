@@ -94,17 +94,30 @@ public final class StartupManager: ObservableObject, SkyModule {
     public func moveToTrash(_ item: StartupAgentItem) {
         guard item.isUserAgent else { return }
         let uid = getuid()
-        let proc = Process()
-        proc.executableURL = URL(fileURLWithPath: "/bin/launchctl")
-        proc.arguments = ["bootout", "gui/\(uid)/\(item.label)"]
-        proc.standardOutput = FileHandle.nullDevice
-        proc.standardError = FileHandle.nullDevice
-        try? proc.run()
-        proc.waitUntilExit()
+        let label = item.label
+        let url = item.url
+        let itemID = item.id
+        let appName = item.appName
+        DispatchQueue.global(qos: .userInitiated).async {
+            let proc = Process()
+            proc.executableURL = URL(fileURLWithPath: "/bin/launchctl")
+            proc.arguments = ["bootout", "gui/\(uid)/\(label)"]
+            proc.standardOutput = FileHandle.nullDevice
+            proc.standardError = FileHandle.nullDevice
+            try? proc.run()
+            proc.waitUntilExit()
 
-        _ = try? FileManager.default.trashItem(at: item.url, resultingItemURL: nil)
-        agents.removeAll { $0.id == item.id }
-        statusMessage = tr("Đã chuyển \(item.appName) vào Thùng rác.", "Moved \(item.appName) to Trash.")
+            let trashed = (try? FileManager.default.trashItem(at: url, resultingItemURL: nil)) != nil
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                if trashed {
+                    self.agents.removeAll { $0.id == itemID }
+                    self.statusMessage = tr("Đã chuyển \(appName) vào Thùng rác.", "Moved \(appName) to Trash.")
+                } else {
+                    self.statusMessage = tr("Không thể đưa \(appName) vào Thùng rác.", "Could not move \(appName) to Trash.")
+                }
+            }
+        }
     }
 
     private nonisolated static func buildInstalledAppCatalog() -> [(bundleID: String, name: String, url: URL)] {

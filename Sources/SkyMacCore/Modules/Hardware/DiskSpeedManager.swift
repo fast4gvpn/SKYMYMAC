@@ -59,6 +59,13 @@ public final class DiskSpeedManager: ObservableObject, SkyModule {
         prevSamples.removeAll()
     }
 
+    public func didWake(sleepDuration: TimeInterval) {
+        prevSamples.removeAll()
+        if isEnabled && isPopoverVisible {
+            sample()
+        }
+    }
+
     public func setPopoverVisible(_ visible: Bool) {
         isPopoverVisible = visible
         if !visible {
@@ -209,11 +216,11 @@ public final class DiskSpeedManager: ObservableObject, SkyModule {
                 proc.standardOutput = pipe
                 proc.standardError = pipe
                 if (try? proc.run()) != nil {
+                    let data = pipe.fileHandleForReading.readDataToEndOfFile()
                     proc.waitUntilExit()
                     if proc.terminationStatus == 0 {
                         succeeded = true
                     } else {
-                        let data = pipe.fileHandleForReading.readDataToEndOfFile()
                         if let out = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines),
                            !out.isEmpty {
                             lastError = out

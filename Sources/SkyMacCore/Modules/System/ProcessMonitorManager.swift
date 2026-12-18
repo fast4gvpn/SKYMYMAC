@@ -61,6 +61,7 @@ public final class ProcessMonitorManager: ObservableObject, SkyModule {
     private var timer: Timer?
     private var isPopoverVisible = false
     private var isTaskViewActive = false
+    private var isRefreshing = false
     private var prevStats: [pid_t: (cpuNS: UInt64, gpuNS: UInt64, diskBytes: UInt64, wakeups: UInt64, time: Date)] = [:]
 
     private struct CachedDiskUsage {
@@ -135,161 +136,187 @@ public final class ProcessMonitorManager: ObservableObject, SkyModule {
     }
 
     public func refreshNow() {
+        guard !isRefreshing else { return }
+        isRefreshing = true
+
         let now = Date()
         let selfPID = ProcessInfo.processInfo.processIdentifier
         let apps = NSWorkspace.shared.runningApplications.filter {
             ($0.activationPolicy == .regular || $0.processIdentifier == selfPID) && !$0.isTerminated
         }
-
-        // Build ancestor map so GPU/CPU helper subprocesses (Chrome/Edge/Adobe GPU helpers)
-        // roll into their parent GUI app accurately.
-        let appPIDSet = Set(apps.map(\.processIdentifier))
-        let pidOwnerMap = Self.buildOwnerPIDMap(for: appPIDSet)
-
-        // Read live per-PID GPU accumulated nanoseconds from IOAccelerator/AGXDeviceUserClient
-        let rawGPUByPID = Self.readGPUNanosecondsByPID()
-        var rolledGPUByApp: [pid_t: UInt64] = [:]
-        for (pid, ns) in rawGPUByPID {
-            let owner = pidOwnerMap[pid] ?? pid
-            if appPIDSet.contains(owner) {
-                rolledGPUByApp[owner, default: 0] &+= ns
-            }
-        }
-
-        // Also aggregate helper CPU/Disk/Wakeup metrics onto owning GUI app
-        var childrenByOwner: [pid_t: [pid_t]] = [:]
-        for (pid, owner) in pidOwnerMap where pid != owner {
-            childrenByOwner[owner, default: []].append(pid)
-        }
-
-        let sysWatts = max(4.0, BatteryManager.shared.systemPowerWatts > 0 ? BatteryManager.shared.systemPowerWatts : 18.0)
-
-        struct RawSample {
-            let app: NSRunningApplication
+        struct AppSnapshot: Sendable {
+            let pid: pid_t
+            let name: String
+            let bundleID: String
+            let bundleURL: URL?
             let isSelf: Bool
-            let cacheKey: String
-            let cacheMB: Double
-            let cacheURLs: [URL]
-            let memMB: Double
-            let cpuPct: Double
-            let gpuPct: Double
-            let energyScore: Double
         }
-
-        var samples: [RawSample] = []
-        var activePIDs = Set<pid_t>()
-        var totalEnergyScore = 0.0
-
-        for app in apps {
-            let pid = app.processIdentifier
-            activePIDs.insert(pid)
-            let isSelf = (pid == selfPID)
-
-            var mainInfo = rusage_info_v4()
-            let ok = withUnsafeMutablePointer(to: &mainInfo) { ptr in
-                ptr.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) { rPtr in
-                    proc_pid_rusage(pid, RUSAGE_INFO_V4, rPtr)
-                }
-            }
-            guard ok == 0 else { continue }
-
-            var totalMemBytes = mainInfo.ri_phys_footprint
-            var totalCPUNS = mainInfo.ri_user_time &+ mainInfo.ri_system_time
-            var totalDiskBytes = mainInfo.ri_diskio_bytesread &+ mainInfo.ri_diskio_byteswritten
-            var totalWakeups = mainInfo.ri_interrupt_wkups &+ mainInfo.ri_pkg_idle_wkups
-
-            for childPID in childrenByOwner[pid] ?? [] {
-                var cInfo = rusage_info_v4()
-                let cOK = withUnsafeMutablePointer(to: &cInfo) { ptr in
-                    ptr.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) { rPtr in
-                        proc_pid_rusage(childPID, RUSAGE_INFO_V4, rPtr)
-                    }
-                }
-                if cOK == 0 {
-                    totalMemBytes &+= cInfo.ri_phys_footprint
-                    totalCPUNS &+= (cInfo.ri_user_time &+ cInfo.ri_system_time)
-                    totalDiskBytes &+= (cInfo.ri_diskio_bytesread &+ cInfo.ri_diskio_byteswritten)
-                    totalWakeups &+= (cInfo.ri_interrupt_wkups &+ cInfo.ri_pkg_idle_wkups)
-                }
-            }
-
-            let memMB = Double(totalMemBytes) / (1024 * 1024)
-            let gpuNS = rolledGPUByApp[pid] ?? 0
-
-            var cpuPct = 0.0
-            var gpuPct = 0.0
-            var diskMBps = 0.0
-            var wakeupsPerSec = 0.0
-
-            if let prev = prevStats[pid] {
-                let dtSec = now.timeIntervalSince(prev.time)
-                let dtNS = dtSec * 1_000_000_000.0
-                if dtSec > 0.05 {
-                    if totalCPUNS >= prev.cpuNS {
-                        cpuPct = min(1200.0, Double(totalCPUNS - prev.cpuNS) / dtNS * 100.0)
-                    }
-                    if gpuNS >= prev.gpuNS {
-                        gpuPct = min(100.0, Double(gpuNS - prev.gpuNS) / dtNS * 100.0)
-                    }
-                    if totalDiskBytes >= prev.diskBytes {
-                        diskMBps = Double(totalDiskBytes - prev.diskBytes) / (1024 * 1024) / dtSec
-                    }
-                    if totalWakeups >= prev.wakeups {
-                        wakeupsPerSec = Double(totalWakeups - prev.wakeups) / dtSec
-                    }
-                }
-            }
-            prevStats[pid] = (totalCPUNS, gpuNS, totalDiskBytes, totalWakeups, now)
-
-            let energyScore = cpuPct + (gpuPct * 1.4) + (diskMBps * 1.5) + min(15.0, wakeupsPerSec * 0.02)
-            totalEnergyScore += energyScore
-
-            let appName = app.localizedName ?? (isSelf ? "SkyMyMac" : "App")
-            let bundleID = app.bundleIdentifier ?? (isSelf ? "com.opensource.skymymac" : "")
-            let cKey = Self.cacheKey(bundleID: bundleID, name: appName)
-            let candidateURLs = Self.candidateCacheURLs(bundleID: bundleID, appName: appName, bundleURL: app.bundleURL)
-            scheduleCacheScanIfNeeded(key: cKey, urls: candidateURLs)
-
-            let cachedEntry = cacheStats[cKey]
-            samples.append(RawSample(
-                app: app,
-                isSelf: isSelf,
-                cacheKey: cKey,
-                cacheMB: cachedEntry?.mb ?? 0,
-                cacheURLs: cachedEntry?.urls ?? candidateURLs,
-                memMB: memMB,
-                cpuPct: cpuPct,
-                gpuPct: gpuPct,
-                energyScore: energyScore
-            ))
-        }
-
-        // Convert energyScore into estimated Watts proportional to live system load (with idle display/board overhead)
-        let activePowerBudget = max(0, sysWatts - 5.5)
-        let scoreDenom = max(100.0, totalEnergyScore)
-
-        let nextList: [RunningProcessItem] = samples.map { s in
-            let estWatts = activePowerBudget * (s.energyScore / scoreDenom)
-            return RunningProcessItem(
-                id: s.app.processIdentifier,
-                name: s.app.localizedName ?? (s.isSelf ? "SkyMyMac" : "App"),
-                bundleID: s.app.bundleIdentifier ?? "",
-                isSelf: s.isSelf,
-                memoryMB: s.memMB,
-                cacheMB: s.cacheMB,
-                cacheURLs: s.cacheURLs,
-                cpuPercent: s.cpuPct,
-                gpuPercent: s.gpuPct,
-                powerWatts: estWatts,
-                energyScore: s.energyScore,
-                icon: s.app.icon
+        let appSnapshots: [AppSnapshot] = apps.map { app in
+            let isSelf = (app.processIdentifier == selfPID)
+            return AppSnapshot(
+                pid: app.processIdentifier,
+                name: app.localizedName ?? (isSelf ? "SkyMyMac" : "App"),
+                bundleID: app.bundleIdentifier ?? (isSelf ? "com.opensource.skymymac" : ""),
+                bundleURL: app.bundleURL,
+                isSelf: isSelf
             )
         }
+        let sysWatts = max(4.0, BatteryManager.shared.systemPowerWatts > 0 ? BatteryManager.shared.systemPowerWatts : 18.0)
+        let prevSnapshot = prevStats
 
-        prevStats = prevStats.filter { activePIDs.contains($0.key) }
-        processes = nextList
-        totalAppCacheMB = nextList.reduce(0) { $0 + $1.cacheMB }
-        sortCurrentProcesses()
+        DispatchQueue.global(qos: .utility).async {
+            let appPIDSet = Set(appSnapshots.map(\.pid))
+            let pidOwnerMap = Self.buildOwnerPIDMap(for: appPIDSet)
+            let rawGPUByPID = Self.readGPUNanosecondsByPID()
+            var rolledGPUByApp: [pid_t: UInt64] = [:]
+            for (pid, ns) in rawGPUByPID {
+                let owner = pidOwnerMap[pid] ?? pid
+                if appPIDSet.contains(owner) {
+                    rolledGPUByApp[owner, default: 0] &+= ns
+                }
+            }
+            var childrenByOwner: [pid_t: [pid_t]] = [:]
+            for (pid, owner) in pidOwnerMap where pid != owner {
+                childrenByOwner[owner, default: []].append(pid)
+            }
+
+            struct WorkerSample: Sendable {
+                let pid: pid_t
+                let name: String
+                let bundleID: String
+                let isSelf: Bool
+                let cacheKey: String
+                let candidateURLs: [URL]
+                let memMB: Double
+                let cpuPct: Double
+                let gpuPct: Double
+                let energyScore: Double
+                let nextStat: (cpuNS: UInt64, gpuNS: UInt64, diskBytes: UInt64, wakeups: UInt64, time: Date)
+            }
+
+            var samples: [WorkerSample] = []
+            var totalEnergyScore = 0.0
+
+            for app in appSnapshots {
+                let pid = app.pid
+                var mainInfo = rusage_info_v4()
+                let ok = withUnsafeMutablePointer(to: &mainInfo) { ptr in
+                    ptr.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) { rPtr in
+                        proc_pid_rusage(pid, RUSAGE_INFO_V4, rPtr)
+                    }
+                }
+                guard ok == 0 else { continue }
+
+                var totalMemBytes = mainInfo.ri_phys_footprint
+                var totalCPUNS = mainInfo.ri_user_time &+ mainInfo.ri_system_time
+                var totalDiskBytes = mainInfo.ri_diskio_bytesread &+ mainInfo.ri_diskio_byteswritten
+                var totalWakeups = mainInfo.ri_interrupt_wkups &+ mainInfo.ri_pkg_idle_wkups
+
+                for childPID in childrenByOwner[pid] ?? [] {
+                    var cInfo = rusage_info_v4()
+                    let cOK = withUnsafeMutablePointer(to: &cInfo) { ptr in
+                        ptr.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) { rPtr in
+                            proc_pid_rusage(childPID, RUSAGE_INFO_V4, rPtr)
+                        }
+                    }
+                    if cOK == 0 {
+                        totalMemBytes &+= cInfo.ri_phys_footprint
+                        totalCPUNS &+= (cInfo.ri_user_time &+ cInfo.ri_system_time)
+                        totalDiskBytes &+= (cInfo.ri_diskio_bytesread &+ cInfo.ri_diskio_byteswritten)
+                        totalWakeups &+= (cInfo.ri_interrupt_wkups &+ cInfo.ri_pkg_idle_wkups)
+                    }
+                }
+
+                let memMB = Double(totalMemBytes) / (1024 * 1024)
+                let gpuNS = rolledGPUByApp[pid] ?? 0
+                var cpuPct = 0.0
+                var gpuPct = 0.0
+                var diskMBps = 0.0
+                var wakeupsPerSec = 0.0
+
+                if let prev = prevSnapshot[pid] {
+                    let dtSec = now.timeIntervalSince(prev.time)
+                    let dtNS = dtSec * 1_000_000_000.0
+                    if dtSec > 0.05 {
+                        if totalCPUNS >= prev.cpuNS {
+                            cpuPct = min(1200.0, Double(totalCPUNS - prev.cpuNS) / dtNS * 100.0)
+                        }
+                        if gpuNS >= prev.gpuNS {
+                            gpuPct = min(100.0, Double(gpuNS - prev.gpuNS) / dtNS * 100.0)
+                        }
+                        if totalDiskBytes >= prev.diskBytes {
+                            diskMBps = Double(totalDiskBytes - prev.diskBytes) / (1024 * 1024) / dtSec
+                        }
+                        if totalWakeups >= prev.wakeups {
+                            wakeupsPerSec = Double(totalWakeups - prev.wakeups) / dtSec
+                        }
+                    }
+                }
+
+                let energyScore = cpuPct + (gpuPct * 1.4) + (diskMBps * 1.5) + min(15.0, wakeupsPerSec * 0.02)
+                totalEnergyScore += energyScore
+                let cKey = Self.cacheKey(bundleID: app.bundleID, name: app.name)
+                let candidateURLs = Self.candidateCacheURLs(bundleID: app.bundleID, appName: app.name, bundleURL: app.bundleURL)
+
+                samples.append(WorkerSample(
+                    pid: pid,
+                    name: app.name,
+                    bundleID: app.bundleID,
+                    isSelf: app.isSelf,
+                    cacheKey: cKey,
+                    candidateURLs: candidateURLs,
+                    memMB: memMB,
+                    cpuPct: cpuPct,
+                    gpuPct: gpuPct,
+                    energyScore: energyScore,
+                    nextStat: (totalCPUNS, gpuNS, totalDiskBytes, totalWakeups, now)
+                ))
+            }
+
+            let finalSamples = samples
+            let finalTotalEnergy = totalEnergyScore
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.isRefreshing = false
+                let activePowerBudget = max(0, sysWatts - 5.5)
+                let scoreDenom = max(100.0, finalTotalEnergy)
+                var activePIDs = Set<pid_t>()
+                var activeCacheKeys = Set<String>()
+                var nextList: [RunningProcessItem] = []
+
+                for s in finalSamples {
+                    activePIDs.insert(s.pid)
+                    activeCacheKeys.insert(s.cacheKey)
+                    self.prevStats[s.pid] = s.nextStat
+                    self.scheduleCacheScanIfNeeded(key: s.cacheKey, urls: s.candidateURLs)
+                    let cachedEntry = self.cacheStats[s.cacheKey]
+                    let estWatts = activePowerBudget * (s.energyScore / scoreDenom)
+                    nextList.append(RunningProcessItem(
+                        id: s.pid,
+                        name: s.name,
+                        bundleID: s.bundleID,
+                        isSelf: s.isSelf,
+                        memoryMB: s.memMB,
+                        cacheMB: cachedEntry?.mb ?? 0,
+                        cacheURLs: cachedEntry?.urls ?? s.candidateURLs,
+                        cpuPercent: s.cpuPct,
+                        gpuPercent: s.gpuPct,
+                        powerWatts: estWatts,
+                        energyScore: s.energyScore,
+                        icon: NSRunningApplication(processIdentifier: s.pid)?.icon
+                    ))
+                }
+
+                self.prevStats = self.prevStats.filter { activePIDs.contains($0.key) }
+                // Prune stale cacheStats entries (> 5 minutes and not running)
+                self.cacheStats = self.cacheStats.filter { key, entry in
+                    activeCacheKeys.contains(key) || now.timeIntervalSince(entry.measuredAt) < 300
+                }
+                self.processes = nextList
+                self.totalAppCacheMB = nextList.reduce(0) { $0 + $1.cacheMB }
+                self.sortCurrentProcesses()
+            }
+        }
     }
 
     private func sortCurrentProcesses() {

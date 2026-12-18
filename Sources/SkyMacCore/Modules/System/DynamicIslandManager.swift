@@ -399,7 +399,10 @@ public final class DynamicIslandManager: ObservableObject, SkyModule {
                 isExpanded = true
                 panel?.makeKeyAndOrderFront(nil)
                 NSApp.activate(ignoringOtherApps: false)
+                scheduleAutoCollapseSkyAIIfIdle(delay: 30.0)
             } else {
+                aiAutoCloseWork?.cancel()
+                aiAutoCloseWork = nil
                 SkyAIManager.shared.stopListening()
             }
             updateWindowGeometry(animated: true)
@@ -446,6 +449,9 @@ public final class DynamicIslandManager: ObservableObject, SkyModule {
     @Published public private(set) var timerRemainingSecs: Int = 0
     @Published public private(set) var timerRunning: Bool = false
     @Published public private(set) var isPomodoroBreak: Bool = false
+    @Published public private(set) var timerTitle: String = ""
+    @Published public private(set) var isAlarmTimer: Bool = false
+    private var isPomodoroSession: Bool = false
     @Published public private(set) var activeTranslation: TranslationResult?
     @Published public private(set) var activeBanner: IslandBannerEvent?
     @Published public private(set) var upcomingMeeting: UpcomingMeetingInfo?
@@ -472,6 +478,8 @@ public final class DynamicIslandManager: ObservableObject, SkyModule {
     private var animTimer: Timer?
     private var hoverExpandWork: DispatchWorkItem?
     private var hoverCollapseWork: DispatchWorkItem?
+    private var aiAutoCloseWork: DispatchWorkItem?
+    private var isHoveringIsland: Bool = false
     private var bannerDismissWork: DispatchWorkItem?
     private var hudDismissWork: DispatchWorkItem?
     private var lastObservedVolume: Float = -1
@@ -802,8 +810,9 @@ public final class DynamicIslandManager: ObservableObject, SkyModule {
     }
 
     public func startPomodoro() {
+        isPomodoroSession = true
         isPomodoroBreak = false
-        startCountdown(minutes: 25)
+        startCountdown(seconds: 25 * 60, label: tr("Pomodoro 25p", "Pomodoro 25m"), isAlarm: false, keepPomodoro: true)
         showBanner(IslandBannerEvent(icon: "flame.fill", title: tr("Pomodoro 25 phút bắt đầu!", "Pomodoro 25m started!"), tintName: "orange"))
     }
 
@@ -828,7 +837,10 @@ public final class DynamicIslandManager: ObservableObject, SkyModule {
     public func setHovered(_ hovering: Bool) {
         hoverCollapseWork?.cancel()
         hoverCollapseWork = nil
+        isHoveringIsland = hovering
         if hovering {
+            aiAutoCloseWork?.cancel()
+            aiAutoCloseWork = nil
             if expandOnHover && !isExpanded && hoverExpandWork == nil {
                 let work = DispatchWorkItem { [weak self] in
                     Task { @MainActor [weak self] in
@@ -845,6 +857,11 @@ public final class DynamicIslandManager: ObservableObject, SkyModule {
         } else {
             hoverExpandWork?.cancel()
             hoverExpandWork = nil
+            if showSkyAI {
+                let ai = SkyAIManager.shared
+                let isEmpty = ai.lastResponse.isEmpty && ai.promptText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                scheduleAutoCollapseSkyAIIfIdle(delay: isEmpty ? 10.0 : 22.0)
+            }
             // Keep expanded while user is typing notes, using SkyAI, checking mirror, or picking a dropped-file action
             if isExpanded && !showQuickNotes && !showSkyAI && !showMirror && droppedFiles.isEmpty {
                 let work = DispatchWorkItem { [weak self] in
@@ -859,6 +876,32 @@ public final class DynamicIslandManager: ObservableObject, SkyModule {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.45, execute: work)
             }
         }
+    }
+
+    /// Automatically closes the SkyAI panel and collapses the notch after inactivity when the cursor is away.
+    public func scheduleAutoCollapseSkyAIIfIdle(delay: TimeInterval = 22.0) {
+        aiAutoCloseWork?.cancel()
+        aiAutoCloseWork = nil
+        guard showSkyAI else { return }
+
+        let work = DispatchWorkItem { [weak self] in
+            Task { @MainActor [weak self] in
+                guard let self, self.showSkyAI else { return }
+                let ai = SkyAIManager.shared
+                if self.isHoveringIsland || ai.isThinking || ai.isListening || ai.isSpeaking || ai.voiceConversationMode {
+                    self.scheduleAutoCollapseSkyAIIfIdle(delay: 18.0)
+                    return
+                }
+                withAnimation(.spring(response: 0.36, dampingFraction: 0.82)) {
+                    self.showSkyAI = false
+                    if !self.showQuickNotes && !self.showMirror && self.droppedFiles.isEmpty {
+                        self.isExpanded = false
+                    }
+                }
+            }
+        }
+        aiAutoCloseWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
     }
 
     public func toggleExpanded() {
@@ -929,12 +972,15 @@ public final class DynamicIslandManager: ObservableObject, SkyModule {
         }
     }
 
-    private nonisolated static func setMediaRemoteElapsedTime(_ seconds: Double) {
-        typealias SetElapsedFn = @convention(c) (Double) -> Void
+    private typealias MRSetElapsedFn = @convention(c) (Double) -> Void
+    private nonisolated static let mrSetElapsedFn: MRSetElapsedFn? = {
         guard let handle = dlopen("/System/Library/PrivateFrameworks/MediaRemote.framework/MediaRemote", RTLD_LAZY),
-              let sym = dlsym(handle, "MRMediaRemoteSetElapsedTime") else { return }
-        let fn = unsafeBitCast(sym, to: SetElapsedFn.self)
-        fn(seconds)
+              let sym = dlsym(handle, "MRMediaRemoteSetElapsedTime") else { return nil }
+        return unsafeBitCast(sym, to: MRSetElapsedFn.self)
+    }()
+
+    private nonisolated static func setMediaRemoteElapsedTime(_ seconds: Double) {
+        mrSetElapsedFn?(seconds)
     }
 
     private func sendAppleScriptMediaCommand(_ cmd: String) -> Bool {
@@ -1007,12 +1053,42 @@ public final class DynamicIslandManager: ObservableObject, SkyModule {
     }
 
     private func hideIsland() {
+        hoverExpandWork?.cancel()
+        hoverExpandWork = nil
+        hoverCollapseWork?.cancel()
+        hoverCollapseWork = nil
+        aiAutoCloseWork?.cancel()
+        aiAutoCloseWork = nil
+        bannerDismissWork?.cancel()
+        bannerDismissWork = nil
+        hudDismissWork?.cancel()
+        hudDismissWork = nil
         stopMediaStream()
         pollTimer?.invalidate()
         pollTimer = nil
         animTimer?.invalidate()
         animTimer = nil
+        if showMirror { showMirror = false }
+        if showSkyAI { showSkyAI = false }
+        if showQuickNotes { showQuickNotes = false }
+        if isExpanded { isExpanded = false }
         panel?.orderOut(nil)
+    }
+
+    public func willSleep() {
+        if showMirror { showMirror = false }
+        if showSkyAI { showSkyAI = false }
+        pollTimer?.invalidate()
+        pollTimer = nil
+        animTimer?.invalidate()
+        animTimer = nil
+    }
+
+    public func didWake(sleepDuration: TimeInterval) {
+        guard isEnabled else { return }
+        startMediaStream()
+        startTimers()
+        pollMediaAndClock()
     }
 
     private func measureNotch(for screen: NSScreen) -> (hasNotch: Bool, notchWidth: CGFloat, notchCenterX: CGFloat, topInset: CGFloat) {
@@ -1072,9 +1148,10 @@ public final class DynamicIslandManager: ObservableObject, SkyModule {
         if showMirror { baseExpandedH += 164 }
         if showSkyAI {
             let ai = SkyAIManager.shared
-            var aiH: CGFloat = 132
+            var aiH: CGFloat = 136
             if ai.attachedContextLabel != nil { aiH += 24 }
-            if !ai.lastResponse.isEmpty || ai.isThinking { aiH += 108 }
+            if !ai.messages.isEmpty || !ai.lastResponse.isEmpty || ai.isThinking { aiH += 136 }
+            if !ai.lastSources.isEmpty { aiH += 24 }
             if ai.needsApiKeyHint { aiH += 30 }
             baseExpandedH += aiH
         }
@@ -1165,22 +1242,72 @@ public final class DynamicIslandManager: ObservableObject, SkyModule {
     private var lastTimerSecondTick: Date = Date()
 
     public var timerLabel: String {
-        let mins = timerRemainingSecs / 60
+        let hrs = timerRemainingSecs / 3600
+        let mins = (timerRemainingSecs % 3600) / 60
         let secs = timerRemainingSecs % 60
+        if hrs > 0 {
+            return String(format: "%d:%02d:%02d", hrs, mins, secs)
+        }
         return String(format: "%02d:%02d", mins, secs)
     }
 
     public func startCountdown(minutes: Int) {
-        timerRemainingSecs = max(1, minutes * 60)
+        startCountdown(seconds: max(1, minutes) * 60, label: tr("Hẹn giờ \(minutes)p", "Timer \(minutes)m"), isAlarm: false)
+    }
+
+    public func startCountdown(seconds: Int, label: String = "", isAlarm: Bool = false, keepPomodoro: Bool = false) {
+        if !keepPomodoro {
+            isPomodoroSession = false
+            isPomodoroBreak = false
+        }
+        timerRemainingSecs = max(1, seconds)
+        timerTitle = label.isEmpty ? (isAlarm ? tr("Báo thức", "Alarm") : tr("Đếm ngược", "Timer")) : label
+        isAlarmTimer = isAlarm
         timerRunning = true
         lastTimerSecondTick = Date()
         updateWindowGeometry(animated: true)
     }
 
+    /// Schedules a real alarm for the next occurrence of `hour:minute` (today if still ahead, otherwise tomorrow).
+    @discardableResult
+    public func scheduleAlarm(hour: Int, minute: Int, label: String = "", now: Date = Date()) -> (targetDate: Date, secondsFromNow: Int) {
+        let cal = Calendar.current
+        var comps = cal.dateComponents([.year, .month, .day], from: now)
+        comps.hour = max(0, min(23, hour))
+        comps.minute = max(0, min(59, minute))
+        comps.second = 0
+        var target = cal.date(from: comps) ?? now.addingTimeInterval(60)
+        if target.timeIntervalSince(now) <= 5 {
+            target = cal.date(byAdding: .day, value: 1, to: target) ?? target.addingTimeInterval(86_400)
+        }
+        let secs = max(1, Int(ceil(target.timeIntervalSince(now))))
+        let timeStr = String(format: "%02d:%02d", comps.hour ?? hour, comps.minute ?? minute)
+        let title = label.isEmpty ? tr("Báo thức \(timeStr)", "Alarm \(timeStr)") : "\(timeStr) • \(label)"
+        startCountdown(seconds: secs, label: title, isAlarm: true)
+        showBanner(IslandBannerEvent(
+            icon: "alarm.fill",
+            title: tr("⏰ Đã đặt \(title)", "⏰ Alarm set: \(title)"),
+            tintName: "orange"
+        ), duration: 4.0)
+        return (target, secs)
+    }
+
     public func stopCountdown() {
         timerRunning = false
         timerRemainingSecs = 0
+        timerTitle = ""
+        isAlarmTimer = false
+        isPomodoroSession = false
+        isPomodoroBreak = false
         updateWindowGeometry(animated: true)
+    }
+
+    private func ringAlarmSound(times: Int) {
+        for i in 0..<max(1, times) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + Double(i) * 1.15) {
+                (NSSound(named: "Alarm") ?? NSSound(named: "Glass") ?? NSSound(named: "Ping"))?.play()
+            }
+        }
     }
 
     public func showTranslationResult(_ res: TranslationResult) {
@@ -1206,7 +1333,7 @@ public final class DynamicIslandManager: ObservableObject, SkyModule {
         guard isEnabled else { return }
         if volumeBrightnessHudEnabled {
             hudPollTickCount += 1
-            if hudPollTickCount % 2 == 0 {
+            if hudPollTickCount % 5 == 0 {
                 pollVolumeAndBrightnessHUD()
             }
         }
@@ -1219,23 +1346,45 @@ public final class DynamicIslandManager: ObservableObject, SkyModule {
                     timerRemainingSecs -= delta
                 } else {
                     timerRemainingSecs = 0
-                    NSSound(named: "Glass")?.play()
-                    if !isPomodoroBreak {
+                    if isPomodoroSession && !isPomodoroBreak {
+                        NSSound(named: "Glass")?.play()
                         isPomodoroBreak = true
                         timerRemainingSecs = 5 * 60
+                        timerTitle = tr("Nghỉ 5p", "Break 5m")
                         showBanner(IslandBannerEvent(
                             icon: "cup.and.saucer.fill",
                             title: tr("Hết giờ tập trung! Nghỉ 5 phút", "Focus done! Take a 5m break"),
                             tintName: "green"
                         ), duration: 6.0)
                     } else {
+                        let finishedTitle = timerTitle
+                        let wasAlarm = isAlarmTimer
+                        isPomodoroSession = false
                         isPomodoroBreak = false
+                        isAlarmTimer = false
                         timerRunning = false
+                        timerTitle = ""
+                        ringAlarmSound(times: wasAlarm ? 3 : 2)
+                        let bannerTitle = wasAlarm
+                            ? tr("⏰ Đến giờ rồi! \(finishedTitle)", "⏰ Alarm! \(finishedTitle)")
+                            : tr("⏱ Đã hết giờ! \(finishedTitle)", "⏱ Time's up! \(finishedTitle)")
+                        showBanner(IslandBannerEvent(
+                            icon: wasAlarm ? "alarm.fill" : "timer",
+                            title: bannerTitle,
+                            tintName: wasAlarm ? "orange" : "green"
+                        ), duration: 10.0)
                         HUDToastManager.shared.show(
-                            icon: "timer",
-                            title: tr("Đã hết giờ đếm ngược!", "Countdown Finished!"),
-                            tint: Tone.good
+                            icon: wasAlarm ? "alarm.fill" : "timer",
+                            title: bannerTitle,
+                            tint: wasAlarm ? Tone.warn : Tone.good,
+                            duration: 5.0
                         )
+                        if SkyAIManager.shared.autoSpeakVoiceReplies {
+                            let spoken = wasAlarm
+                                ? "Đến giờ báo thức \(finishedTitle) rồi bạn ơi!"
+                                : "Đã hết giờ hẹn \(finishedTitle) rồi bạn nhé!"
+                            SkyAIManager.shared.speakText(spoken)
+                        }
                     }
                     updateWindowGeometry(animated: true)
                 }
@@ -1373,16 +1522,22 @@ public final class DynamicIslandManager: ObservableObject, SkyModule {
         return (vol, muted != 0)
     }
 
-    private nonisolated static func readBuiltInDisplayBrightness() -> Float? {
-        typealias DSGetBrightnessFn = @convention(c) (CGDirectDisplayID, UnsafeMutablePointer<Float>) -> Int32
+    private typealias DSGetBrightnessFn = @convention(c) (CGDirectDisplayID, UnsafeMutablePointer<Float>) -> Int32
+    private nonisolated static let dsGetBrightnessFn: DSGetBrightnessFn? = {
         guard let handle = dlopen("/System/Library/PrivateFrameworks/DisplayServices.framework/DisplayServices", RTLD_LAZY),
               let sym = dlsym(handle, "DisplayServicesGetBrightness") else { return nil }
-        let fn = unsafeBitCast(sym, to: DSGetBrightnessFn.self)
+        return unsafeBitCast(sym, to: DSGetBrightnessFn.self)
+    }()
+
+    private nonisolated static func readBuiltInDisplayBrightness() -> Float? {
+        guard let fn = dsGetBrightnessFn else { return nil }
         var b: Float = 0
         let mainID = CGMainDisplayID()
         guard fn(mainID, &b) == 0, b >= 0, b <= 1 else { return nil }
         return b
     }
+
+    private var nativePosSyncCounter: Int = 0
 
     private func pollMediaAndClock() {
         let nextTime = Self.timeFormatter.string(from: Date())
@@ -1390,9 +1545,12 @@ public final class DynamicIslandManager: ObservableObject, SkyModule {
         let nextCPU = Int(SystemMonitorManager.shared.cpuUsagePercent.rounded())
         if cpuUsagePercent != nextCPU { cpuUsagePercent = nextCPU }
 
-        // If real-time MediaRemote stream is running, still sync exact player position from Spotify/Apple Music every 1.5s
+        // Real-time MediaRemote stream handles instant track/play/pause/seek updates without spawning osascript every 1.5s.
+        // Only run an occasional drift sync (every ~12s) when playing Spotify/Apple Music with missing metadata.
         if let proc = mediaStreamProcess, proc.isRunning {
-            guard nowPlaying.hasSession, !isQueryingMedia else { return }
+            guard nowPlaying.hasSession, nowPlaying.isPlaying, !isQueryingMedia else { return }
+            nativePosSyncCounter += 1
+            guard nativePosSyncCounter % 8 == 0 || nowPlaying.durationSecs <= 0 else { return }
             let runningIDs = Set(NSWorkspace.shared.runningApplications.compactMap(\.bundleIdentifier))
             guard runningIDs.contains("com.spotify.client") || runningIDs.contains("com.apple.Music") else { return }
             isQueryingMedia = true
@@ -1596,10 +1754,10 @@ public final class DynamicIslandManager: ObservableObject, SkyModule {
         p.standardOutput = pipe
         p.standardError = FileHandle.nullDevice
         guard (try? p.run()) != nil else { return nil }
+        // CRITICAL: Drain stdout pipe BEFORE waitUntilExit() to prevent 64 KB pipe buffer deadlock!
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
         p.waitUntilExit()
         guard p.terminationStatus == 0 else { return nil }
-
-        let data = pipe.fileHandleForReading.readDataToEndOfFile()
         return parseMediaRemoteJSONData(data)
     }
 
@@ -1619,9 +1777,11 @@ public final class DynamicIslandManager: ObservableObject, SkyModule {
                 p.standardOutput = pipe
                 p.standardError = FileHandle.nullDevice
                 if (try? p.run()) != nil {
+                    // Drain stdout pipe BEFORE waitUntilExit() to avoid 64 KB pipe deadlock on large artwork JSON
+                    let outData = pipe.fileHandleForReading.readDataToEndOfFile()
                     p.waitUntilExit()
                     if p.terminationStatus == 0,
-                       let json = try? JSONSerialization.jsonObject(with: pipe.fileHandleForReading.readDataToEndOfFile()) as? [String: Any],
+                       let json = try? JSONSerialization.jsonObject(with: outData) as? [String: Any],
                        let title = (json["title"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
                        !title.isEmpty {
                         let bundle = (json["bundleIdentifier"] as? String) ?? ""
@@ -1859,6 +2019,9 @@ public final class DynamicIslandManager: ObservableObject, SkyModule {
             do {
                 let parsed = try await Self.lookupLyrics(title: title, artist: artist, durationSecs: duration)
                 await MainActor.run {
+                    if self.lyricsCache.count >= 50 {
+                        self.lyricsCache.removeAll()
+                    }
                     self.lyricsCache[key] = parsed
                     if self.nowPlaying.trackKey == key {
                         self.lyricLines = parsed
@@ -2139,6 +2302,7 @@ private struct DynamicIslandRootView: View {
                     glassOpacity: manager.glassOpacity,
                     isPlaying: manager.nowPlaying.isPlaying || isDropTargeted,
                     isExpanded: manager.isExpanded,
+                    isVisible: !manager.isHiddenIdle && !manager.isScreenLocked,
                     beatEnergy: isDropTargeted ? 0.95 : manager.beatEnergy
                 )
 

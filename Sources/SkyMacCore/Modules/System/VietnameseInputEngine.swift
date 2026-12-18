@@ -163,11 +163,16 @@ public final class VietnameseInputEngine: @unchecked Sendable {
             return nil
         }
 
+        if rawBuffer.count >= 24 {
+            // Long token (e.g. URL/ID/code): commit silently without destructive backspaces
+            reset(clearHistory: false)
+            rawBuffer = String(character)
+            renderedBuffer = String(character)
+            return nil
+        }
+
         let previousRendered = renderedBuffer
         rawBuffer.append(character)
-        if rawBuffer.count > 24 {
-            rawBuffer = String(rawBuffer.suffix(16))
-        }
 
         let nextRendered = Self.render(raw: rawBuffer, method: method)
         renderedBuffer = nextRendered
@@ -757,7 +762,7 @@ public final class VietnameseInputEngine: @unchecked Sendable {
 
     private static func applyToneMark(_ mark: ToneMark, to chars: inout [SyllableChar]) {
         guard mark != .none else { return }
-        let vowelIndices = chars.indices.filter { idx in
+        let allVowelIndices = chars.indices.filter { idx in
             if idx == 1 && chars[0].base == "q" && chars[1].base == "u" && chars.count > 2 && vowels.contains(chars[2].base) {
                 return false
             }
@@ -766,7 +771,22 @@ public final class VietnameseInputEngine: @unchecked Sendable {
             }
             return vowels.contains(chars[idx].base)
         }
-        guard !vowelIndices.isEmpty else { return }
+        guard !allVowelIndices.isEmpty else { return }
+
+        // Anchor tone placement to the longest valid leading Vietnamese vowel cluster so
+        // accidental trailing duplicate vowels (e.g. "cài" + "i" -> "caifi") stay "càii"
+        // instead of shifting the tone onto the second vowel ("caìi").
+        var vowelIndices = allVowelIndices
+        if vowelIndices.count >= 3 {
+            let fullCluster = String(vowelIndices.map { chars[$0].base })
+            if !validVowelClusters.contains(fullCluster) {
+                while vowelIndices.count > 1 {
+                    let candidate = String(vowelIndices.map { chars[$0].base })
+                    if validVowelClusters.contains(candidate) { break }
+                    vowelIndices.removeLast()
+                }
+            }
+        }
 
         let shaped = vowelIndices.filter { chars[$0].shape != .plain }
         let targetIdx: Int
@@ -775,8 +795,11 @@ public final class VietnameseInputEngine: @unchecked Sendable {
         } else if vowelIndices.count == 1 {
             targetIdx = vowelIndices[0]
         } else if vowelIndices.count == 2 {
-            let hasCoda = (vowelIndices.last! < chars.count - 1)
-            targetIdx = hasCoda ? vowelIndices[1] : vowelIndices[0]
+            // Only shift tone to the 2nd vowel when a genuine consonant coda follows
+            // (not an accidental trailing vowel like "caifi" -> "càii").
+            let trailingAfterCluster = chars[(vowelIndices.last! + 1)...]
+            let hasConsonantCoda = trailingAfterCluster.contains { !vowels.contains($0.base) }
+            targetIdx = hasConsonantCoda ? vowelIndices[1] : vowelIndices[0]
         } else {
             targetIdx = vowelIndices[1]
         }

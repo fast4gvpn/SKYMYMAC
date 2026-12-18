@@ -46,7 +46,7 @@ public struct ClipboardOverlayView: View {
                     }
                 }
 
-                Button(action: { _ = manager.syncFromMaccy() }) {
+                Button(action: { manager.syncFromMaccyInBackground() }) {
                     Image(systemName: "arrow.triangle.2.circlepath")
                         .font(.system(size: FS.label))
                         .foregroundColor(Tone.accent)

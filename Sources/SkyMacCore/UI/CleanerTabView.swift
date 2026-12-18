@@ -44,6 +44,21 @@ public struct CleanerTabView: View {
         }
     }
 
+    private func confirmAction(title: String, message: String, confirmTitle: String, isDestructive: Bool = true) -> Bool {
+        cleaner.onModalPanelStateChange?(true)
+        defer { cleaner.onModalPanelStateChange?(false) }
+        NSApp.activate(ignoringOtherApps: true)
+        let alert = NSAlert()
+        alert.alertStyle = isDestructive ? .warning : .informational
+        alert.messageText = title
+        alert.informativeText = message
+        let cancelBtn = alert.addButton(withTitle: tr("Huỷ", "Cancel"))
+        let confirmBtn = alert.addButton(withTitle: confirmTitle)
+        cancelBtn.keyEquivalent = "\u{1b}"
+        confirmBtn.hasDestructiveAction = isDestructive
+        return alert.runModal() == .alertSecondButtonReturn
+    }
+
     private var junkSection: some View {
         VStack(spacing: 8) {
             HStack(spacing: 8) {
@@ -71,7 +86,20 @@ public struct CleanerTabView: View {
                         isPrimary: true,
                         expandWidth: false
                     ) {
-                        cleaner.cleanSelectedJunk()
+                        let includesTrash = cleaner.junkCategories.contains { $0.id == "trash" && $0.isSelected && $0.sizeBytes > 0 }
+                        if includesTrash {
+                            let ok = confirmAction(
+                                title: tr("Xác nhận dọn sạch Thùng rác?", "Empty System Trash permanently?"),
+                                message: tr(
+                                    "Bạn đã chọn mục Thùng rác hệ thống. Các tệp trong Thùng rác sẽ bị xoá VĨNH VIỄN và không thể khôi phục.",
+                                    "System Trash is selected. Items inside Trash will be permanently deleted and cannot be recovered."
+                                ),
+                                confirmTitle: tr("Dọn ngay", "Clean Now")
+                            )
+                            if ok { cleaner.cleanSelectedJunk() }
+                        } else {
+                            cleaner.cleanSelectedJunk()
+                        }
                     }
                     .disabled(cleaner.isCleaningJunk)
                 }
@@ -161,7 +189,15 @@ public struct CleanerTabView: View {
                         .controlSize(.mini)
                         .disabled(app.isInspectingLeftovers)
                         Button(tr("Gỡ", "Remove")) {
-                            cleaner.uninstallApp(app)
+                            let ok = confirmAction(
+                                title: tr("Gỡ ứng dụng \(app.name)?", "Uninstall \(app.name)?"),
+                                message: tr(
+                                    "Ứng dụng và các mục dữ liệu đang chọn (\(app.totalSizeFormatted)) sẽ được chuyển vào Thùng rác.",
+                                    "The app and selected leftover data (\(app.totalSizeFormatted)) will be moved to Trash."
+                                ),
+                                confirmTitle: tr("Gỡ vào Thùng rác", "Move to Trash")
+                            )
+                            if ok { cleaner.uninstallApp(app) }
                         }
                         .buttonStyle(.bordered)
                         .controlSize(.mini)
@@ -454,7 +490,15 @@ public struct CleanerTabView: View {
                             .foregroundColor(Tone.warn)
                         Spacer()
                         Button(tr("Xoá tất cả bản thừa", "Trash All Extras")) {
-                            cleaner.trashAllExtraDuplicates()
+                            let ok = confirmAction(
+                                title: tr("Chuyển \(extraTotal) tệp trùng vào Thùng rác?", "Move \(extraTotal) duplicate files to Trash?"),
+                                message: tr(
+                                    "Mỗi nhóm trùng sẽ giữ lại bản đầu tiên và chuyển các bản thừa vào Thùng rác.",
+                                    "Each group keeps its first file and moves extra copies to Trash."
+                                ),
+                                confirmTitle: tr("Chuyển vào Thùng rác", "Move to Trash")
+                            )
+                            if ok { cleaner.trashAllExtraDuplicates() }
                         }
                         .buttonStyle(.borderedProminent)
                         .tint(.red)
@@ -584,7 +628,17 @@ public struct CleanerTabView: View {
                                 .foregroundColor(Tone.accent)
                         }
                         .buttonStyle(.plain)
-                        Button(action: { cleaner.trashFolderSpaceItem(item) }) {
+                        Button(action: {
+                            let ok = confirmAction(
+                                title: tr("Chuyển \"\(item.name)\" vào Thùng rác?", "Move \"\(item.name)\" to Trash?"),
+                                message: tr(
+                                    "Đường dẫn: \(item.url.path) (\(item.sizeFormatted)).",
+                                    "Path: \(item.url.path) (\(item.sizeFormatted))."
+                                ),
+                                confirmTitle: tr("Chuyển vào Thùng rác", "Move to Trash")
+                            )
+                            if ok { cleaner.trashFolderSpaceItem(item) }
+                        }) {
                             Image(systemName: "trash")
                                 .font(.system(size: 11))
                                 .foregroundColor(Tone.bad)

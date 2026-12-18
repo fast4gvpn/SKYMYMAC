@@ -22,6 +22,8 @@ public partial class MainWindow : Window
     private static extern bool UnregisterHotKey(IntPtr hWnd, int id);
 
     private const int HOTKEY_CLIPBOARD_ID = 9001;
+    private const int HOTKEY_LAUNCHER_ID = 9002;
+    private const int HOTKEY_ACR_XMP_ID = 9003;
     private const int WM_HOTKEY = 0x0312;
 
     private readonly SystemMonitorService _sysMon = new();
@@ -30,11 +32,16 @@ public partial class MainWindow : Window
     private readonly WindowsAdBlockService _adBlockSvc = new();
     private readonly SkyLinkService _skyLinkSvc = new();
     private readonly SkyAiService _skyAiSvc = new();
+    private readonly SkyLauncherService _launcherSvc = new();
+    private readonly CameraRawXmpService _acrXmpSvc = new();
     private readonly HashSet<string> _alertedLowBtDevices = new();
     private readonly System.Windows.Threading.DispatcherTimer _tickTimer;
     private System.Windows.Forms.NotifyIcon? _trayIcon;
     private HwndSource? _hwndSource;
     private DynamicIslandWindow? _islandWindow;
+    private SkyLauncherWindow? _launcherWindow;
+    private CameraRawReminderWindow? _acrReminderWindow;
+    private bool _suppressAcrUiEvents;
 
     private static readonly (string Name, System.Windows.Media.Color Accent, System.Windows.Media.Color Secondary)[] AppAccentThemes =
     {
@@ -83,8 +90,44 @@ public partial class MainWindow : Window
         SetupTrayIcon();
         PositionNearTray();
         RegisterClipboardHotkey();
+        RegisterLauncherHotkey();
+        RegisterAcrXmpHotkey();
+
+        _launcherSvc.OpenScreenshotAnnotatorCallback = () => Dispatcher.Invoke(LaunchScreenshotAnnotator);
+        _launcherSvc.OpenSkyAiCallback = () => Dispatcher.Invoke(() => BtnOpenIslandAi_Click(this, new RoutedEventArgs()));
+        _launcherSvc.SaveCameraRawXmpCallback = () => Dispatcher.Invoke(() => _ = TriggerAcrXmpSaveAsync(_acrXmpSvc.Config.HotkeySaveAll));
+        _launcherSvc.OpenMainWindowCallback = () => Dispatcher.Invoke(() =>
+        {
+            if (!IsVisible) ToggleWindowFromTray();
+            else Activate();
+        });
+        _launcherSvc.NotifyBannerCallback = msg =>
+        {
+            try { Dispatcher.BeginInvoke(() => _islandWindow?.ShowBanner(msg)); } catch { }
+        };
+        _launcherSvc.IndexUpdated += () =>
+        {
+            try { Dispatcher.BeginInvoke(UpdateLauncherStatusUi); } catch { }
+        };
+
+        _acrXmpSvc.StatusChanged += msg =>
+        {
+            try { Dispatcher.BeginInvoke(() => TxtAcrStatus.Text = msg); } catch { }
+        };
+        _acrXmpSvc.ReminderDue += mins =>
+        {
+            try { Dispatcher.BeginInvoke(() => ShowAcrReminderHud(mins)); } catch { }
+        };
+        _acrXmpSvc.ReminderShouldHide += () =>
+        {
+            try { Dispatcher.BeginInvoke(() => _acrReminderWindow?.Hide()); } catch { }
+        };
 
         BtnClipHotkey.Content = $"⌨ {_clipboardSvc.HotkeyLabel}";
+        SyncLauncherUi();
+        SyncAcrXmpUi();
+        _ = _launcherSvc.StartIndexingAsync();
+
         TxtSkyLinkPin.Text = _skyLinkSvc.PairingPin;
         BtnToggleSkyLink.Content = _skyLinkSvc.IsRunning ? "Đang Bật" : "Đang Tắt";
 
@@ -120,12 +163,39 @@ public partial class MainWindow : Window
 
     private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
-        if (msg == WM_HOTKEY && wParam.ToInt32() == HOTKEY_CLIPBOARD_ID)
+        if (msg == WM_HOTKEY)
         {
-            ShowWindowAndOpenClipboard();
-            handled = true;
+            int id = wParam.ToInt32();
+            if (id == HOTKEY_CLIPBOARD_ID)
+            {
+                ShowWindowAndOpenClipboard();
+                handled = true;
+            }
+            else if (id == HOTKEY_LAUNCHER_ID && _launcherSvc.Config.Enabled)
+            {
+                ToggleSkyLauncher();
+                handled = true;
+            }
+            else if (id == HOTKEY_ACR_XMP_ID && _acrXmpSvc.Config.Enabled)
+            {
+                _ = TriggerAcrXmpSaveAsync(_acrXmpSvc.Config.HotkeySaveAll);
+                handled = true;
+            }
         }
         return IntPtr.Zero;
+    }
+
+    private void RegisterAcrXmpHotkey()
+    {
+        try
+        {
+            var hwnd = new WindowInteropHelper(this).Handle;
+            if (hwnd == IntPtr.Zero) return;
+            UnregisterHotKey(hwnd, HOTKEY_ACR_XMP_ID);
+            if (_acrXmpSvc.Config.Enabled)
+                RegisterHotKey(hwnd, HOTKEY_ACR_XMP_ID, _acrXmpSvc.Config.Modifiers, _acrXmpSvc.Config.Vk);
+        }
+        catch { }
     }
 
     private void RegisterClipboardHotkey()
@@ -136,6 +206,19 @@ public partial class MainWindow : Window
             if (hwnd == IntPtr.Zero) return;
             UnregisterHotKey(hwnd, HOTKEY_CLIPBOARD_ID);
             RegisterHotKey(hwnd, HOTKEY_CLIPBOARD_ID, _clipboardSvc.HotkeyModifiers, _clipboardSvc.HotkeyVk);
+        }
+        catch { }
+    }
+
+    private void RegisterLauncherHotkey()
+    {
+        try
+        {
+            var hwnd = new WindowInteropHelper(this).Handle;
+            if (hwnd == IntPtr.Zero) return;
+            UnregisterHotKey(hwnd, HOTKEY_LAUNCHER_ID);
+            if (_launcherSvc.Config.Enabled)
+                RegisterHotKey(hwnd, HOTKEY_LAUNCHER_ID, _launcherSvc.Config.Modifiers, _launcherSvc.Config.Vk);
         }
         catch { }
     }
@@ -164,12 +247,14 @@ public partial class MainWindow : Window
         _trayIcon = new System.Windows.Forms.NotifyIcon
         {
             Icon = icon ?? System.Drawing.SystemIcons.Application,
-            Text = "SkyMyMac for Windows v2.2.1",
+            Text = "SkyMyMac for Windows v2.3.0",
             Visible = true
         };
 
         var menu = new System.Windows.Forms.ContextMenuStrip();
         menu.Items.Add("Mở SkyMyMac", null, (_, _) => Dispatcher.Invoke(ToggleWindowFromTray));
+        menu.Items.Add($"🔍 Tìm nhanh SkyLauncher ({_launcherSvc.HotkeyLabel})", null, (_, _) => Dispatcher.Invoke(ToggleSkyLauncher));
+        menu.Items.Add($"📸 Lưu XMP Camera Raw ({_acrXmpSvc.HotkeyLabel})", null, (_, _) => Dispatcher.Invoke(() => _ = TriggerAcrXmpSaveAsync(_acrXmpSvc.Config.HotkeySaveAll)));
         menu.Items.Add("Bật / Tắt Dynamic Island", null, (_, _) => Dispatcher.Invoke(() => ToggleDynamicIsland()));
         menu.Items.Add("Chụp & Vẽ chú thích", null, (_, _) => Dispatcher.Invoke(LaunchScreenshotAnnotator));
         menu.Items.Add("Lịch sử Copy", null, (_, _) => Dispatcher.Invoke(ShowWindowAndOpenClipboard));
@@ -273,10 +358,21 @@ public partial class MainWindow : Window
         _tickTimer.Stop();
         _displaySvc.SetNightLight(false);
         _skyLinkSvc.Stop();
+        _launcherSvc.Dispose();
+        _acrXmpSvc.Dispose();
+        try { _acrReminderWindow?.Close(); } catch { }
+        _acrReminderWindow = null;
+        try { _launcherWindow?.Close(); } catch { }
+        _launcherWindow = null;
         try { _islandWindow?.Close(); } catch { }
         _islandWindow = null;
         var hwnd = new WindowInteropHelper(this).Handle;
-        if (hwnd != IntPtr.Zero) UnregisterHotKey(hwnd, HOTKEY_CLIPBOARD_ID);
+        if (hwnd != IntPtr.Zero)
+        {
+            UnregisterHotKey(hwnd, HOTKEY_CLIPBOARD_ID);
+            UnregisterHotKey(hwnd, HOTKEY_LAUNCHER_ID);
+            UnregisterHotKey(hwnd, HOTKEY_ACR_XMP_ID);
+        }
         if (_trayIcon != null)
         {
             _trayIcon.Visible = false;
@@ -365,6 +461,7 @@ public partial class MainWindow : Window
         BtnHeaderTheme.ToolTip = $"Chủ đề hiện tại: {name}";
         TxtBrightnessVal.Foreground = new SolidColorBrush(ac);
         TxtCpuStat.Foreground = new SolidColorBrush(ac);
+        _launcherWindow?.ApplyTheme(ac, sec, _reduceEffectsMode);
     }
 
     private void BtnReduceEffects_Click(object sender, RoutedEventArgs e)
@@ -377,6 +474,8 @@ public partial class MainWindow : Window
         AmbientStopLeft.Color = _reduceEffectsMode ? System.Windows.Media.Colors.Transparent : System.Windows.Media.Color.FromArgb(72, AppAccentThemes[_accentThemeIndex].Accent.R, AppAccentThemes[_accentThemeIndex].Accent.G, AppAccentThemes[_accentThemeIndex].Accent.B);
         AmbientStopRight.Color = _reduceEffectsMode ? System.Windows.Media.Colors.Transparent : System.Windows.Media.Color.FromArgb(54, AppAccentThemes[_accentThemeIndex].Secondary.R, AppAccentThemes[_accentThemeIndex].Secondary.G, AppAccentThemes[_accentThemeIndex].Secondary.B);
         _islandWindow?.SetReduceEffects(_reduceEffectsMode);
+        var (_, ac, sec) = AppAccentThemes[_accentThemeIndex];
+        _launcherWindow?.ApplyTheme(ac, sec, _reduceEffectsMode);
     }
 
     private void BtnHeaderTheme_Click(object sender, RoutedEventArgs e)
@@ -437,6 +536,268 @@ public partial class MainWindow : Window
     }
 
     private void BtnHeaderClipboard_Click(object sender, RoutedEventArgs e) => SelectMainTab(2);
+
+    // MARK: - SkyLauncher Spotlight (Windows)
+
+    private void EnsureLauncherWindow()
+    {
+        if (_launcherWindow == null)
+        {
+            _launcherWindow = new SkyLauncherWindow(_launcherSvc, _clipboardSvc);
+            var (_, ac, sec) = AppAccentThemes[_accentThemeIndex];
+            _launcherWindow.ApplyTheme(ac, sec, _reduceEffectsMode);
+        }
+    }
+
+    private void ToggleSkyLauncher()
+    {
+        EnsureLauncherWindow();
+        _launcherWindow!.ToggleLauncher();
+    }
+
+    private void SyncLauncherUi()
+    {
+        bool on = _launcherSvc.Config.Enabled;
+        BtnToggleLauncher.Content = on ? "Đang Bật" : "Đang Tắt";
+        BtnToggleLauncher.Style = (Style)FindResource(on ? "PrimaryBtn" : "SecondaryBtn");
+        BtnLauncherHotkey.Content = $"⌨ {_launcherSvc.HotkeyLabel}";
+        BtnHeaderLauncher.ToolTip = $"Mở nhanh SkyLauncher Spotlight ({_launcherSvc.HotkeyLabel})";
+        UpdateLauncherStatusUi();
+    }
+
+    private void UpdateLauncherStatusUi()
+    {
+        if (_launcherSvc.IsIndexing)
+        {
+            TxtLauncherStatus.Text = "Đang lập chỉ mục ứng dụng, tệp & bookmark...";
+        }
+        else
+        {
+            TxtLauncherStatus.Text = $"Đã lập chỉ mục {_launcherSvc.IndexedAppCount:N0} app • {_launcherSvc.IndexedFileCount:N0} tệp/thư mục • {_launcherSvc.IndexedBookmarkCount:N0} bookmark ({_launcherSvc.HotkeyLabel}).";
+        }
+    }
+
+    private void BtnOpenLauncher_Click(object sender, RoutedEventArgs e) => ToggleSkyLauncher();
+
+    private void BtnToggleLauncher_Click(object sender, RoutedEventArgs e)
+    {
+        _launcherSvc.SetEnabled(!_launcherSvc.Config.Enabled);
+        RegisterLauncherHotkey();
+        if (!_launcherSvc.Config.Enabled) _launcherWindow?.HideLauncher();
+        SyncLauncherUi();
+    }
+
+    private async void BtnReindexLauncher_Click(object sender, RoutedEventArgs e)
+    {
+        TxtLauncherStatus.Text = "Đang quét lại toàn bộ chỉ mục...";
+        await _launcherSvc.RebuildIndexAsync();
+        UpdateLauncherStatusUi();
+    }
+
+    private void BtnLauncherHotkey_Click(object sender, RoutedEventArgs e)
+    {
+        var dlg = new Window
+        {
+            Title = "Đổi phím tắt SkyLauncher",
+            Width = 330,
+            Height = 145,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Owner = this,
+            Background = new SolidColorBrush(System.Windows.Media.Color.FromRgb(20, 22, 26)),
+            Foreground = System.Windows.Media.Brushes.White,
+            ResizeMode = ResizeMode.NoResize
+        };
+        var txt = new TextBlock
+        {
+            Text = $"Phím hiện tại: {_launcherSvc.HotkeyLabel}\n\nHãy nhấn tổ hợp phím mới (vd: Alt+Space, Ctrl+Space)...",
+            HorizontalAlignment = System.Windows.HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+            TextAlignment = TextAlignment.Center,
+            FontSize = 12.5
+        };
+        dlg.Content = txt;
+        dlg.PreviewKeyDown += (_, ke) =>
+        {
+            var key = ke.Key == Key.System ? ke.SystemKey : ke.Key;
+            if (key is Key.LeftCtrl or Key.RightCtrl or Key.LeftShift or Key.RightShift or Key.LeftAlt or Key.RightAlt or Key.LWin or Key.RWin)
+                return;
+
+            uint mods = 0;
+            if ((Keyboard.Modifiers & ModifierKeys.Control) != 0) mods |= 0x0002;
+            if ((Keyboard.Modifiers & ModifierKeys.Alt) != 0) mods |= 0x0001;
+            if ((Keyboard.Modifiers & ModifierKeys.Shift) != 0) mods |= 0x0004;
+            if (mods == 0) return;
+
+            uint vk = (uint)KeyInterop.VirtualKeyFromKey(key);
+            _launcherSvc.UpdateHotkey(mods, vk);
+            RegisterLauncherHotkey();
+            SyncLauncherUi();
+            ke.Handled = true;
+            dlg.Close();
+        };
+        dlg.ShowDialog();
+    }
+
+    // MARK: - Adobe Camera Raw XMP Quick Save (Windows)
+
+    private void SyncAcrXmpUi()
+    {
+        _suppressAcrUiEvents = true;
+        try
+        {
+            var cfg = _acrXmpSvc.Config;
+            BtnToggleAcrXmp.Content = cfg.Enabled ? "Đang Bật" : "Đang Tắt";
+            BtnToggleAcrXmp.Style = (Style)FindResource(cfg.Enabled ? "PrimaryBtn" : "SecondaryBtn");
+            BtnAcrHotkey.Content = $"⌨ {_acrXmpSvc.HotkeyLabel}";
+            ChkAcrReminder.IsChecked = cfg.ReminderEnabled;
+            ChkAcrHotkeyAll.IsChecked = cfg.HotkeySaveAll;
+            ChkAcrSound.IsChecked = cfg.SoundEnabled;
+            ComboAcrInterval.SelectedIndex = cfg.IntervalMinutes switch
+            {
+                2 => 0,
+                5 => 2,
+                10 => 3,
+                _ => 1
+            };
+            bool hasBackup = !string.IsNullOrWhiteSpace(cfg.BackupFolderPath);
+            BtnAcrPickBackup.Content = hasBackup ? $"📁 {Path.GetFileName(cfg.BackupFolderPath)}" : "📁 Backup .xmp…";
+            BtnAcrOpenBackup.Visibility = hasBackup ? Visibility.Visible : Visibility.Collapsed;
+            TxtAcrStatus.Text = _acrXmpSvc.LastStatus;
+        }
+        finally
+        {
+            _suppressAcrUiEvents = false;
+        }
+    }
+
+    private void ShowAcrReminderHud(int minutesElapsed)
+    {
+        if (_acrReminderWindow == null)
+        {
+            _acrReminderWindow = new CameraRawReminderWindow();
+            _acrReminderWindow.SaveAllRequested += () => _ = TriggerAcrXmpSaveAsync(true);
+            _acrReminderWindow.SaveCurrentRequested += () => _ = TriggerAcrXmpSaveAsync(false);
+            _acrReminderWindow.SnoozeRequested += () => _acrXmpSvc.SnoozeReminder();
+        }
+        _acrReminderWindow.ShowReminder(minutesElapsed, _acrXmpSvc.HotkeyLabel);
+    }
+
+    private async Task TriggerAcrXmpSaveAsync(bool selectAll)
+    {
+        var (outcome, msg) = await _acrXmpSvc.TriggerSaveAsync(selectAll);
+        if (outcome is AcrSaveOutcome.Saved or AcrSaveOutcome.UpToDate)
+            _islandWindow?.ShowBanner($"📸 {msg}");
+    }
+
+    private void BtnToggleAcrXmp_Click(object sender, RoutedEventArgs e)
+    {
+        _acrXmpSvc.Config.Enabled = !_acrXmpSvc.Config.Enabled;
+        _acrXmpSvc.SaveConfig();
+        RegisterAcrXmpHotkey();
+        if (!_acrXmpSvc.Config.Enabled) _acrReminderWindow?.Hide();
+        SyncAcrXmpUi();
+    }
+
+    private async void BtnAcrSaveAll_Click(object sender, RoutedEventArgs e) => await TriggerAcrXmpSaveAsync(true);
+    private async void BtnAcrSaveOne_Click(object sender, RoutedEventArgs e) => await TriggerAcrXmpSaveAsync(false);
+
+    private void ChkAcrOptions_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_suppressAcrUiEvents || !IsLoaded) return;
+        _acrXmpSvc.Config.ReminderEnabled = ChkAcrReminder.IsChecked == true;
+        _acrXmpSvc.Config.HotkeySaveAll = ChkAcrHotkeyAll.IsChecked == true;
+        _acrXmpSvc.Config.SoundEnabled = ChkAcrSound.IsChecked == true;
+        if (!_acrXmpSvc.Config.ReminderEnabled) _acrReminderWindow?.Hide();
+        _acrXmpSvc.SaveConfig();
+    }
+
+    private void ComboAcrInterval_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_suppressAcrUiEvents || !IsLoaded) return;
+        if (ComboAcrInterval.SelectedItem is ComboBoxItem item && int.TryParse(item.Tag?.ToString(), out int mins))
+        {
+            _acrXmpSvc.Config.IntervalMinutes = mins;
+            _acrXmpSvc.SaveConfig();
+            _acrXmpSvc.SnoozeReminder();
+        }
+    }
+
+    private async void BtnAcrCalibrate_Click(object sender, RoutedEventArgs e)
+    {
+        var (ok, msg) = await _acrXmpSvc.CalibrateRightRailAsync();
+        if (ok) _islandWindow?.ShowBanner($"🎯 {msg}");
+    }
+
+    private void BtnAcrPickBackup_Click(object sender, RoutedEventArgs e)
+    {
+        using var dlg = new System.Windows.Forms.FolderBrowserDialog
+        {
+            Description = "Chọn thư mục ảnh RAW để tự sao lưu lịch sử .xmp (lưu tối đa 10 phiên bản trong .xmp_backup)",
+            UseDescriptionForTitle = true
+        };
+        if (dlg.ShowDialog() == System.Windows.Forms.DialogResult.OK && !string.IsNullOrWhiteSpace(dlg.SelectedPath))
+        {
+            _acrXmpSvc.SetBackupFolder(dlg.SelectedPath);
+            SyncAcrXmpUi();
+        }
+    }
+
+    private void BtnAcrOpenBackup_Click(object sender, RoutedEventArgs e)
+    {
+        string folder = _acrXmpSvc.Config.BackupFolderPath;
+        if (string.IsNullOrWhiteSpace(folder)) return;
+        string backup = Path.Combine(folder, ".xmp_backup");
+        try
+        {
+            Directory.CreateDirectory(backup);
+            Process.Start(new ProcessStartInfo("explorer.exe", $"\"{backup}\"") { UseShellExecute = true });
+        }
+        catch { }
+    }
+
+    private void BtnAcrHotkey_Click(object sender, RoutedEventArgs e)
+    {
+        var dlg = new Window
+        {
+            Title = "Đổi phím tắt lưu XMP Camera Raw",
+            Width = 340,
+            Height = 145,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Owner = this,
+            Background = new SolidColorBrush(System.Windows.Media.Color.FromRgb(20, 22, 26)),
+            Foreground = System.Windows.Media.Brushes.White,
+            ResizeMode = ResizeMode.NoResize
+        };
+        var txt = new TextBlock
+        {
+            Text = $"Phím hiện tại: {_acrXmpSvc.HotkeyLabel}\n\nHãy nhấn tổ hợp phím mới (vd: Alt+Shift+S, Ctrl+Shift+S)...",
+            HorizontalAlignment = System.Windows.HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+            TextAlignment = TextAlignment.Center,
+            FontSize = 12.5
+        };
+        dlg.Content = txt;
+        dlg.PreviewKeyDown += (_, ke) =>
+        {
+            var key = ke.Key == Key.System ? ke.SystemKey : ke.Key;
+            if (key is Key.LeftCtrl or Key.RightCtrl or Key.LeftShift or Key.RightShift or Key.LeftAlt or Key.RightAlt or Key.LWin or Key.RWin)
+                return;
+
+            uint mods = 0;
+            if ((Keyboard.Modifiers & ModifierKeys.Control) != 0) mods |= 0x0002;
+            if ((Keyboard.Modifiers & ModifierKeys.Alt) != 0) mods |= 0x0001;
+            if ((Keyboard.Modifiers & ModifierKeys.Shift) != 0) mods |= 0x0004;
+            if (mods == 0) return;
+
+            uint vk = (uint)KeyInterop.VirtualKeyFromKey(key);
+            _acrXmpSvc.UpdateHotkey(mods, vk);
+            RegisterAcrXmpHotkey();
+            SyncAcrXmpUi();
+            ke.Handled = true;
+            dlg.Close();
+        };
+        dlg.ShowDialog();
+    }
 
     private void BtnHeaderMic_Click(object sender, RoutedEventArgs e) => StartupAndCleanerService.ToggleMicMuteKey();
 
@@ -522,6 +883,7 @@ public partial class MainWindow : Window
     {
         var ownHwnd = new WindowInteropHelper(this).Handle;
         _displaySvc.TrackForegroundWindow(ownHwnd);
+        _acrXmpSvc.TickReminder(_acrReminderWindow?.IsVisible == true);
 
         var snap = _sysMon.Sample();
         TxtCpuStat.Text = $"{snap.CpuPercent:F0}%";
@@ -1026,7 +1388,7 @@ public partial class MainWindow : Window
     private void BtnServicesInfo_Click(object sender, RoutedEventArgs e)
     {
         System.Windows.MessageBox.Show(
-            "SkyMyMac for Windows v2.2.1 — SkyAI, Video Drop & Bluetooth Battery\nTác giả: Doanh\n\n• Box Zalo Hỗ Trợ: https://zalo.me/g/ds7ajncilihx3uzd1syg\n• Zalo Tư Vấn: 08 6832 6832\n• Chuyên: Tài khoản AI, Đồ họa, Cloud, Phần mềm bản quyền.",
+            "SkyMyMac for Windows v2.3.0 — SkyAI, SkyLauncher, Camera Raw XMP & Continuity\nTác giả: Doanh\n\n• Box Zalo Hỗ Trợ: https://zalo.me/g/ds7ajncilihx3uzd1syg\n• Zalo Tư Vấn: 08 6832 6832\n• Chuyên: Tài khoản AI, Đồ họa, Cloud, Phần mềm bản quyền.",
             "Giới thiệu & Dịch vụ TK",
             MessageBoxButton.OK,
             MessageBoxImage.Information);

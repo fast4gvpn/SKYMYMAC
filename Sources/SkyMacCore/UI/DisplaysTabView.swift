@@ -59,6 +59,7 @@ public struct DisplaysTabView: View {
                         canToggleOff: !monitor.isConnected || displayManager.canDisconnect(monitor),
                         catalog: modeManager.catalogs[monitor.id],
                         canUndo: modeManager.previous[monitor.id] != nil,
+                        pendingRevertSeconds: modeManager.pendingRevertSeconds[monitor.id],
                         errorMessage: modeManager.errors[monitor.id],
                         onTogglePower: {
                             displayManager.toggleDisplayPower(for: monitor)
@@ -77,6 +78,9 @@ public struct DisplaysTabView: View {
                         },
                         onSelectRotation: { deg in
                             displayManager.setRotation(deg, for: monitor.id)
+                        },
+                        onKeepMode: {
+                            modeManager.keepMode(for: monitor.id)
                         },
                         onUndo: {
                             modeManager.undo(for: monitor.id)
@@ -105,6 +109,7 @@ private struct DisplayCardView: View {
     let canToggleOff: Bool
     let catalog: DisplayModeCatalog?
     let canUndo: Bool
+    let pendingRevertSeconds: Int?
     let errorMessage: String?
     let onTogglePower: () -> Void
     let onBrightnessChange: (Double) -> Void
@@ -112,6 +117,7 @@ private struct DisplayCardView: View {
     let onSelectResolution: (DisplayResolution) -> Void
     let onSelectMode: (DisplayModeOption) -> Void
     let onSelectRotation: (Int) -> Void
+    let onKeepMode: () -> Void
     let onUndo: () -> Void
 
     var body: some View {
@@ -253,6 +259,21 @@ private struct DisplayCardView: View {
                                 .buttonStyle(.bordered)
                                 .controlSize(.mini)
                         }
+                    }
+                    if let sec = pendingRevertSeconds {
+                        HStack(spacing: 6) {
+                            Image(systemName: "clock.arrow.circlepath")
+                                .font(.system(size: 10))
+                                .foregroundColor(Tone.warn)
+                            Text(tr("Tự hoàn tác sau \(sec)s nếu không giữ", "Reverting in \(sec)s unless kept"))
+                                .font(.system(size: FS.caption))
+                                .foregroundColor(Tone.warn)
+                            Spacer()
+                            Button(tr("Giữ cấu hình", "Keep"), action: onKeepMode)
+                                .buttonStyle(.borderedProminent)
+                                .controlSize(.mini)
+                        }
+                        .padding(.top, 2)
                     }
                 }
             }

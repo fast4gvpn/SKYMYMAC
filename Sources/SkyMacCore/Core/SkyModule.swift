@@ -8,8 +8,12 @@ public protocol SkyModule: AnyObject {
     func start()
     func stop()
     func setPopoverVisible(_ visible: Bool)
+    func willSleep()
+    func didWake(sleepDuration: TimeInterval)
 }
 
 public extension SkyModule {
     func setPopoverVisible(_ visible: Bool) {}
+    func willSleep() {}
+    func didWake(sleepDuration: TimeInterval) {}
 }

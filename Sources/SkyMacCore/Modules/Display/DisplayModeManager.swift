@@ -145,14 +145,18 @@ public final class DisplayModeManager: ObservableObject {
     @Published public private(set) var catalogs: [CGDirectDisplayID: DisplayModeCatalog] = [:]
     @Published public private(set) var errors: [CGDirectDisplayID: String] = [:]
     @Published public private(set) var previous: [CGDirectDisplayID: DisplayModeOption] = [:]
+    @Published public private(set) var pendingRevertSeconds: [CGDirectDisplayID: Int] = [:]
     @Published public private(set) var applyingDisplay: CGDirectDisplayID?
 
     private let backend: any DisplayModeBackend
     private let queue = DispatchQueue(label: "com.opensource.skymac.display-modes", qos: .userInitiated)
     private var connectedIDs: Set<CGDirectDisplayID> = []
+    private var revertTimers: [CGDirectDisplayID: Timer] = [:]
+    private let autoRevertTimeoutSeconds: Int
 
-    public init(backend: any DisplayModeBackend = CoreGraphicsDisplayModeBackend()) {
+    public init(backend: any DisplayModeBackend = CoreGraphicsDisplayModeBackend(), autoRevertTimeoutSeconds: Int = 15) {
         self.backend = backend
+        self.autoRevertTimeoutSeconds = autoRevertTimeoutSeconds
     }
 
     public func refresh(displays: [CGDirectDisplayID]) {
@@ -191,6 +195,11 @@ public final class DisplayModeManager: ObservableObject {
                 guard self.connectedIDs.contains(display) else { return }
                 if result == .success, let actual = self.catalogs[display]?.current, actual == option {
                     self.previous[display] = undoing ? nil : original
+                    if undoing {
+                        self.cancelAutoRevert(for: display)
+                    } else if self.autoRevertTimeoutSeconds > 0 {
+                        self.startAutoRevertCountdown(for: display)
+                    }
                 } else {
                     self.errors[display] = tr("Không thể đổi chế độ hiển thị.", "Failed to apply display mode.")
                 }
@@ -198,8 +207,36 @@ public final class DisplayModeManager: ObservableObject {
         }
     }
 
+    public func keepMode(for display: CGDirectDisplayID) {
+        cancelAutoRevert(for: display)
+    }
+
     public func undo(for display: CGDirectDisplayID) {
+        cancelAutoRevert(for: display)
         guard let prev = previous[display] else { return }
         select(prev, for: display, undoing: true)
+    }
+
+    private func startAutoRevertCountdown(for display: CGDirectDisplayID) {
+        cancelAutoRevert(for: display)
+        pendingRevertSeconds[display] = autoRevertTimeoutSeconds
+        let timer = Timer(timeInterval: 1.0, repeats: true) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self, let remaining = self.pendingRevertSeconds[display] else { return }
+                if remaining <= 1 {
+                    self.undo(for: display)
+                } else {
+                    self.pendingRevertSeconds[display] = remaining - 1
+                }
+            }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        revertTimers[display] = timer
+    }
+
+    private func cancelAutoRevert(for display: CGDirectDisplayID) {
+        revertTimers[display]?.invalidate()
+        revertTimers.removeValue(forKey: display)
+        pendingRevertSeconds.removeValue(forKey: display)
     }
 }

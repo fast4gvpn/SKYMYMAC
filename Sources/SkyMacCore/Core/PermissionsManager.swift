@@ -152,15 +152,16 @@ public final class PermissionsManager: ObservableObject, SkyModule {
     }
 
     public func grantAllMissingPermissions() {
+        // Prompt sequentially so macOS system modals and admin password sheets never pile up on top of each other
         if !hasAccessibility {
             requestAccessibilityPrompt()
             openSettings(urlString: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")
+            return
         }
         if !hasScreenCapture {
             requestScreenCapturePrompt()
-            if hasAccessibility {
-                openSettings(urlString: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")
-            }
+            openSettings(urlString: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")
+            return
         }
         if !hasSMCHelper {
             BatteryManager.shared.installHelper()
@@ -176,9 +177,16 @@ public final class PermissionsManager: ObservableObject, SkyModule {
         // Stop CGEventTap immediately before terminating so WindowServer input never stalls
         KeyInterceptor.shared.stop()
         let path = Bundle.main.bundleURL.path
+        let pid = ProcessInfo.processInfo.processIdentifier
         let proc = Process()
         proc.executableURL = URL(fileURLWithPath: "/bin/sh")
-        proc.arguments = ["-c", "sleep 0.5 && open \"$1\"", "sh", path]
+        proc.arguments = [
+            "-c",
+            "for _ in $(seq 1 40); do kill -0 \"$1\" 2>/dev/null || break; sleep 0.25; done; /usr/bin/open -n \"$2\"",
+            "sh",
+            String(pid),
+            path
+        ]
         proc.standardOutput = FileHandle.nullDevice
         proc.standardError = FileHandle.nullDevice
         try? proc.run()

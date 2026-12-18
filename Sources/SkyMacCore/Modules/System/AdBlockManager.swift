@@ -265,6 +265,7 @@ public final class AdBlockManager: ObservableObject, SkyModule {
     }
 
     public func setLevel(_ newLevel: AdBlockLevel) {
+        guard !isBusy else { return }
         level = newLevel
         if isEnabled {
             applyCurrentBlocklist(forceDownload: false)
@@ -277,6 +278,7 @@ public final class AdBlockManager: ObservableObject, SkyModule {
     }
 
     public func addWhitelistDomain(_ raw: String) {
+        guard !isBusy else { return }
         guard let domain = Self.normalizeDomain(raw), !whitelist.contains(domain) else { return }
         whitelist.append(domain)
         whitelist.sort()
@@ -287,6 +289,7 @@ public final class AdBlockManager: ObservableObject, SkyModule {
     }
 
     public func removeWhitelistDomain(_ domain: String) {
+        guard !isBusy else { return }
         whitelist.removeAll { $0 == domain }
         UserDefaults.standard.set(whitelist, forKey: Self.whitelistKey)
         if isEnabled {
@@ -374,17 +377,19 @@ public final class AdBlockManager: ObservableObject, SkyModule {
                 }
 
                 let domains = Self.parseHostsAndFilter(rawContent: rawDownloaded, whitelist: wl)
-                let stageID = UUID().uuidString.replacingOccurrences(of: "-", with: "")
-                let stagePath = "/tmp/skymymac_adblock_hosts_\(stageID).txt"
                 let payload = domains.map { "0.0.0.0 \($0)" }.joined(separator: "\n") + "\n"
-                try payload.write(toFile: stagePath, atomically: true, encoding: .utf8)
+                let payloadData = Data(payload.utf8)
 
                 let res: (exitCode: Int32, output: String) = await withCheckedContinuation { continuation in
                     DispatchQueue.global(qos: .userInitiated).async {
                         if !PrivilegedHelper.isInstalled || PrivilegedHelper.installedVersion() < PrivilegedHelper.adBlockMinVersion {
-                            _ = PrivilegedHelper.install()
+                            guard PrivilegedHelper.install() else {
+                                continuation.resume(returning: (-1, "Đã huỷ hoặc cài Helper AdBlock thất bại."))
+                                return
+                            }
                         }
-                        let r = PrivilegedHelper.runPowerCommand(["adblock-apply", stagePath])
+                        // Stream directly over stdin — zero /tmp staging file, zero TOCTOU risk
+                        let r = PrivilegedHelper.runPowerCommand(["adblock-apply"], stdinData: payloadData)
                         continuation.resume(returning: r)
                     }
                 }
@@ -398,7 +403,6 @@ public final class AdBlockManager: ObservableObject, SkyModule {
                         "Blocking \(Self.formattedCount(domains.count)) ad domains system-wide!"
                     )
                 } else {
-                    try? FileManager.default.removeItem(atPath: stagePath)
                     self.syncStateFromHostsFile()
                     self.statusIsError = true
                     self.statusMessage = res.output.isEmpty

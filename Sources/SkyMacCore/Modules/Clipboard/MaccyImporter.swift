@@ -27,6 +27,7 @@ public enum MaccyImporter {
             return []
         }
         defer { sqlite3_close(db) }
+        sqlite3_busy_timeout(db, 2000)
 
         let sql = """
         SELECT
@@ -96,6 +97,10 @@ public enum MaccyImporter {
         var items: [ClipItem] = []
         for pk in orderedPKs.prefix(limit) {
             guard let rows = grouped[pk], let first = rows.first else { continue }
+            let pasteboardTypes = rows.map { NSPasteboard.PasteboardType($0.type) }
+            if ClipboardPrivacy.isSensitive(bundleID: first.bundleID, pasteboardTypes: pasteboardTypes) {
+                continue
+            }
 
             // Prefer file URL, then image, then plain text
             if let fileRow = rows.first(where: { $0.type == "public.file-url" }),
@@ -123,6 +128,7 @@ public enum MaccyImporter {
                 let dest = imagesDirectory.appendingPathComponent(fileName)
                 if !FileManager.default.fileExists(atPath: dest.path) {
                     try? pngData.write(to: dest, options: .atomic)
+                    try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: dest.path)
                 }
                 let dims = "\(rep.pixelsWide)×\(rep.pixelsHigh)"
                 items.append(ClipItem(
