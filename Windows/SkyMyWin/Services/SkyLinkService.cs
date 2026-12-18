@@ -1056,7 +1056,7 @@ public sealed class SkyLinkService : IDisposable
         await stream.WriteAsync(payload);
     }
 
-    private static string BuildMobilePortalHtml(string sessionToken) => $$"""
+    private static string BuildMobilePortalHtml(string sessionToken) => $$$"""
 <!doctype html>
 <html lang="vi">
 <head>
@@ -1091,7 +1091,7 @@ button.sec{background:#272E3D}
   <input type="file" id="f" onchange="sendFile()" style="color:#98A2B3"/>
 </div>
 <script>
-const tok = "{{sessionToken}}";
+const tok = "{{{sessionToken}}}";
 const hdrs = {'X-SkyLink-Token': tok, 'Content-Type': 'application/json'};
 const msg = (s) => document.getElementById('msg').textContent = s;
 async function sendText(kind) {
