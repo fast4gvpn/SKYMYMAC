@@ -601,9 +601,9 @@ public sealed class SkyLauncherService : IDisposable
                     NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName,
                     EnableRaisingEvents = true
                 };
-                fsw.Created += (_, e) => OnFsAdded(e.FullPath);
-                fsw.Deleted += (_, e) => _liveFiles.TryRemove(e.FullPath, out _);
-                fsw.Renamed += (_, e) =>
+                fsw.Created += (s, e) => OnFsAdded(e.FullPath);
+                fsw.Deleted += (s, e) => _liveFiles.TryRemove(e.FullPath, out _);
+                fsw.Renamed += (s, e) =>
                 {
                     _liveFiles.TryRemove(e.OldFullPath, out _);
                     OnFsAdded(e.FullPath);

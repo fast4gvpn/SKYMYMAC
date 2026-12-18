@@ -777,7 +777,7 @@ public partial class DynamicIslandWindow : Window
         TxtAiPrompt.Clear();
         TxtAiReply.Clear();
         AiReplyBox.Visibility = Visibility.Collapsed;
-        _aiAttachedImageJpeg = null;
+        _aiAttachedScreen = null;
         _aiAttachedText = null;
         TxtAiContextBadge.Visibility = Visibility.Collapsed;
     }
