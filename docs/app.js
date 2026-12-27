@@ -400,12 +400,24 @@
       });
     });
 
-    // SkyIsland Skin Switcher
+    // SkyIsland Liquid Glass 2.0 Real-Time Cursor Specular & Chromatic Dispersion Tracking
+    island.addEventListener("mousemove", (e) => {
+      const r = island.getBoundingClientRect();
+      const nx = Math.max(0, Math.min(1, (e.clientX - r.left) / Math.max(1, r.width)));
+      const ny = Math.max(0, Math.min(1, (e.clientY - r.top) / Math.max(1, r.height)));
+      island.style.setProperty("--ix", `${(nx * 100).toFixed(1)}%`);
+      island.style.setProperty("--iy", `${(ny * 100).toFixed(1)}%`);
+      const deg = (Math.atan2(ny - 0.5, nx - 0.5) * 180) / Math.PI;
+      island.style.setProperty("--lg-angle", `${deg.toFixed(1)}deg`);
+    });
+
+    // SkyIsland Skin Switcher (Liquid Glass 2.0 default + 4 Neon/Aurora Skins)
     const islandSkins = [
-      { label: "✨ Cyber Neon", bg: "rgba(8, 10, 18, 0.94)" },
-      { label: "🌸 Sakura Night", bg: "linear-gradient(135deg, rgba(42,14,34,0.95), rgba(14,10,26,0.95))" },
-      { label: "🌊 Ocean Glass", bg: "linear-gradient(135deg, rgba(8,24,48,0.95), rgba(6,14,28,0.95))" },
-      { label: "🌿 Aurora Mint", bg: "linear-gradient(135deg, rgba(6,36,30,0.95), rgba(8,14,22,0.95))" }
+      { label: "🫧 Kính Lỏng 2.0", liquid: true, bg: "" },
+      { label: "✨ Cyber Neon", liquid: false, bg: "rgba(8, 10, 18, 0.94)" },
+      { label: "🌸 Sakura Night", liquid: false, bg: "linear-gradient(135deg, rgba(42,14,34,0.95), rgba(14,10,26,0.95))" },
+      { label: "🌊 Ocean Glass", liquid: false, bg: "linear-gradient(135deg, rgba(8,24,48,0.95), rgba(6,14,28,0.95))" },
+      { label: "🌿 Aurora Mint", liquid: false, bg: "linear-gradient(135deg, rgba(6,36,30,0.95), rgba(8,14,22,0.95))" }
     ];
     let skinIdx = 0;
     document.getElementById("btnCycleSkin").addEventListener("click", (e) => {
@@ -413,7 +425,106 @@
       skinIdx = (skinIdx + 1) % islandSkins.length;
       const skin = islandSkins[skinIdx];
       e.currentTarget.textContent = skin.label;
+      island.classList.toggle("liquid-glass-2", skin.liquid);
       document.getElementById("liveIslandInner").style.background = skin.bg;
+    });
+
+    // NotchNeik 2-Column Dashboard Toggle, Water Tracker & 5 Pettable SVG Mascots
+    const dashPanel = document.getElementById("islandDashPanel");
+    const btnToggleDash = document.getElementById("btnToggleIslandDash");
+    if (dashPanel && btnToggleDash) {
+      btnToggleDash.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const isOpen = dashPanel.classList.toggle("open");
+        btnToggleDash.classList.toggle("active", isOpen);
+      });
+    }
+
+    // Live Solar date label on Lunar tile
+    const lunarSolarEl = document.getElementById("simLunarSolar");
+    if (lunarSolarEl) {
+      const todayStr = new Date().toLocaleDateString("vi-VN", { weekday: "short", day: "2-digit", month: "2-digit" });
+      lunarSolarEl.textContent = `${todayStr} • Lịch Âm VN`;
+    }
+
+    // Interactive Water Tracker (+250ml / -250ml)
+    let simWaterMl = 1000;
+    const simWaterGoal = 2000;
+    function syncSimWater() {
+      const valEl = document.getElementById("simWaterVal");
+      const fillEl = document.getElementById("simWaterFill");
+      const cupsEl = document.getElementById("simWaterCups");
+      if (valEl) valEl.textContent = `${simWaterMl}/${simWaterGoal} ml`;
+      if (fillEl) fillEl.style.width = `${Math.min(100, (simWaterMl / simWaterGoal) * 100)}%`;
+      if (cupsEl) cupsEl.textContent = `${Math.floor(simWaterMl / 250)}/${simWaterGoal / 250} cốc nước hôm nay`;
+    }
+    document.getElementById("btnSimWaterPlus")?.addEventListener("click", (e) => {
+      e.stopPropagation();
+      simWaterMl = Math.min(4000, simWaterMl + 250);
+      syncSimWater();
+      Store.showToast(`💧 Đã uống +250ml (${simWaterMl}/${simWaterGoal} ml)`);
+    });
+    document.getElementById("btnSimWaterMinus")?.addEventListener("click", (e) => {
+      e.stopPropagation();
+      simWaterMl = Math.max(0, simWaterMl - 250);
+      syncSimWater();
+    });
+
+    // 5 Interactive Pettable Mascots (Bolitas, Neko, Pixel, Kitsune, Mochi)
+    const mascotMeta = {
+      bolitas: { name: "Bolitas", color: "#7dd3fc" },
+      neko: { name: "Neko", color: "#f9a8d4" },
+      pixel: { name: "Pixel", color: "#4ade80" },
+      kitsune: { name: "Kitsune", color: "#fb923c" },
+      mochi: { name: "Mochi", color: "#e9d5ff" }
+    };
+    let activeMascot = "bolitas";
+    let mascotPetted = false;
+    function renderSimMascot() {
+      const stage = document.getElementById("simMascotStage");
+      const nameEl = document.getElementById("simMascotName");
+      if (!stage) return;
+      const meta = mascotMeta[activeMascot] || mascotMeta.bolitas;
+      if (nameEl) {
+        nameEl.textContent = meta.name;
+        nameEl.style.color = meta.color;
+      }
+      const ears =
+        activeMascot === "neko"
+          ? `<polygon points="8,7 5,1 13,5" fill="#fff"/><polygon points="32,7 35,1 27,5" fill="#fff"/>`
+          : activeMascot === "kitsune"
+            ? `<polygon points="8,7 4,0 13,5" fill="#fb923c"/><polygon points="32,7 36,0 27,5" fill="#fb923c"/>`
+            : activeMascot === "mochi"
+              ? `<rect x="4" y="2" width="32" height="15" rx="7.5" fill="rgba(255,255,255,0.18)" stroke="rgba(255,255,255,0.5)" stroke-width="1"/>`
+              : "";
+      const eyes = mascotPetted
+        ? `<path d="M10 10 Q13 6 16 10 M24 10 Q27 6 30 10" stroke="#fff" stroke-width="1.8" fill="none" stroke-linecap="round"/>`
+        : activeMascot === "pixel"
+          ? `<rect x="10" y="6" width="5.5" height="5.5" fill="#4ade80"/><rect x="12" y="7.5" width="2.2" height="2.2" fill="#000"/><rect x="24.5" y="6" width="5.5" height="5.5" fill="#4ade80"/><rect x="26.5" y="7.5" width="2.2" height="2.2" fill="#000"/>`
+          : `<circle cx="13" cy="9" r="3.6" fill="#fff"/><circle cx="13.8" cy="9.2" r="1.6" fill="#000"/><circle cx="27" cy="9" r="3.6" fill="#fff"/><circle cx="27.8" cy="9.2" r="1.6" fill="#000"/>`;
+      const cheekAlpha = mascotPetted ? "0.92" : "0.45";
+      stage.innerHTML = `<svg width="40" height="19" viewBox="0 0 40 19">${ears}${eyes}<rect x="5" y="12.5" width="4.5" height="2.2" rx="1.1" fill="rgba(255,108,162,${cheekAlpha})"/><rect x="30.5" y="12.5" width="4.5" height="2.2" rx="1.1" fill="rgba(255,108,162,${cheekAlpha})"/></svg>`;
+    }
+    renderSimMascot();
+
+    document.getElementById("simMascotStage")?.addEventListener("click", (e) => {
+      e.stopPropagation();
+      mascotPetted = true;
+      renderSimMascot();
+      Store.showToast(`🐾 Đã vuốt ve linh vật ${mascotMeta[activeMascot].name}!`);
+      setTimeout(() => {
+        mascotPetted = false;
+        renderSimMascot();
+      }, 1100);
+    });
+
+    document.getElementById("simMascotRow")?.addEventListener("click", (e) => {
+      const btn = e.target.closest("button[data-mascot]");
+      if (!btn) return;
+      e.stopPropagation();
+      activeMascot = btn.dataset.mascot;
+      document.querySelectorAll("#simMascotRow button").forEach((b) => b.classList.toggle("active", b === btn));
+      renderSimMascot();
     });
 
     // Music Player & Synced Lyrics Demo

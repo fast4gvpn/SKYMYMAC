@@ -123,9 +123,9 @@
               </div>
             </div>
 
-            <!-- Interactive Live SkyIsland Notch -->
+            <!-- Interactive Live SkyIsland Notch (Native Liquid Glass 2.0 + NotchNeik Dashboard) -->
             <div class="notch-anchor">
-              <div id="liveIsland" class="skyisland" role="button" tabindex="0" title="Bấm để thu gọn / mở rộng SkyIsland">
+              <div id="liveIsland" class="skyisland liquid-glass-2" role="button" tabindex="0" title="Bấm để thu gọn / mở rộng SkyIsland — Rê chuột để xem khúc xạ Kính Lỏng 2.0">
                 <div class="skyisland-inner" id="liveIslandInner">
                   <!-- Compact Pill State -->
                   <div class="island-compact-row">
@@ -136,11 +136,11 @@
                     <span id="compactRightBadge" style="font-family:var(--font-mono);font-size:10.5px;color:var(--accent-3);">120 FPS</span>
                   </div>
 
-                  <!-- Expanded Liquid Glass State -->
+                  <!-- Expanded Liquid Glass 2.0 State -->
                   <div class="island-expanded-content">
                     <div class="island-top-meta">
                       <div style="display:flex;align-items:center;gap:6px;">
-                        <button type="button" class="island-chip" id="btnCycleSkin" title="Đổi giao diện Tai Thỏ">✨ Cyber Neon</button>
+                        <button type="button" class="island-chip" id="btnCycleSkin" title="Đổi giao diện Tai Thỏ (Kính Lỏng 2.0 / Cyber Neon / Sakura / Ocean / Aurora)">🫧 Kính Lỏng 2.0</button>
                         <button type="button" class="island-chip" id="btnQuickTimer" title="Chạy đếm ngược 5 giây trực tiếp">⏱ 5s Demo</button>
                       </div>
                       <div style="display:flex;align-items:center;gap:8px;font-family:var(--font-mono);">
@@ -164,8 +164,55 @@
                       </div>
                     </div>
 
+                    <!-- NotchNeik 2-Column Live Dashboard (Weather, Vietnamese Lunar, Water Tracker & 5 Pettable Mascots) -->
+                    <div class="island-dash-panel open" id="islandDashPanel">
+                      <div class="dash-tile">
+                        <div class="dash-tile-head">
+                          <span>⛅ <span id="simWeatherTemp">26°C</span></span>
+                          <span style="font-size:9px;color:var(--accent-3);">Open-Meteo</span>
+                        </div>
+                        <div id="simWeatherCity" style="color:#e2e8f0;">Hà Nội • Ít mây</div>
+                        <div style="font-size:9px;color:var(--text-muted);font-family:var(--font-mono);">💧68% ↓21° ↑28°</div>
+                      </div>
+
+                      <div class="dash-tile">
+                        <div class="dash-tile-head">
+                          <span>🌙 <span id="simLunarShort">19/11 ÂL</span></span>
+                          <span id="simLunarBadge" style="font-size:8.5px;color:#fb923c;">Bính Ngọ</span>
+                        </div>
+                        <div id="simLunarSolar" style="color:#e2e8f0;">Hôm nay • Lịch Âm VN</div>
+                        <div style="font-size:9px;color:var(--text-muted);">Chuẩn GMT+7 Offline</div>
+                      </div>
+
+                      <div class="dash-tile">
+                        <div class="dash-tile-head">
+                          <span>💧 <span id="simWaterVal">1000/2000 ml</span></span>
+                          <span style="display:flex;gap:3px;">
+                            <button type="button" class="dash-mini-btn" id="btnSimWaterMinus">−</button>
+                            <button type="button" class="dash-mini-btn" id="btnSimWaterPlus">+</button>
+                          </span>
+                        </div>
+                        <div class="dash-water-track"><div class="dash-water-fill" id="simWaterFill" style="width:50%;"></div></div>
+                        <div id="simWaterCups" style="font-size:9px;color:var(--text-muted);">4/8 cốc nước hôm nay</div>
+                      </div>
+
+                      <div class="dash-tile">
+                        <div class="dash-tile-head">
+                          <span>Linh vật: <b id="simMascotName" style="color:var(--accent-3);">Bolitas</b></span>
+                          <span class="mascot-stage" id="simMascotStage" title="Bấm để vuốt ve linh vật!"></span>
+                        </div>
+                        <div class="mascot-row" id="simMascotRow">
+                          <button type="button" class="dash-mini-btn active" data-mascot="bolitas">Bol</button>
+                          <button type="button" class="dash-mini-btn" data-mascot="neko">Nek</button>
+                          <button type="button" class="dash-mini-btn" data-mascot="pixel">Pix</button>
+                          <button type="button" class="dash-mini-btn" data-mascot="kitsune">Kit</button>
+                          <button type="button" class="dash-mini-btn" data-mascot="mochi">Moc</button>
+                        </div>
+                      </div>
+                    </div>
+
                     <div class="island-quick-dock">
-                      <button type="button" class="dock-pill active" data-jump-tab="tab-island">🏝️ Đảo</button>
+                      <button type="button" class="dock-pill active" id="btnToggleIslandDash">🧩 Tổng</button>
                       <button type="button" class="dock-pill" data-jump-tab="tab-ai">✨ AI</button>
                       <button type="button" class="dock-pill" data-jump-tab="tab-mouse">🖱️ Cuộn</button>
                       <button type="button" class="dock-pill" data-jump-tab="tab-mouse">⌨️ Gõ</button>
@@ -228,31 +275,31 @@
                     </div>
                     <div class="island-feature-pills">
                       <div class="mini-tile">
-                        <span>🎵</span>
+                        <span>🫧</span>
                         <div>
-                          <b>Lời bài hát 1:1</b>
-                          <small>Spotify • Apple Music • YouTube</small>
+                          <b>Native Liquid Glass 2.0</b>
+                          <small>NSGlassEffectView macOS 26 • Khúc xạ SDF thật</small>
                         </div>
                       </div>
                       <div class="mini-tile">
-                        <span>🪞</span>
+                        <span>🌙</span>
                         <div>
-                          <b>Gương soi Camera</b>
-                          <small>Chỉnh tóc nhanh trước khi họp Zoom</small>
+                          <b>Tổng quan &amp; Lịch Âm VN</b>
+                          <small>Thời tiết Open-Meteo • Uống nước • Can Chi</small>
                         </div>
                       </div>
                       <div class="mini-tile">
-                        <span>📁</span>
+                        <span>🐾</span>
                         <div>
-                          <b>Kệ thả nén Media</b>
-                          <small>Kéo tệp lên Tai Thỏ nén MP4/GIF/MP3</small>
+                          <b>5 Linh vật tương tác</b>
+                          <small>Bolitas, Neko, Pixel, Kitsune, Mochi vuốt ve được</small>
                         </div>
                       </div>
                       <div class="mini-tile">
-                        <span>🎧</span>
+                        <span>🪟</span>
                         <div>
-                          <b>Cảnh báo Pin Bluetooth</b>
-                          <small>AirPods / Magic Mouse tụt dưới 15%</small>
+                          <b>Đồng bộ Windows x64</b>
+                          <small>Liquid Glass 2.0 • Alt+Kéo • Auto-Update 6h</small>
                         </div>
                       </div>
                     </div>

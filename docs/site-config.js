@@ -18,16 +18,16 @@ window.SKYMAC_DEFAULT_CONFIG = {
   },
 
   hero: {
-    eyebrow: "macOS 14–26 Tahoe (Apple Silicon) • Windows 10/11 x64 • Mã nguồn mở MIT",
-    titleLine1: "Biến máy Mac của bạn thành",
+    eyebrow: "macOS 14–26 Tahoe Native Liquid Glass • Windows 10/11 x64 Auto-Update • Mã nguồn mở MIT",
+    titleLine1: "Biến máy Mac & Windows thành",
     titleGradient: "Siêu Công Cụ All-in-One",
-    subtitle: "Thay thế hơn 12 phần mềm trả phí chỉ trong 1 ứng dụng siêu nhẹ ~5.6 MB: Dynamic Island 120 FPS, Trợ lý giọng nói SkyAI Zero-Key, Cuộn chuột 120Hz dừng cứng, Bộ gõ Tiếng Việt Gõ Nhanh, Khoá sạc Pin AlDente, Đọc/Ghi NTFS, BetterDisplay & Lưu XMP Camera Raw.",
+    subtitle: "Thay thế hơn 12 phần mềm trả phí trong 1 ứng dụng siêu nhẹ 5.5 MB: Native Liquid Glass 2.0 (NSGlassEffectView macOS 26), Bảng Tổng quan NotchNeik (Thời tiết, Lịch Âm VN, Uống nước, 5 Linh vật tương tác), Đọc/Ghi NTFS USB 3.0 (/dev/rdisk DMA gấp 3–8x), Chuột mượt lò xo 120Hz, Clipboard chuẩn Maccy & Auto-Update cho cả macOS lẫn Windows.",
     primaryCtaText: "Tải bản macOS (Apple Silicon)",
     secondaryCtaText: "Tải bản Windows x64",
     stats: [
-      { value: "35+", label: "Tiện ích thiết yếu" },
-      { value: "5.6 MB", label: "Siêu nhẹ, 0% CPU chờ" },
-      { value: "120 FPS", label: "Mượt chuẩn ProMotion" },
+      { value: "38+", label: "Tiện ích thiết yếu" },
+      { value: "5.5 MB", label: "Siêu nhẹ, 0% CPU chờ" },
+      { value: "120 FPS", label: "Native Liquid Glass 2.0" },
       { value: "0đ", label: "Miễn phí • Mã nguồn mở" }
     ]
   },
@@ -59,22 +59,22 @@ window.SKYMAC_DEFAULT_CONFIG = {
     {
       id: "skyisland",
       category: "everyday",
-      badge: "120 FPS",
-      icon: "🏝️",
-      title: "Dynamic Island Tai Thỏ (SkyIsland)",
+      badge: "MỚI v2.3.2",
+      icon: "🫧",
+      title: "SkyIsland — Native Liquid Glass 2.0 & Bảng Tổng Quan NotchNeik",
       shortcut: "Hover Tai Thỏ",
-      summary: "Biến phần khuyết tai thỏ MacBook thành đảo kính mờ Liquid Glass sống động: phát nhạc & lời bài hát 1:1 Spotify/Apple Music/YouTube, HUD âm lượng & độ sáng Neon, gương soi camera nhanh, lịch họp sắp tới, Pomodoro & kéo-thả nén video/GIF/MP3.",
-      highlights: ["12 chủ đề phong cảnh & viền Neon xoay 360°", "Gương soi Camera trước khi họp (Notch Mirror)", "Tự thu gọn thông minh, 0% CPU khi nghỉ"]
+      summary: "Kính lỏng phần cứng NSGlassEffectView gốc của macOS 26 Tahoe (khúc xạ SDF thật & tán sắc RGB bám chuột ở 120 FPS, 0% CPU app) kèm Bảng Tổng quan 2 cột trên cả macOS & Windows: Thời tiết trực tiếp Open-Meteo, Lịch Âm Việt Nam (Can Chi/Rằm/Tết), Theo dõi uống nước, 5 Linh vật tương tác (Bolitas, Neko, Pixel, Kitsune, Mochi), Lyrics ±0.5s & Gương soi Camera.",
+      highlights: ["Native Liquid Glass 2.0 + 12 chủ đề phong cảnh & viền tán sắc", "Lịch Âm Việt Nam GMT+7, Thời tiết không cần API Key & Uống nước", "5 Linh vật tương tác liếc theo chuột & bấm để vuốt ve"]
     },
     {
       id: "mousefix",
       category: "everyday",
-      badge: "NÂNG CẤP",
+      badge: "120HZ SPRING",
       icon: "🖱️",
-      title: "Mac Mouse Fix — Cuộn Mượt 120Hz Không Khoảng Đen",
-      shortcut: "Chuột Trái+Phải",
-      summary: "Đảo cuộn riêng cho chuột rời mà giữ nguyên Trackpad tự nhiên. Cuộn mượt 120Hz dừng cứng tại mép trang (hết khoảng đen kéo giãn quá đỉnh), 3 mức độ mượt, giữ Shift + Lăn để cuộn ngang, nút hông Back/Forward & bấm Trái+Phải mở Mission Control.",
-      highlights: ["Chạm đỉnh/đáy dừng cứng không bật lò xo đen", "Giữ Shift + Lăn chuột cuộn ngang Excel/Figma/Timeline", "Loại trừ từng app (Parsec, RustDesk, VM, Game)"]
+      title: "Mac Mouse Fix — Lò Xo Tắt Dần 120Hz & Kéo Timeline Mịn",
+      shortcut: "Shift + Lăn",
+      summary: "Động cơ lò xo Critically-Damped Spring (ζ = 1.0, 120Hz) mượt chuẩn Mac Mouse Fix, dừng cứng mép trang không khoảng đen. Thanh tốc độ 0.20x–4.00x, giảm chấn riêng 0.5x cho Shift + Lăn ngang (Premiere, CapCut, DaVinci, Figma) & Option + Lăn zoom từng nấc chuẩn.",
+      highlights: ["Dừng cứng tại đỉnh/đáy trang, 0% giật quá đà", "Shift + Lăn ngang cực mịn cho edit timeline & Option + Lăn zoom", "Loại trừ từng app (Parsec, RustDesk, VM, Game)"]
     },
     {
       id: "gonhanh",
@@ -89,12 +89,12 @@ window.SKYMAC_DEFAULT_CONFIG = {
     {
       id: "clipboard",
       category: "everyday",
-      badge: "MACCY-STYLE",
+      badge: "CHUẨN MACCY",
       icon: "📋",
-      title: "Lịch Sử Clipboard Thông Minh",
+      title: "Lịch Sử Clipboard — Carbon HotKey & TeamViewer 1 Phát Ăn Ngay",
       shortcut: "⌘⇧C",
-      summary: "Lưu trữ lịch sử văn bản & hình ảnh đã Copy, tìm kiếm tức thì, ghim mục hay dùng, tuỳ chỉnh kích thước bảng HUD, tự loại trừ ô mật khẩu nhạy cảm (1Password, Keychain, Bitwarden) và đồng bộ ngược từ Maccy SQLite.",
-      highlights: ["Chống lưu nhầm mật khẩu & dữ liệu nhạy cảm", "Xem trước ảnh & dán 1 chạm không mất focus", "Tự dọn lịch sử cũ theo chu kỳ đặt sẵn"]
+      summary: "Đăng ký phím tắt toàn cục tầng WindowServer (không lọt ⌘⇧C ra Chrome F12 trong ô Password), cửa sổ HUD nổi không cướp tiêu điểm trên mọi app Full-Screen, sửa triệt để lỗi dán ra chữ 'v' trên TeamViewer/AnyDesk/RustDesk & tự chặn lưu mật khẩu.",
+      highlights: ["Hoạt động ổn định trong ô Password & app Full-Screen", "Dán chuẩn 1 lần trên TeamViewer / AnyDesk / RustDesk", "Xem trước ảnh, ghim mục & đồng bộ ngược Maccy SQLite"]
     },
     {
       id: "windowsnap",
@@ -213,12 +213,12 @@ window.SKYMAC_DEFAULT_CONFIG = {
     {
       id: "ntfs",
       category: "hardware",
-      badge: "NTFS R/W",
+      badge: "DMA GẤP 3–8X",
       icon: "💾",
-      title: "Đọc/Ghi Trực Tiếp Ổ Cứng NTFS (macFUSE / FUSE-T)",
-      shortcut: "Auto-Mount",
-      summary: "Tự động mở khoá Đọc/Ghi đồng bộ khi cắm ổ cứng/USB Windows định dạng NTFS — cài 1 chạm không cần Brew/Terminal, hỗ trợ gỡ khoá Windows Fast Startup, tự ngắt ổ an toàn trước khi gập máy (Sleep) và báo app đang giữ ổ.",
-      highlights: ["2 chế độ: Ổ rời chuẩn macFUSE & Cài nhanh FUSE-T", "Chống rút nhầm làm hỏng dữ liệu, xả cache tự động"]
+      title: "Đọc/Ghi NTFS USB 3.0 Tốc Độ Cao (/dev/rdisk Raw DMA)",
+      shortcut: "Helper v17",
+      summary: "Lõi ntfs-3g-macfuse biên dịch riêng cho Apple Silicon chạy /dev/rdisk Raw DMA (110–128 KB/t) kèm bộ cờ macFUSE tối ưu (nosyncwrites, auto_xattr, big_writes) — tăng tốc ghi ổ NTFS USB 3.0 gấp 3–8 lần, hết lỗi -8062 trên Finder và tự xả cache an toàn khi rút ổ/Sleep.",
+      highlights: ["Tốc độ thực tế 60–70+ MB/s trên HDD và 250–680 MB/s trên SSD", "Cài 1 chạm không cần Brew/Terminal, hết lỗi -8062 khi copy thư mục"]
     },
     {
       id: "bluetooth",
@@ -235,12 +235,12 @@ window.SKYMAC_DEFAULT_CONFIG = {
     {
       id: "windows",
       category: "windows",
-      badge: "WINDOWS x64",
+      badge: "AUTO-UPDATE",
       icon: "🪟",
-      title: "SkyMyMac cho Windows 10/11 (All-in-One Đồng Bộ)",
+      title: "SkyMyMac cho Windows 10/11 (Liquid Glass 2.0 + Auto-Update)",
       shortcut: "Alt+Space",
-      summary: "Phiên bản native WPF .NET 8 gọn nhẹ đóng gói 1 tệp .exe duy nhất: SkyLauncher Spotlight (Alt+Space), Dynamic Island trên Windows, SkyAI, Lưu XMP Camera Raw, Lịch sử Copy, OCR, Chấm màu, AdBlock, Dọn rác 6 nhóm & SkyLink đồng bộ 2 chiều với máy Mac.",
-      highlights: ["Tự nhận biết Laptop vs Desktop PC", "Chạy thẳng 1 file .exe, không cần cài thêm runtime"]
+      summary: "Phiên bản native WPF .NET 8 trọn gói 1 tệp .exe duy nhất: SkyIsland Liquid Glass 2.0 + Bảng Tổng quan NotchNeik (Thời tiết, Lịch Âm VN, Uống nước, 5 Linh vật, Alt+Kéo vị trí), Tự động cập nhật GitHub Releases 6 giờ/lần có rollback .bak, SkyLauncher, SkyAI, Camera Raw XMP & SkyLink đồng bộ 2 chiều với Mac.",
+      highlights: ["Auto-Update tự động tải & cài bản mới kèm sao lưu .bak an toàn", "SkyIsland Liquid Glass 2.0, Lịch Âm VN, 5 Linh vật & Lyrics ±0.5s"]
     }
   ],
 
