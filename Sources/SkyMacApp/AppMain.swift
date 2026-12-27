@@ -275,6 +275,9 @@ final class SkyMacApp: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             defer: false
         )
         win.title = "SkyMyMac"
+        win.titlebarAppearsTransparent = true
+        win.isOpaque = false
+        win.backgroundColor = .clear
         win.contentViewController = hosting
         win.setContentSize(NSSize(width: 680, height: 680))
         win.contentMinSize = NSSize(width: 560, height: 560)

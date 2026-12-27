@@ -6,6 +6,7 @@ import EventKit
 // MARK: - Dynamic Island Border & Glow Effect Modes
 
 public enum IslandBorderEffect: String, CaseIterable, Identifiable, Sendable {
+    case liquidPrism
     case neonOrbit
     case bassPulse
     case auroraFlow
@@ -16,6 +17,7 @@ public enum IslandBorderEffect: String, CaseIterable, Identifiable, Sendable {
     @MainActor
     public var displayName: String {
         switch self {
+        case .liquidPrism: return tr("Kính Lỏng 2.0", "Liquid Glass 2.0")
         case .neonOrbit: return tr("Viền Neon Xoay", "Neon Orbit")
         case .bassPulse: return tr("Nhịp Bass", "Bass Pulse")
         case .auroraFlow: return tr("Cực Quang", "Aurora Flow")
@@ -25,6 +27,7 @@ public enum IslandBorderEffect: String, CaseIterable, Identifiable, Sendable {
 
     public var icon: String {
         switch self {
+        case .liquidPrism: return "camera.filters"
         case .neonOrbit: return "rays"
         case .bassPulse: return "waveform.path.ecg"
         case .auroraFlow: return "aqi.medium"
@@ -178,11 +181,16 @@ struct IslandAnimatedVisualShell: View {
     let isExpanded: Bool
     var isVisible: Bool = true
     let beatEnergy: Double
+    var pointerUnit: CGPoint = CGPoint(x: 0.28, y: 0.18)
     @ObservedObject private var appTheme: AppThemeManager = .shared
 
     var body: some View {
         if appTheme.reduceEffectsMode {
             staticClassicGlassShell
+        } else if effect == .liquidPrism || effect == .liquidMinimal {
+            // Native macOS 26 NSGlassEffectView / crystal GPU path: ZERO 30fps TimelineView CPU burn!
+            // WindowServer composites true SDF refraction & dispersion at 120Hz ProMotion natively.
+            liquidCrystalShell
         } else {
             let shouldAnimate = isVisible && (isPlaying || isExpanded) && (effect == .neonOrbit || effect == .auroraFlow || isPlaying)
             TimelineView(.animation(minimumInterval: shouldAnimate ? (1.0 / 30.0) : 1.0, paused: !shouldAnimate)) { timeline in
@@ -191,9 +199,43 @@ struct IslandAnimatedVisualShell: View {
         }
     }
 
+    /// True crystal-clear Liquid Glass 2.0 shell (uses native Apple `NSGlassEffectView` on macOS 26+).
+    private var liquidCrystalShell: some View {
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        let isPrism = effect == .liquidPrism
+        let energy = isPlaying ? max(0.32, beatEnergy) : 0.20
+        // Keep tint crystal-clear so real background refraction & optical lensing shine through!
+        let tintAlpha = isPrism ? max(0.07, min(0.24, glassOpacity * 0.42)) : max(0.14, min(0.38, glassOpacity * 0.62))
+
+        return NativeLiquidGlassView(
+            cornerRadius: radius,
+            style: isPrism ? .clear : .regular,
+            tintColor: NSColor(theme.accentColor).withAlphaComponent(isPrism ? 0.06 : 0.10)
+        )
+        .overlay(
+            shape
+                .fill(LinearGradient(colors: theme.backgroundTint, startPoint: .topLeading, endPoint: .bottomTrailing))
+                .opacity(tintAlpha)
+                .allowsHitTesting(false)
+        )
+        .overlay(
+            LiquidGlassOpticalOverlay(
+                cornerRadius: radius,
+                accentColor: theme.accentColor,
+                secondaryColor: theme.secondaryGlow,
+                pointerUnit: pointerUnit,
+                isExpanded: isExpanded,
+                energy: energy,
+                intensity: isPrism ? 1.0 : 0.58
+            )
+            .drawingGroup(opaque: false)
+        )
+        .clipShape(shape)
+    }
+
     private var staticClassicGlassShell: some View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
-        return VisualEffectGlassView(cornerRadius: radius)
+        return NativeLiquidGlassView(cornerRadius: radius, style: .regular)
             .overlay(baseTintLayer(shape: shape))
             .overlay(specularSheenLayer(shape: shape))
             .clipShape(shape)
@@ -217,11 +259,9 @@ struct IslandAnimatedVisualShell: View {
         let energy = isPlaying ? max(0.32, beatEnergy) : (0.18 + breath * 0.14)
 
         ZStack {
-            if effect != .liquidMinimal {
-                outerNeonHalo(shape: shape, spinDeg: spinDeg, energy: energy)
-            }
+            outerNeonHalo(shape: shape, spinDeg: spinDeg, energy: energy)
 
-            VisualEffectGlassView(cornerRadius: radius)
+            NativeLiquidGlassView(cornerRadius: radius, style: .regular)
                 .overlay(baseTintLayer(shape: shape))
                 .overlay(ambientOrbsLayer(shape: shape, phase: t, energy: energy))
                 .overlay(landscapeLayer(shape: shape, phase: t))

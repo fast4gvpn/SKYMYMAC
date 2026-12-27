@@ -150,7 +150,10 @@
                 <Image Source="Assets/app.ico" Width="26" Height="26" Margin="0,0,8,0"/>
                 <StackPanel VerticalAlignment="Center">
                     <TextBlock Text="SkyMyMac" FontSize="13.5" FontWeight="Bold" Foreground="#F2F4F7"/>
-                    <TextBlock Text="Windows v2.3.1" FontSize="10" Foreground="#98A2B3"/>
+                    <Button x:Name="BtnHeaderUpdate" Content="Windows v2.3.2 ✓" Click="BtnHeaderUpdate_Click"
+                            ToolTip="Bấm để kiểm tra &amp; tự động cập nhật từ GitHub Releases"
+                            Background="Transparent" Foreground="#98A2B3" BorderThickness="0"
+                            Padding="0" HorizontalAlignment="Left" FontSize="10" Cursor="Hand"/>
                 </StackPanel>
             </StackPanel>
 

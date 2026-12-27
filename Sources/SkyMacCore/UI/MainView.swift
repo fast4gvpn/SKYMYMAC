@@ -4,7 +4,6 @@ public struct MainView: View {
     @ObservedObject var displayManager: DisplayManager = .shared
     @ObservedObject var language: LanguageManager = .shared
     @ObservedObject var theme: AppThemeManager = .shared
-    @State private var mountedTabs: Set<Int> = [0]
     public let isExpandedWindow: Bool
     public let onExpandWindow: (() -> Void)?
 
@@ -16,26 +15,34 @@ public struct MainView: View {
     public var body: some View {
         let activeTab = displayManager.selectedMainTab
         ZStack {
-            Color(nsColor: .windowBackgroundColor)
+            if theme.reduceEffectsMode {
+                Color(nsColor: .windowBackgroundColor)
+                    .ignoresSafeArea()
+            } else {
+                // True macOS 26 Native Liquid Glass (NSGlassEffectView) / macOS 14-15 HUD vibrancy
+                NativeLiquidGlassView(
+                    cornerRadius: isExpandedWindow ? 0 : 12,
+                    style: .regular,
+                    tintColor: NSColor(theme.colorTheme.color).withAlphaComponent(0.05)
+                )
                 .ignoresSafeArea()
 
-            if !theme.reduceEffectsMode {
                 VStack(spacing: 0) {
                     ZStack {
                         RadialGradient(
-                            colors: [theme.colorTheme.color.opacity(0.20), .clear],
+                            colors: [theme.colorTheme.color.opacity(0.18), .clear],
                             center: .topLeading,
                             startRadius: 10,
-                            endRadius: 220
+                            endRadius: 210
                         )
                         RadialGradient(
-                            colors: [theme.colorTheme.gradientEnd.opacity(0.14), .clear],
+                            colors: [theme.colorTheme.gradientEnd.opacity(0.12), .clear],
                             center: .topTrailing,
                             startRadius: 10,
-                            endRadius: 200
+                            endRadius: 190
                         )
                     }
-                    .frame(height: 150)
+                    .frame(height: 140)
                     Spacer()
                 }
                 .allowsHitTesting(false)
@@ -44,17 +51,14 @@ public struct MainView: View {
             VStack(spacing: 0) {
                 HeaderBar(caffeinate: .shared, language: language)
                 TopTabBar(selectedTab: $displayManager.selectedMainTab)
-                Divider().opacity(0.55).padding(.horizontal, 10)
+                Divider().opacity(0.45).padding(.horizontal, 10)
 
-                // Lazily-mounted cached tabs: instant 0ms switching after first visit without recreating view trees
-                ZStack {
-                    if mountedTabs.contains(0) || activeTab == 0 {
+                // Render ONLY the active tab so inactive 2000-line view hierarchies are freed from RAM
+                Group {
+                    switch activeTab {
+                    case 0:
                         DisplaysTabView(displayManager: displayManager, modeManager: .shared, permissions: .shared)
-                            .opacity(activeTab == 0 ? 1 : 0)
-                            .allowsHitTesting(activeTab == 0)
-                            .zIndex(activeTab == 0 ? 1 : 0)
-                    }
-                    if mountedTabs.contains(1) || activeTab == 1 {
+                    case 1:
                         SystemTabView(
                             monitor: .shared,
                             battery: .shared,
@@ -66,11 +70,7 @@ public struct MainView: View {
                             eyeCare: .shared,
                             airpods: .shared
                         )
-                        .opacity(activeTab == 1 ? 1 : 0)
-                        .allowsHitTesting(activeTab == 1)
-                        .zIndex(activeTab == 1 ? 1 : 0)
-                    }
-                    if mountedTabs.contains(2) || activeTab == 2 {
+                    case 2:
                         ProductivityTabView(
                             clipboard: .shared,
                             snap: .shared,
@@ -83,34 +83,19 @@ public struct MainView: View {
                             launchAtLogin: .shared,
                             shortcuts: .shared
                         )
-                        .opacity(activeTab == 2 ? 1 : 0)
-                        .allowsHitTesting(activeTab == 2)
-                        .zIndex(activeTab == 2 ? 1 : 0)
-                    }
-                    if mountedTabs.contains(3) || activeTab == 3 {
+                    case 3:
                         StartupTabView(startup: .shared, launchAtLogin: .shared)
-                            .opacity(activeTab == 3 ? 1 : 0)
-                            .allowsHitTesting(activeTab == 3)
-                            .zIndex(activeTab == 3 ? 1 : 0)
-                    }
-                    if mountedTabs.contains(4) || activeTab == 4 {
+                    default:
                         CleanerTabView(cleaner: .shared)
-                            .opacity(activeTab == 4 ? 1 : 0)
-                            .allowsHitTesting(activeTab == 4)
-                            .zIndex(activeTab == 4 ? 1 : 0)
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .clipped()
-                .onAppear {
-                    mountedTabs.insert(activeTab)
-                }
                 .onChange(of: displayManager.selectedMainTab) { _, newTab in
-                    mountedTabs.insert(newTab)
                     ProcessMonitorManager.shared.setTaskViewActive(newTab == 1 && displayManager.selectedSystemSection == 3)
                 }
 
-                Divider().opacity(0.55).padding(.horizontal, 10)
+                Divider().opacity(0.45).padding(.horizontal, 10)
                 FooterView(isExpandedWindow: isExpandedWindow, onExpandWindow: onExpandWindow)
             }
             .frame(

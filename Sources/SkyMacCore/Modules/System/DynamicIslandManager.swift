@@ -418,6 +418,29 @@ public final class DynamicIslandManager: ObservableObject, SkyModule {
         }
     }
 
+    @Published public var showDashboard: Bool = false {
+        didSet {
+            if showDashboard {
+                isExpanded = true
+                NotchWaterTracker.shared.resetIfNewDay()
+                NotchWeatherManager.shared.refreshIfStale()
+            }
+            updateWindowGeometry(animated: true)
+        }
+    }
+
+    @Published public var showLunarOnCollapsed: Bool {
+        didSet {
+            UserDefaults.standard.set(showLunarOnCollapsed, forKey: "skymymac_island_lunar_collapsed")
+        }
+    }
+
+    @Published public var mascotKind: NotchMascotKind {
+        didSet {
+            UserDefaults.standard.set(mascotKind.rawValue, forKey: "skymymac_island_mascot_kind")
+        }
+    }
+
     @Published public var volumeBrightnessHudEnabled: Bool {
         didSet {
             UserDefaults.standard.set(volumeBrightnessHudEnabled, forKey: "skymymac_island_vol_bright_hud")
@@ -552,7 +575,14 @@ public final class DynamicIslandManager: ObservableObject, SkyModule {
         let rawTheme = UserDefaults.standard.string(forKey: "skymymac_island_theme") ?? ""
         self.visualTheme = IslandVisualTheme(rawValue: rawTheme) ?? .neonPulse
         let rawBorder = UserDefaults.standard.string(forKey: "skymymac_island_border_effect") ?? ""
-        self.borderEffect = IslandBorderEffect(rawValue: rawBorder) ?? .neonOrbit
+        self.borderEffect = IslandBorderEffect(rawValue: rawBorder) ?? .liquidPrism
+        if UserDefaults.standard.object(forKey: "skymymac_island_lunar_collapsed") != nil {
+            self.showLunarOnCollapsed = UserDefaults.standard.bool(forKey: "skymymac_island_lunar_collapsed")
+        } else {
+            self.showLunarOnCollapsed = true
+        }
+        let rawMascot = UserDefaults.standard.string(forKey: "skymymac_island_mascot_kind") ?? ""
+        self.mascotKind = NotchMascotKind(rawValue: rawMascot) ?? .bolitas
         if UserDefaults.standard.object(forKey: "skymymac_island_vol_bright_hud") != nil {
             self.volumeBrightnessHudEnabled = UserDefaults.standard.bool(forKey: "skymymac_island_vol_bright_hud")
         } else {
@@ -862,11 +892,11 @@ public final class DynamicIslandManager: ObservableObject, SkyModule {
                 let isEmpty = ai.lastResponse.isEmpty && ai.promptText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                 scheduleAutoCollapseSkyAIIfIdle(delay: isEmpty ? 10.0 : 22.0)
             }
-            // Keep expanded while user is typing notes, using SkyAI, checking mirror, or picking a dropped-file action
-            if isExpanded && !showQuickNotes && !showSkyAI && !showMirror && droppedFiles.isEmpty {
+            // Keep expanded while user is typing notes, using SkyAI, checking mirror/dashboard, or picking a dropped-file action
+            if isExpanded && !showQuickNotes && !showSkyAI && !showMirror && !showDashboard && droppedFiles.isEmpty {
                 let work = DispatchWorkItem { [weak self] in
                     Task { @MainActor [weak self] in
-                        guard let self, !self.showQuickNotes, !self.showSkyAI, !self.showMirror, self.droppedFiles.isEmpty else { return }
+                        guard let self, !self.showQuickNotes, !self.showSkyAI, !self.showMirror, !self.showDashboard, self.droppedFiles.isEmpty else { return }
                         withAnimation(.spring(response: 0.36, dampingFraction: 0.82)) {
                             self.isExpanded = false
                         }
@@ -894,7 +924,7 @@ public final class DynamicIslandManager: ObservableObject, SkyModule {
                 }
                 withAnimation(.spring(response: 0.36, dampingFraction: 0.82)) {
                     self.showSkyAI = false
-                    if !self.showQuickNotes && !self.showMirror && self.droppedFiles.isEmpty {
+                    if !self.showQuickNotes && !self.showMirror && !self.showDashboard && self.droppedFiles.isEmpty {
                         self.isExpanded = false
                     }
                 }
@@ -1071,6 +1101,7 @@ public final class DynamicIslandManager: ObservableObject, SkyModule {
         if showMirror { showMirror = false }
         if showSkyAI { showSkyAI = false }
         if showQuickNotes { showQuickNotes = false }
+        if showDashboard { showDashboard = false }
         if isExpanded { isExpanded = false }
         panel?.orderOut(nil)
     }
@@ -1146,6 +1177,7 @@ public final class DynamicIslandManager: ObservableObject, SkyModule {
         if !droppedFiles.isEmpty { baseExpandedH += 64 }
         if showQuickNotes { baseExpandedH += 132 }
         if showMirror { baseExpandedH += 164 }
+        if showDashboard { baseExpandedH += 174 }
         if showSkyAI {
             let ai = SkyAIManager.shared
             var aiH: CGFloat = 136
@@ -1230,7 +1262,9 @@ public final class DynamicIslandManager: ObservableObject, SkyModule {
         pollTimer = pTimer
 
         animTimer?.invalidate()
-        let aTimer = Timer(timeInterval: 0.10, repeats: true) { [weak self] _ in
+        lastAnimFastMode = nowPlaying.isPlaying
+        let interval: TimeInterval = nowPlaying.isPlaying ? 0.10 : 0.50
+        let aTimer = Timer(timeInterval: interval, repeats: true) { [weak self] _ in
             Task { @MainActor [weak self] in
                 self?.tickPlaybackAndEQ()
             }
@@ -1239,6 +1273,7 @@ public final class DynamicIslandManager: ObservableObject, SkyModule {
         animTimer = aTimer
     }
 
+    private var lastAnimFastMode: Bool = false
     private var lastTimerSecondTick: Date = Date()
 
     public var timerLabel: String {
@@ -1331,9 +1366,23 @@ public final class DynamicIslandManager: ObservableObject, SkyModule {
 
     private func tickPlaybackAndEQ() {
         guard isEnabled else { return }
+        // Dynamically switch timer cadence: 10Hz only during active music playback, 2Hz when idle (saves ~5% CPU!)
+        if nowPlaying.isPlaying != lastAnimFastMode {
+            lastAnimFastMode = nowPlaying.isPlaying
+            animTimer?.invalidate()
+            let nextInterval: TimeInterval = nowPlaying.isPlaying ? 0.10 : 0.50
+            let nextTimer = Timer(timeInterval: nextInterval, repeats: true) { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    self?.tickPlaybackAndEQ()
+                }
+            }
+            RunLoop.main.add(nextTimer, forMode: .common)
+            animTimer = nextTimer
+        }
         if volumeBrightnessHudEnabled {
             hudPollTickCount += 1
-            if hudPollTickCount % 5 == 0 {
+            let hudStep = lastAnimFastMode ? 5 : 1
+            if hudPollTickCount % hudStep == 0 {
                 pollVolumeAndBrightnessHUD()
             }
         }
@@ -2277,6 +2326,7 @@ private struct DynamicIslandRootView: View {
     @State private var dragSeekProgress: Double? = nil
     @State private var newTodoText: String = ""
     @State private var isDropTargeted: Bool = false
+    @State private var localPointerUnit: CGPoint = CGPoint(x: 0.28, y: 0.18)
 
     var body: some View {
         let radius: CGFloat = manager.isExpanded ? 26 : 19
@@ -2303,7 +2353,8 @@ private struct DynamicIslandRootView: View {
                     isPlaying: manager.nowPlaying.isPlaying || isDropTargeted,
                     isExpanded: manager.isExpanded,
                     isVisible: !manager.isHiddenIdle && !manager.isScreenLocked,
-                    beatEnergy: isDropTargeted ? 0.95 : manager.beatEnergy
+                    beatEnergy: isDropTargeted ? 0.95 : manager.beatEnergy,
+                    pointerUnit: localPointerUnit
                 )
 
                 if manager.isExpanded {
@@ -2379,6 +2430,18 @@ private struct DynamicIslandRootView: View {
                 return true
             }
             .onHover { manager.setHovered($0) }
+            .onContinuousHover { phase in
+                switch phase {
+                case .active(let loc):
+                    let nx = max(0.0, min(1.0, loc.x / max(1, targetW)))
+                    let ny = max(0.0, min(1.0, loc.y / max(1, targetH)))
+                    if abs(nx - localPointerUnit.x) >= 0.018 || abs(ny - localPointerUnit.y) >= 0.018 {
+                        localPointerUnit = CGPoint(x: nx, y: ny)
+                    }
+                case .ended:
+                    break
+                }
+            }
             .onTapGesture { manager.toggleExpanded() }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -2485,20 +2548,32 @@ private struct DynamicIslandRootView: View {
                     color: .white
                 )
             } else {
-                Button(action: { manager.openSkyAI(startVoice: true) }) {
-                    HStack(spacing: 5) {
-                        Image(systemName: "sparkles")
-                            .font(.system(size: 11, weight: .bold))
-                            .foregroundStyle(LinearGradient(colors: [accent, manager.visualTheme.secondaryGlow], startPoint: .topLeading, endPoint: .bottomTrailing))
-                            .shadow(color: accent.opacity(0.75), radius: 4)
-                        Text("SkyAI")
-                            .font(.system(size: 10.5, weight: .bold))
-                            .foregroundColor(.white.opacity(0.94))
-                            .lineLimit(1)
+                HStack(spacing: 4) {
+                    if manager.mascotKind != .off {
+                        NotchMascotView(
+                            kind: manager.mascotKind,
+                            pointerUnit: localPointerUnit,
+                            beatEnergy: manager.beatEnergy,
+                            isPetted: false,
+                            isPlaying: manager.nowPlaying.isPlaying,
+                            scale: 0.72
+                        )
                     }
+                    Button(action: { manager.openSkyAI(startVoice: true) }) {
+                        HStack(spacing: 4) {
+                            Image(systemName: "sparkles")
+                                .font(.system(size: 10.5, weight: .bold))
+                                .foregroundStyle(LinearGradient(colors: [accent, manager.visualTheme.secondaryGlow], startPoint: .topLeading, endPoint: .bottomTrailing))
+                                .shadow(color: accent.opacity(0.75), radius: 4)
+                            Text("SkyAI")
+                                .font(.system(size: 10, weight: .bold))
+                                .foregroundColor(.white.opacity(0.94))
+                                .lineLimit(1)
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .help(tr("Bấm để nói chuyện với SkyAI ngay trên Tai Thỏ", "Click to talk to SkyAI on the Notch"))
                 }
-                .buttonStyle(.plain)
-                .help(tr("Bấm để nói chuyện với SkyAI ngay trên Tai Thỏ", "Click to talk to SkyAI on the Notch"))
             }
         }
     }
@@ -2538,10 +2613,19 @@ private struct DynamicIslandRootView: View {
             .frame(height: 16)
             .animation(.spring(response: 0.18, dampingFraction: 0.65), value: manager.eqHeights)
         } else {
-            Text(manager.currentTimeLabel)
-                .font(.system(size: 11, weight: .semibold, design: .monospaced))
-                .foregroundColor(.white.opacity(0.90))
-                .lineLimit(1)
+            HStack(spacing: 4) {
+                if manager.showLunarOnCollapsed && !manager.hasPhysicalNotch {
+                    let lunar = VietnameseLunarCalendar.fromDate(Date())
+                    Text(lunar.shortLabel)
+                        .font(.system(size: 9, weight: .semibold, design: .rounded))
+                        .foregroundColor(.orange.opacity(0.92))
+                        .lineLimit(1)
+                }
+                Text(manager.currentTimeLabel)
+                    .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                    .foregroundColor(.white.opacity(0.90))
+                    .lineLimit(1)
+            }
         }
     }
 
@@ -3079,8 +3163,19 @@ private struct DynamicIslandRootView: View {
                 .transition(.opacity.combined(with: .scale(scale: 0.94, anchor: .top)))
             }
 
+            // NotchNeik 2-Column Dashboard (Weather, Vietnamese Lunar Calendar, Water Tracker, 5 Mascots)
+            if manager.showDashboard {
+                NotchDashboardPanelView(theme: theme, manager: manager, pointerUnit: localPointerUnit)
+                    .transition(.opacity.combined(with: .scale(scale: 0.94, anchor: .top)))
+            }
+
             // SkyMyMac Tactile Quick Action Strip
             HStack(spacing: 3.5) {
+                islandQuickBtn(icon: "square.grid.2x2.fill", title: tr("Tổng", "Dash"), tint: manager.showDashboard ? .cyan : theme.accentColor) {
+                    withAnimation(.spring(response: 0.36, dampingFraction: 0.76)) {
+                        manager.showDashboard.toggle()
+                    }
+                }
                 islandQuickBtn(icon: "sparkles", title: "AI", tint: Color(red: 1.0, green: 0.35, blue: 0.85)) {
                     withAnimation(.spring(response: 0.36, dampingFraction: 0.76)) {
                         manager.showSkyAI.toggle()

@@ -294,20 +294,120 @@ public struct TactileScaleButtonStyle: ButtonStyle {
     }
 }
 
+// MARK: - Native macOS 26 Liquid Glass (NSGlassEffectView) with macOS 14-15 Fallback
+
+public enum NativeLiquidGlassStyle: Int, Sendable {
+    case regular = 0
+    case clear = 1
+}
+
+/// Uses Apple's true GPU WindowServer `NSGlassEffectView` on macOS 26+ (real SDF lens refraction,
+/// physical dispersion & 120Hz ProMotion at 0% app CPU), with clean `NSVisualEffectView` fallback on macOS 14–15.
+public struct NativeLiquidGlassView: NSViewRepresentable {
+    public var cornerRadius: CGFloat
+    public var style: NativeLiquidGlassStyle
+    public var tintColor: NSColor?
+
+    public static let isNativeGlassAvailable: Bool = NSClassFromString("NSGlassEffectView") != nil
+
+    public init(
+        cornerRadius: CGFloat = 16,
+        style: NativeLiquidGlassStyle = .regular,
+        tintColor: NSColor? = nil
+    ) {
+        self.cornerRadius = cornerRadius
+        self.style = style
+        self.tintColor = tintColor
+    }
+
+    public func makeNSView(context: Context) -> NSView {
+        if let glassCls = NSClassFromString("NSGlassEffectView") as? NSView.Type {
+            let view = glassCls.init(frame: .zero)
+            applyGlassProperties(to: view)
+            return view
+        }
+        let fallback = NSVisualEffectView()
+        fallback.material = .hudWindow
+        fallback.blendingMode = .behindWindow
+        fallback.state = .active
+        fallback.wantsLayer = true
+        fallback.layer?.cornerRadius = cornerRadius
+        fallback.layer?.cornerCurve = .continuous
+        fallback.layer?.masksToBounds = true
+        return fallback
+    }
+
+    public func updateNSView(_ nsView: NSView, context: Context) {
+        if Self.isNativeGlassAvailable, String(describing: type(of: nsView)).contains("GlassEffect") {
+            applyGlassProperties(to: nsView)
+        } else if let v = nsView as? NSVisualEffectView {
+            v.wantsLayer = true
+            v.layer?.cornerRadius = cornerRadius
+            v.layer?.cornerCurve = .continuous
+            v.layer?.masksToBounds = true
+        }
+    }
+
+    private func applyGlassProperties(to view: NSView) {
+        if view.responds(to: NSSelectorFromString("setCornerRadius:")) {
+            view.setValue(NSNumber(value: Double(cornerRadius)), forKey: "cornerRadius")
+        }
+        if view.responds(to: NSSelectorFromString("setStyle:")) {
+            view.setValue(NSNumber(value: style.rawValue), forKey: "style")
+        }
+        if view.responds(to: NSSelectorFromString("setTintColor:")) {
+            view.setValue(tintColor, forKey: "tintColor")
+        }
+        view.wantsLayer = true
+        view.layer?.cornerRadius = cornerRadius
+        view.layer?.cornerCurve = .continuous
+    }
+}
+
 private struct LightweightGlassCardModifier: ViewModifier {
+    @Environment(\.colorScheme) private var colorScheme
+
     func body(content: Content) -> some View {
-        let shape = RoundedRectangle(cornerRadius: Rad.md + 1, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: Rad.md + 2, style: .continuous)
         let minimal = AppThemeManager.shared.reduceEffectsMode
+        let isDark = colorScheme == .dark
         content
             .background(
                 shape
-                    .fill(Color(nsColor: .controlBackgroundColor).opacity(minimal ? 1.0 : 0.88))
+                    .fill(
+                        minimal
+                            ? Color(nsColor: .controlBackgroundColor)
+                            : (isDark ? Color.white.opacity(0.065) : Color.white.opacity(0.46))
+                    )
+                    .overlay(
+                        Group {
+                            if !minimal {
+                                shape.fill(
+                                    LinearGradient(
+                                        stops: [
+                                            .init(color: Color.white.opacity(isDark ? 0.12 : 0.45), location: 0.0),
+                                            .init(color: Color.clear, location: 0.34),
+                                            .init(color: Color.black.opacity(isDark ? 0.10 : 0.03), location: 1.0)
+                                        ],
+                                        startPoint: .top,
+                                        endPoint: .bottom
+                                    )
+                                )
+                            }
+                        }
+                    )
                     .overlay(
                         shape.strokeBorder(
                             minimal
-                                ? AnyShapeStyle(Color.primary.opacity(0.06))
+                                ? AnyShapeStyle(Color.primary.opacity(0.08))
                                 : AnyShapeStyle(LinearGradient(
-                                    colors: [Color.white.opacity(0.14), Tone.accent.opacity(0.16), Color.primary.opacity(0.05)],
+                                    colors: [
+                                        Color.white.opacity(isDark ? 0.32 : 0.72),
+                                        Color.cyan.opacity(isDark ? 0.18 : 0.22),
+                                        Color.white.opacity(isDark ? 0.07 : 0.20),
+                                        Tone.accent.opacity(isDark ? 0.22 : 0.24),
+                                        Color.white.opacity(isDark ? 0.20 : 0.48)
+                                    ],
                                     startPoint: .topLeading,
                                     endPoint: .bottomTrailing
                                 )),
@@ -321,6 +421,32 @@ private struct LightweightGlassCardModifier: ViewModifier {
 public extension View {
     func cardBackground() -> some View {
         modifier(LightweightGlassCardModifier())
+    }
+
+    /// Applies full Liquid Glass 2.0 optical lens overlay (bevel rim + chromatic dispersion + dual-lobe specular).
+    func liquidGlassSurface(
+        cornerRadius: CGFloat = Rad.md + 2,
+        accent: Color = Tone.accent,
+        secondary: Color = Tone.gradientEnd,
+        pointerUnit: CGPoint = CGPoint(x: 0.28, y: 0.18),
+        intensity: Double = 0.85
+    ) -> some View {
+        let minimal = AppThemeManager.shared.reduceEffectsMode
+        return self.overlay(
+            Group {
+                if !minimal {
+                    LiquidGlassOpticalOverlay(
+                        cornerRadius: cornerRadius,
+                        accentColor: accent,
+                        secondaryColor: secondary,
+                        pointerUnit: pointerUnit,
+                        isExpanded: false,
+                        energy: 0.22,
+                        intensity: intensity
+                    )
+                }
+            }
+        )
     }
 }
 

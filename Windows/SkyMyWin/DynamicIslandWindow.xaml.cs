@@ -54,6 +54,7 @@ public partial class DynamicIslandWindow : Window
 
     public static readonly string[] BorderEffectNames =
     {
+        "Kính Lỏng 2.0",
         "Viền Neon Xoay",
         "Nhịp Bass",
         "Cực Quang",
@@ -88,11 +89,12 @@ public partial class DynamicIslandWindow : Window
 
     private readonly ObservableCollection<WinIslandTodoItem> _todos = new();
     private readonly SkyAiService _aiService = new();
+    private readonly NotchExtrasService _extras = new();
     private byte[]? _aiAttachedScreen;
     private string? _aiAttachedText;
     private string[] _droppedFiles = Array.Empty<string>();
     private int _themeIndex;
-    private int _borderEffectIndex; // 0: Neon Orbit, 1: Bass Pulse, 2: Aurora, 3: Liquid Minimal
+    private int _borderEffectIndex; // 0: Liquid Glass 2.0, 1: Neon Orbit, 2: Bass Pulse, 3: Aurora, 4: Liquid Minimal
     private bool _reduceEffectsMode;
     private bool _isExpanded;
     private bool _isPinned;
@@ -100,12 +102,17 @@ public partial class DynamicIslandWindow : Window
     private string _currentTrackKey = "";
     private List<string> _lyricsLines = new();
     private int _lyricStep;
+    private double _lyricOffsetSecs;
     private double _animPhase;
     private readonly double[] _smoothBars = { 5, 8, 6, 5 };
     private double _discAngle;
     private int _countdownSeconds;
     private bool _isBreakPhase;
     private bool? _lastChargingState;
+    private double _pointerUnitX = 0.28;
+    private double _pointerUnitY = 0.20;
+    private int _petTicksRemaining;
+    private int _blinkTickCounter;
 
     public event Action? AnnotateRequested;
     public event Action? OcrRequested;
@@ -147,6 +154,9 @@ public partial class DynamicIslandWindow : Window
             ApplyTheme(_themeIndex);
             StartNeonBorderSpinAnimation();
             PlayIslandEntranceAnimation();
+            RefreshLunarAndWaterUi();
+            RenderMascots(false, 0);
+            _ = RefreshWeatherUiAsync(false);
             _animTimer.Start();
             _pollTimer.Start();
         };
@@ -173,11 +183,11 @@ public partial class DynamicIslandWindow : Window
 
     private void StartNeonBorderSpinAnimation()
     {
-        var spin = new DoubleAnimation(0, 360, TimeSpan.FromSeconds(_borderEffectIndex == 0 ? 3.8 : 9.0))
+        var spin = new DoubleAnimation(0, 360, TimeSpan.FromSeconds(_borderEffectIndex == 1 ? 3.8 : 9.0))
         {
             RepeatBehavior = RepeatBehavior.Forever
         };
-        if (_borderEffectIndex == 0 || _borderEffectIndex == 2)
+        if (_borderEffectIndex == 1 || _borderEffectIndex == 3)
         {
             BorderSpinTransform.BeginAnimation(RotateTransform.AngleProperty, spin);
         }
@@ -222,6 +232,10 @@ public partial class DynamicIslandWindow : Window
             BorderSpinTransform.Angle = 35;
             ShellGlow.Opacity = 0;
             ShellGlow.BlurRadius = 0;
+            LiquidBevelRing.Visibility = Visibility.Collapsed;
+            LiquidDispersionRim.Visibility = Visibility.Collapsed;
+            LiquidSpecularRim.Visibility = Visibility.Collapsed;
+            LiquidCausticLayer.Visibility = Visibility.Collapsed;
             _animTimer.Stop();
             DiscSpinTransform.Angle = 0;
         }
@@ -288,7 +302,22 @@ public partial class DynamicIslandWindow : Window
         BgStop1.Color = ParseColor(t.BgStartHex);
         BgStop2.Color = ParseColor(t.BgEndHex);
 
-        if (_borderEffectIndex == 3) // Liquid Minimal
+        if (_borderEffectIndex == 0) // Liquid Glass 2.0 (SDF Bevel + Chromatic Dispersion + Cursor Specular)
+        {
+            RimStop1.Color = System.Windows.Media.Color.FromArgb(148, 255, 255, 255);
+            RimStop2.Color = System.Windows.Media.Color.FromArgb(110, 56, 189, 248);
+            RimStop3.Color = System.Windows.Media.Color.FromArgb(105, 244, 114, 182);
+            RimStop4.Color = System.Windows.Media.Color.FromArgb(148, 255, 255, 255);
+            OuterShell.BorderThickness = new Thickness(1.25);
+            ShellGlow.Color = c1;
+            ShellGlow.Opacity = 0.38;
+            ShellGlow.BlurRadius = 18;
+            LiquidBevelRing.Visibility = Visibility.Visible;
+            LiquidDispersionRim.Visibility = Visibility.Visible;
+            LiquidSpecularRim.Visibility = Visibility.Visible;
+            LiquidCausticLayer.Visibility = Visibility.Visible;
+        }
+        else if (_borderEffectIndex == 4) // Liquid Minimal
         {
             RimStop1.Color = System.Windows.Media.Color.FromArgb(120, 255, 255, 255);
             RimStop2.Color = System.Windows.Media.Color.FromArgb(40, 255, 255, 255);
@@ -297,6 +326,10 @@ public partial class DynamicIslandWindow : Window
             OuterShell.BorderThickness = new Thickness(1.1);
             ShellGlow.Opacity = 0.25;
             ShellGlow.BlurRadius = 12;
+            LiquidBevelRing.Visibility = Visibility.Visible;
+            LiquidDispersionRim.Visibility = Visibility.Collapsed;
+            LiquidSpecularRim.Visibility = Visibility.Visible;
+            LiquidCausticLayer.Visibility = Visibility.Visible;
         }
         else
         {
@@ -304,10 +337,14 @@ public partial class DynamicIslandWindow : Window
             RimStop2.Color = c2;
             RimStop3.Color = c3;
             RimStop4.Color = c1;
-            OuterShell.BorderThickness = new Thickness(_borderEffectIndex == 0 ? 1.85 : 1.5);
+            OuterShell.BorderThickness = new Thickness(_borderEffectIndex == 1 ? 1.85 : 1.5);
             ShellGlow.Color = c1;
             ShellGlow.Opacity = 0.62;
             ShellGlow.BlurRadius = 22;
+            LiquidBevelRing.Visibility = Visibility.Collapsed;
+            LiquidDispersionRim.Visibility = Visibility.Collapsed;
+            LiquidSpecularRim.Visibility = Visibility.Collapsed;
+            LiquidCausticLayer.Visibility = Visibility.Collapsed;
         }
 
         var accentBrush = new SolidColorBrush(c1);
@@ -317,9 +354,10 @@ public partial class DynamicIslandWindow : Window
         BtnCycleTheme.Content = $"🎨 {t.Name}";
         BtnCycleBorder.Content = _borderEffectIndex switch
         {
-            0 => "◎ Neon",
-            1 => "〰 Bass",
-            2 => "✦ Aurora",
+            0 => "🫧 Glass 2.0",
+            1 => "◎ Neon",
+            2 => "〰 Bass",
+            3 => "✦ Aurora",
             _ => "💧 Glass"
         };
 
@@ -395,6 +433,42 @@ public partial class DynamicIslandWindow : Window
         }
     }
 
+    private void Island_MouseMove(object sender, System.Windows.Input.MouseEventArgs e)
+    {
+        if (_reduceEffectsMode) return;
+        var pos = e.GetPosition(OuterShell);
+        double w = Math.Max(1.0, OuterShell.ActualWidth);
+        double h = Math.Max(1.0, OuterShell.ActualHeight);
+        _pointerUnitX = Math.Clamp(pos.X / w, 0.04, 0.96);
+        _pointerUnitY = Math.Clamp(pos.Y / h, 0.04, 0.96);
+
+        // Update Liquid Glass 2.0 specular light angle & caustic focal point in real time
+        var pt = new System.Windows.Point(_pointerUnitX, _pointerUnitY);
+        LiquidCausticBrush.Center = pt;
+        LiquidCausticBrush.GradientOrigin = pt;
+        double angleDeg = Math.Atan2(_pointerUnitY - 0.5, _pointerUnitX - 0.5) * 180.0 / Math.PI;
+        SpecularRotateTransform.Angle = angleDeg;
+        DispersionRotateTransform.Angle = angleDeg + 8.0;
+    }
+
+    private void Island_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        // Alt + Left-Drag moves SkyIsland freely anywhere on screen (NotchNeik-style)
+        if (Keyboard.Modifiers.HasFlag(ModifierKeys.Alt) && e.LeftButton == MouseButtonState.Pressed)
+        {
+            try { DragMove(); } catch { }
+            e.Handled = true;
+        }
+    }
+
+    private void Island_MouseRightButtonUp(object sender, MouseButtonEventArgs e)
+    {
+        // Right-click cycles Liquid Glass / Neon border effect smoothly
+        SetBorderEffectIndex(_borderEffectIndex + 1);
+        ShowBanner($"✨ Hiệu ứng viền: {BorderEffectNames[_borderEffectIndex]}");
+        e.Handled = true;
+    }
+
     private void TickSmoothVisualizer()
     {
         _animPhase += _hasMedia ? 0.16 : 0.05;
@@ -412,11 +486,26 @@ public partial class DynamicIslandWindow : Window
         EqR1.Height = _smoothBars[3]; EqR2.Height = _smoothBars[2]; EqR3.Height = _smoothBars[1]; EqR4.Height = _smoothBars[0];
 
         // Breathing / Bass-Reactive Neon Glow Halo
-        if (_borderEffectIndex != 3)
+        if (_borderEffectIndex != 4)
         {
             double baseBlur = _isExpanded ? 24 : 16;
             ShellGlow.BlurRadius = baseBlur + (_hasMedia ? beat * 12 : Math.Sin(_animPhase * 0.6) * 4);
-            ShellGlow.Opacity = _hasMedia ? (0.52 + beat * 0.38) : (_isExpanded ? 0.55 : 0.36);
+            ShellGlow.Opacity = _borderEffectIndex == 0
+                ? (0.32 + (_hasMedia ? beat * 0.20 : 0.06))
+                : (_hasMedia ? (0.52 + beat * 0.38) : (_isExpanded ? 0.55 : 0.36));
+        }
+
+        // Gentle ambient specular drift when collapsed in Liquid Glass 2.0 mode
+        if (_borderEffectIndex == 0 && !_isExpanded)
+        {
+            double ax = 0.5 + 0.34 * Math.Cos(_animPhase * 0.45);
+            double ay = 0.24 + 0.14 * Math.Sin(_animPhase * 0.32);
+            var pt = new System.Windows.Point(ax, ay);
+            LiquidCausticBrush.Center = pt;
+            LiquidCausticBrush.GradientOrigin = pt;
+            double ang = Math.Atan2(ay - 0.5, ax - 0.5) * 180.0 / Math.PI;
+            SpecularRotateTransform.Angle = ang;
+            DispersionRotateTransform.Angle = ang + 8.0;
         }
 
         // Smooth spinning music badge while playing
@@ -429,6 +518,15 @@ public partial class DynamicIslandWindow : Window
         {
             _discAngle = 0;
             DiscSpinTransform.Angle = 0;
+        }
+
+        // Interactive Notch Mascot blink, gaze & beat bounce (~10 Hz update to stay ultra-light)
+        _blinkTickCounter++;
+        if (_petTicksRemaining > 0) _petTicksRemaining--;
+        if (_blinkTickCounter % 3 == 0)
+        {
+            bool isBlinking = (_blinkTickCounter % 115) is >= 110 and <= 113;
+            RenderMascots(isBlinking, _hasMedia ? beat * 1.8 : 0);
         }
     }
 
@@ -460,6 +558,12 @@ public partial class DynamicIslandWindow : Window
         {
             TxtCompactRight.Text = DateTime.Now.ToString("HH:mm");
             BtnResetTimer.Visibility = Visibility.Collapsed;
+        }
+
+        if (DateTime.Now.Second == 0)
+        {
+            RefreshLunarAndWaterUi();
+            _ = RefreshWeatherUiAsync(false);
         }
 
         PollActiveMediaWindow();
@@ -944,4 +1048,291 @@ public partial class DynamicIslandWindow : Window
     }
 
     private void TodoCheck_Changed(object sender, RoutedEventArgs e) => SaveNotesAndTodos();
+
+    // MARK: - NotchNeik Dashboard (Weather, Vietnamese Lunar Calendar, Water Tracker, 5 Interactive Mascots, Lyrics Offset)
+
+    private void BtnLyricMinus_Click(object sender, RoutedEventArgs e)
+    {
+        _lyricOffsetSecs = Math.Clamp(_lyricOffsetSecs - 0.5, -5.0, 5.0);
+        if (_lyricsLines.Count > 0)
+        {
+            _lyricStep = (_lyricStep - 1 + _lyricsLines.Count) % _lyricsLines.Count;
+            TxtLyricLine.Text = "♪ " + _lyricsLines[_lyricStep];
+        }
+        TxtLyricOffset.Text = Math.Abs(_lyricOffsetSecs) < 0.05 ? "" : $"{_lyricOffsetSecs:+0.0;-0.0}s";
+    }
+
+    private void BtnLyricPlus_Click(object sender, RoutedEventArgs e)
+    {
+        _lyricOffsetSecs = Math.Clamp(_lyricOffsetSecs + 0.5, -5.0, 5.0);
+        if (_lyricsLines.Count > 0)
+        {
+            _lyricStep = (_lyricStep + 1) % _lyricsLines.Count;
+            TxtLyricLine.Text = "♪ " + _lyricsLines[_lyricStep];
+        }
+        TxtLyricOffset.Text = Math.Abs(_lyricOffsetSecs) < 0.05 ? "" : $"{_lyricOffsetSecs:+0.0;-0.0}s";
+    }
+
+    private void BtnToggleDashboard_Click(object sender, RoutedEventArgs e)
+    {
+        bool show = DashboardPanel.Visibility != Visibility.Visible;
+        DashboardPanel.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        if (show)
+        {
+            _isPinned = true;
+            BtnTogglePin.Content = "📌 Đang ghim";
+            RefreshLunarAndWaterUi();
+            RenderMascots(false, 0);
+            _ = RefreshWeatherUiAsync(false);
+        }
+    }
+
+    private void BtnCloseDashboard_Click(object sender, RoutedEventArgs e) =>
+        DashboardPanel.Visibility = Visibility.Collapsed;
+
+    private void BtnDashRefreshWeather_Click(object sender, RoutedEventArgs e) =>
+        _ = RefreshWeatherUiAsync(true);
+
+    private void BtnDashCityEdit_Click(object sender, RoutedEventArgs e)
+    {
+        bool show = DashCityEditRow.Visibility != Visibility.Visible;
+        DashCityEditRow.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        if (show)
+        {
+            TxtDashCityInput.Text = _extras.CustomCity;
+            TxtDashCityInput.Focus();
+        }
+    }
+
+    private void BtnDashCitySave_Click(object sender, RoutedEventArgs e)
+    {
+        _extras.SetCustomCity(TxtDashCityInput.Text);
+        DashCityEditRow.Visibility = Visibility.Collapsed;
+        _ = RefreshWeatherUiAsync(true);
+    }
+
+    private async Task RefreshWeatherUiAsync(bool force)
+    {
+        var snap = await _extras.RefreshWeatherAsync(force);
+        if (snap == null) return;
+        Dispatcher.Invoke(() =>
+        {
+            TxtDashWeatherIcon.Text = snap.IconGlyph;
+            TxtDashTemp.Text = $"{Math.Round(snap.TempC):F0}°C";
+            TxtDashWeatherCity.Text = $"{snap.City} • {snap.ConditionText}";
+            TxtDashWeatherMeta.Text = $"💧{snap.Humidity}%  ↓{Math.Round(snap.MinC):F0}° ↑{Math.Round(snap.MaxC):F0}°";
+        });
+    }
+
+    private void RefreshLunarAndWaterUi()
+    {
+        var now = DateTime.Now;
+        var lunar = VietnameseLunarCalendar.FromDate(now);
+        TxtCompactLunar.Text = _hasMedia ? "" : lunar.ShortLabel;
+        TxtDashLunarShort.Text = $"🌙 {lunar.ShortLabel}";
+        TxtDashLunarSolar.Text = $"{now:ddd, dd/MM} • Năm {lunar.CanChiYear}";
+        TxtDashLunarCanChi.Text = $"Ngày {lunar.CanChiDay}";
+        if (!string.IsNullOrEmpty(lunar.SpecialDayLabel))
+        {
+            TxtDashLunarBadge.Text = lunar.SpecialDayLabel;
+            DashLunarBadgeBox.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            DashLunarBadgeBox.Visibility = Visibility.Collapsed;
+        }
+
+        _extras.ResetWaterIfNewDay();
+        TxtDashWaterVal.Text = $"💧 {_extras.WaterConsumedMl}/{_extras.WaterGoalMl} ml";
+        TxtDashWaterCups.Text = $"{_extras.CupsConsumed}/{_extras.CupsGoal} cốc nước hôm nay";
+        WaterProgressFill.Width = Math.Max(4.0, 178.0 * _extras.WaterProgress);
+        TxtDashMascotName.Text = $"Linh vật: {_extras.Mascot}";
+    }
+
+    private void BtnWaterPlus_Click(object sender, RoutedEventArgs e)
+    {
+        _extras.AddWaterCup(250);
+        RefreshLunarAndWaterUi();
+        ShowBanner($"💧 Đã uống +250ml • {_extras.WaterConsumedMl}/{_extras.WaterGoalMl} ml");
+    }
+
+    private void BtnWaterMinus_Click(object sender, RoutedEventArgs e)
+    {
+        _extras.RemoveWaterCup(250);
+        RefreshLunarAndWaterUi();
+    }
+
+    private void BtnSelectMascot_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is System.Windows.Controls.Button b && int.TryParse(b.Tag?.ToString(), out int raw) &&
+            Enum.IsDefined(typeof(NotchMascotKind), raw))
+        {
+            _extras.SetMascot((NotchMascotKind)raw);
+            RefreshLunarAndWaterUi();
+            RenderMascots(false, 0);
+            ShowBanner(_extras.Mascot == NotchMascotKind.Off
+                ? "Đã tắt linh vật Notch"
+                : $"✨ Linh vật Notch: {_extras.Mascot}");
+        }
+    }
+
+    private void Mascot_Pet_Click(object sender, MouseButtonEventArgs e)
+    {
+        if (_extras.Mascot == NotchMascotKind.Off) return;
+        _petTicksRemaining = 36;
+        RenderMascots(false, 2.0);
+        PulseShellPop();
+        e.Handled = true;
+    }
+
+    private void RenderMascots(bool blink, double bounce)
+    {
+        var kind = _extras.Mascot;
+        bool petted = _petTicksRemaining > 0;
+        CompactMascotCanvas.Visibility = (kind == NotchMascotKind.Off || _hasMedia) ? Visibility.Collapsed : Visibility.Visible;
+        if (CompactMascotCanvas.Visibility == Visibility.Visible)
+            DrawMascotOnCanvas(CompactMascotCanvas, kind, blink, petted, bounce, 0.80);
+        if (DashboardPanel.Visibility == Visibility.Visible)
+            DrawMascotOnCanvas(DashMascotCanvas, kind, blink, petted, bounce, 0.88);
+    }
+
+    private void DrawMascotOnCanvas(System.Windows.Controls.Canvas canvas, NotchMascotKind kind, bool blink, bool petted, double bounce, double scale)
+    {
+        canvas.Children.Clear();
+        if (kind == NotchMascotKind.Off) return;
+
+        double cx = canvas.Width / 2.0;
+        double cy = canvas.Height / 2.0 - bounce * 0.7 - (petted ? 1.2 : 0.0);
+        double lookX = (_pointerUnitX - 0.5) * 2.6 * scale;
+        double lookY = (_pointerUnitY - 0.5) * 1.6 * scale;
+        double eyeDx = 7.6 * scale;
+        double cheekDx = 12.6 * scale;
+
+        var whiteBrush = System.Windows.Media.Brushes.White;
+        var blackBrush = System.Windows.Media.Brushes.Black;
+        var cheekBrush = new SolidColorBrush(System.Windows.Media.Color.FromArgb(petted ? (byte)220 : (byte)115, 255, 108, 162));
+
+        // Ears / Body Silhouette
+        if (kind == NotchMascotKind.Neko || kind == NotchMascotKind.Kitsune)
+        {
+            var earBrush = kind == NotchMascotKind.Kitsune
+                ? new SolidColorBrush(System.Windows.Media.Color.FromRgb(255, 154, 72))
+                : new SolidColorBrush(System.Windows.Media.Color.FromArgb(230, 255, 255, 255));
+            foreach (double s in new[] { -1.0, 1.0 })
+            {
+                var ear = new System.Windows.Shapes.Polygon
+                {
+                    Fill = earBrush,
+                    Points = new PointCollection
+                    {
+                        new System.Windows.Point(cx + s * 7.5 * scale, cy - 3.5 * scale),
+                        new System.Windows.Point(cx + s * 11.5 * scale, cy - 9.0 * scale),
+                        new System.Windows.Point(cx + s * 3.0 * scale, cy - 5.0 * scale)
+                    }
+                };
+                canvas.Children.Add(ear);
+            }
+        }
+        else if (kind == NotchMascotKind.Mochi)
+        {
+            var body = new System.Windows.Shapes.Rectangle
+            {
+                Width = 28 * scale,
+                Height = 14 * scale,
+                RadiusX = 7 * scale,
+                RadiusY = 7 * scale,
+                Fill = new SolidColorBrush(System.Windows.Media.Color.FromArgb(48, 255, 255, 255)),
+                Stroke = new SolidColorBrush(System.Windows.Media.Color.FromArgb(120, 255, 255, 255)),
+                StrokeThickness = 0.8
+            };
+            System.Windows.Controls.Canvas.SetLeft(body, cx - 14 * scale);
+            System.Windows.Controls.Canvas.SetTop(body, cy - 7 * scale);
+            canvas.Children.Add(body);
+        }
+
+        // Eyes & Cheeks
+        foreach (double s in new[] { -1.0, 1.0 })
+        {
+            double ex = cx + s * eyeDx;
+            double ey = cy;
+
+            if (petted)
+            {
+                var happy = new System.Windows.Shapes.Polyline
+                {
+                    Stroke = whiteBrush,
+                    StrokeThickness = 1.6 * scale,
+                    StrokeStartLineCap = PenLineCap.Round,
+                    StrokeEndLineCap = PenLineCap.Round,
+                    Points = new PointCollection
+                    {
+                        new System.Windows.Point(ex - 3.2 * scale, ey + 1.2 * scale),
+                        new System.Windows.Point(ex, ey - 2.2 * scale),
+                        new System.Windows.Point(ex + 3.2 * scale, ey + 1.2 * scale)
+                    }
+                };
+                canvas.Children.Add(happy);
+            }
+            else if (blink)
+            {
+                var line = new System.Windows.Shapes.Line
+                {
+                    X1 = ex - 3.0 * scale,
+                    Y1 = ey,
+                    X2 = ex + 3.0 * scale,
+                    Y2 = ey,
+                    Stroke = whiteBrush,
+                    StrokeThickness = 1.5 * scale,
+                    StrokeStartLineCap = PenLineCap.Round,
+                    StrokeEndLineCap = PenLineCap.Round
+                };
+                canvas.Children.Add(line);
+            }
+            else if (kind == NotchMascotKind.Pixel)
+            {
+                double sz = 5.0 * scale;
+                var sq = new System.Windows.Shapes.Rectangle
+                {
+                    Width = sz,
+                    Height = sz,
+                    Fill = new SolidColorBrush(System.Windows.Media.Color.FromRgb(88, 245, 165))
+                };
+                System.Windows.Controls.Canvas.SetLeft(sq, ex - sz / 2.0);
+                System.Windows.Controls.Canvas.SetTop(sq, ey - sz / 2.0);
+                canvas.Children.Add(sq);
+
+                double psz = 2.3 * scale;
+                var pupil = new System.Windows.Shapes.Rectangle { Width = psz, Height = psz, Fill = blackBrush };
+                System.Windows.Controls.Canvas.SetLeft(pupil, ex - psz / 2.0 + lookX * 0.5);
+                System.Windows.Controls.Canvas.SetTop(pupil, ey - psz / 2.0 + lookY * 0.5);
+                canvas.Children.Add(pupil);
+            }
+            else
+            {
+                double r = (kind == NotchMascotKind.Bolitas ? 3.8 : 3.4) * scale;
+                var eye = new System.Windows.Shapes.Ellipse { Width = r * 2, Height = r * 2, Fill = whiteBrush };
+                System.Windows.Controls.Canvas.SetLeft(eye, ex - r);
+                System.Windows.Controls.Canvas.SetTop(eye, ey - r);
+                canvas.Children.Add(eye);
+
+                double pr = 1.7 * scale;
+                var pupil = new System.Windows.Shapes.Ellipse { Width = pr * 2, Height = pr * 2, Fill = blackBrush };
+                System.Windows.Controls.Canvas.SetLeft(pupil, ex - pr + lookX);
+                System.Windows.Controls.Canvas.SetTop(pupil, ey - pr + lookY);
+                canvas.Children.Add(pupil);
+            }
+
+            var cheek = new System.Windows.Shapes.Rectangle
+            {
+                Width = 3.8 * scale,
+                Height = 2.0 * scale,
+                RadiusX = 1.0 * scale,
+                RadiusY = 1.0 * scale,
+                Fill = cheekBrush
+            };
+            System.Windows.Controls.Canvas.SetLeft(cheek, cx + s * cheekDx - 1.9 * scale);
+            System.Windows.Controls.Canvas.SetTop(cheek, ey + 3.2 * scale);
+            canvas.Children.Add(cheek);
+        }
+    }
 }

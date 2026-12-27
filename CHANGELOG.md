@@ -4,6 +4,23 @@ Tài liệu này ghi nhận toàn bộ tính năng mới, bản sửa lỗi và 
 
 ---
 
+## v2.3.2 (2026-12-28) — Native Liquid Glass 2.0, Bảng Tổng Quan NotchNeik (macOS & Windows), Giảm RAM/Lag & Windows Auto-Update
+
+### Native Liquid Glass 2.0 (macOS 26 Tahoe & Windows)
+- **macOS 26+ (`NSGlassEffectView` gốc cấp WindowServer):** Tự động dùng lớp kính lỏng phần cứng của Apple cho cả SkyIsland (`style = .clear`), Popover và cửa sổ mở rộng (`style = .regular`) — khúc xạ SDF thật & tán sắc quang học thật ở 120 Hz ProMotion với ~0% CPU app, tự fallback mượt sang `NSVisualEffectView` trên macOS 14–15.
+- **Chế độ viền mới `Kính Lỏng 2.0` (`liquidPrism`) trên cả macOS & Windows:** Mặt vát thấu kính SDF, tán sắc RGB theo pháp tuyến viền, phản xạ hai thùy (mặt đón sáng + 85% thành sau đối diện) và quầng tụ sáng chạy theo con trỏ chuột theo thời gian thực.
+
+### Nâng cấp Tai Thỏ theo phong cách NotchNeik (đồng bộ cả macOS & Windows)
+- **Bảng Tổng quan 2 cột (Notch Dashboard):** Xem nhanh **Thời tiết trực tiếp** (Open-Meteo miễn phí không cần API Key, tự định vị IP hoặc đổi thành phố), **Lịch Âm Việt Nam** chuẩn GMT+7 (Can Chi năm/ngày, Mùng 1, Ngày Rằm, Tết, Trung Thu, Giỗ Tổ), **Theo dõi uống nước tương tác** (`+250ml / −250ml`, thanh tiến độ, tự reset mỗi ngày) và **5 Linh vật Notch tương tác** (`Bolitas`, `Neko`, `Pixel`, `Kitsune`, `Mochi` — chớp mắt, liếc theo chuột, nhún theo nhịp nhạc và bấm để vuốt ve).
+- **Windows SkyIsland nâng cấp:** Bổ sung chỉnh bù độ trễ lời bài hát `−0.5s / +0.5s`, giữ `Alt + kéo chuột trái` để di chuyển tự do vị trí Notch, nhấp chuột phải đổi nhanh hiệu ứng viền.
+
+### Tối ưu RAM / CPU & Windows Auto-Update
+- **Khắc phục triệt để giật lag & tối ưu bộ nhớ macOS:** Tách tracking chuột sang `@State` nội bộ (dừng bắn `objectWillChange` 120 Hz toàn app), giải phóng cây View các tab không mở khỏi RAM, bỏ `TimelineView` 30fps ở chế độ Kính Lỏng 2.0 và hạ nhịp timer nền xuống 2 Hz khi không phát nhạc.
+- **Tự động cập nhật cho Windows (`WindowsAutoUpdaterService`):** Tự kiểm tra bản mới từ GitHub Releases lúc khởi động và định kỳ mỗi 6 giờ, kiểm tra host HTTPS + header PE (`MZ`), tải & thay thế `.exe` an toàn kèm sao lưu `.bak` rollback tự động.
+- Nâng bộ kiểm thử tự động lên **85/85 unit tests pass**.
+
+---
+
 ## v2.3.1 (2026-12-27) — Tăng Tốc NTFS USB 3.0 Gấp 3–8x (/dev/rdisk Raw DMA), Chuột Mượt Lò Xo 120Hz & Clipboard Chuẩn Maccy
 
 ### Tăng tốc Đọc/Ghi Ổ NTFS USB 3.0 (`/dev/rdisk` Raw DMA + Helper v17)

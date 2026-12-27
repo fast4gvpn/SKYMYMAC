@@ -34,8 +34,10 @@ public partial class MainWindow : Window
     private readonly SkyAiService _skyAiSvc = new();
     private readonly SkyLauncherService _launcherSvc = new();
     private readonly CameraRawXmpService _acrXmpSvc = new();
+    private readonly WindowsAutoUpdaterService _updaterSvc = new();
     private readonly HashSet<string> _alertedLowBtDevices = new();
     private readonly System.Windows.Threading.DispatcherTimer _tickTimer;
+    private readonly System.Windows.Threading.DispatcherTimer _updateCheckTimer;
     private System.Windows.Forms.NotifyIcon? _trayIcon;
     private HwndSource? _hwndSource;
     private DynamicIslandWindow? _islandWindow;
@@ -83,6 +85,25 @@ public partial class MainWindow : Window
 
         _tickTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(1.5) };
         _tickTimer.Tick += (_, _) => SampleTelemetry();
+
+        _updateCheckTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromHours(6) };
+        _updateCheckTimer.Tick += (_, _) => _ = _updaterSvc.CheckForUpdatesAsync(false);
+
+        _updaterSvc.StatusChanged += msg => Dispatcher.BeginInvoke(() =>
+        {
+            BtnHeaderUpdate.ToolTip = msg;
+            if (_updaterSvc.AvailableUpdate != null)
+            {
+                BtnHeaderUpdate.Content = $"⬆ Cập nhật v{_updaterSvc.AvailableUpdate.Version}";
+                BtnHeaderUpdate.Foreground = new SolidColorBrush(System.Windows.Media.Color.FromRgb(251, 146, 60));
+            }
+        });
+        _updaterSvc.UpdateAvailable += info => Dispatcher.BeginInvoke(() =>
+        {
+            BtnHeaderUpdate.Content = $"⬆ Cập nhật v{info.Version}";
+            BtnHeaderUpdate.Foreground = new SolidColorBrush(System.Windows.Media.Color.FromRgb(251, 146, 60));
+            _islandWindow?.ShowBanner($"⬆ Có bản mới SkyMyMac v{info.Version} — bấm nút cập nhật!");
+        });
     }
 
     private void MainWindow_Loaded(object sender, RoutedEventArgs e)
@@ -147,6 +168,13 @@ public partial class MainWindow : Window
         RefreshStartupList();
         SampleTelemetry();
         _tickTimer.Start();
+        _updateCheckTimer.Start();
+        BtnHeaderUpdate.Content = $"Windows v{_updaterSvc.CurrentVersion} ✓";
+        _ = Task.Run(async () =>
+        {
+            await Task.Delay(TimeSpan.FromSeconds(6));
+            await _updaterSvc.CheckForUpdatesAsync(false);
+        });
 
         _skyLinkSvc.Start();
         SelectMainTab(0);
@@ -247,7 +275,7 @@ public partial class MainWindow : Window
         _trayIcon = new System.Windows.Forms.NotifyIcon
         {
             Icon = icon ?? System.Drawing.SystemIcons.Application,
-            Text = "SkyMyMac for Windows v2.3.1",
+            Text = "SkyMyMac for Windows v2.3.2",
             Visible = true
         };
 
@@ -1388,7 +1416,7 @@ public partial class MainWindow : Window
     private void BtnServicesInfo_Click(object sender, RoutedEventArgs e)
     {
         System.Windows.MessageBox.Show(
-            "SkyMyMac for Windows v2.3.1 — SkyAI, SkyLauncher, Camera Raw XMP & Continuity\nTác giả: Doanh\n\n• Box Zalo Hỗ Trợ: https://zalo.me/g/ds7ajncilihx3uzd1syg\n• Zalo Tư Vấn: 08 6832 6832\n• Chuyên: Tài khoản AI, Đồ họa, Cloud, Phần mềm bản quyền.",
+            "SkyMyMac for Windows v2.3.2 — Liquid Glass 2.0, Notch Dashboard, Auto-Update & Continuity\nTác giả: Doanh\n\n• Box Zalo Hỗ Trợ: https://zalo.me/g/ds7ajncilihx3uzd1syg\n• Zalo Tư Vấn: 08 6832 6832\n• Chuyên: Tài khoản AI, Đồ họa, Cloud, Phần mềm bản quyền.",
             "Giới thiệu & Dịch vụ TK",
             MessageBoxButton.OK,
             MessageBoxImage.Information);
@@ -1401,6 +1429,41 @@ public partial class MainWindow : Window
         Height = _isExpandedWindow ? 680 : 640;
         BtnExpandWindow.Content = _isExpandedWindow ? "⤡ Thu gọn" : "⤢ Mở rộng";
         if (!_isExpandedWindow) PositionNearTray();
+    }
+
+    private async void BtnHeaderUpdate_Click(object sender, RoutedEventArgs e)
+    {
+        if (_updaterSvc.AvailableUpdate != null)
+        {
+            var info = _updaterSvc.AvailableUpdate;
+            var res = System.Windows.MessageBox.Show(
+                $"Đã có bản mới SkyMyMac Windows v{info.Version} (hiện tại: v{_updaterSvc.CurrentVersion}).\n\nTải và tự động cập nhật ngay bây giờ?",
+                "Cập nhật tự động SkyMyMac",
+                MessageBoxButton.YesNo,
+                MessageBoxImage.Information);
+            if (res == MessageBoxResult.Yes)
+            {
+                BtnHeaderUpdate.Content = "Đang tải...";
+                bool ok = await _updaterSvc.DownloadAndInstallAsync(info);
+                if (ok)
+                {
+                    QuitCompletely();
+                }
+                else
+                {
+                    BtnHeaderUpdate.Content = $"⬆ Cập nhật v{info.Version}";
+                }
+            }
+            return;
+        }
+
+        BtnHeaderUpdate.Content = "Đang kiểm tra...";
+        var found = await _updaterSvc.CheckForUpdatesAsync(true);
+        if (found == null)
+        {
+            BtnHeaderUpdate.Content = $"Windows v{_updaterSvc.CurrentVersion} ✓";
+            _islandWindow?.ShowBanner($"✓ Đang dùng bản mới nhất v{_updaterSvc.CurrentVersion}");
+        }
     }
 
     private void BtnQuitApp_Click(object sender, RoutedEventArgs e) => QuitCompletely();

@@ -8,13 +8,13 @@ window.SKYMAC_DEFAULT_CONFIG = {
     siteName: "SkyMyMac",
     tagline: "All-in-One Super Toolkit cho macOS & Windows",
     repoSlug: "fast4gvpn/SKYMYMAC",
-    version: "v2.3.1",
-    releaseDate: "27/12/2026",
+    version: "v2.3.2",
+    releaseDate: "28/12/2026",
     defaultTheme: "cyberNeon",
     enableAurora: true,
     showAnnouncement: true,
-    announcementText: "Mới ra mắt v2.3.1 — Tăng tốc Đọc/Ghi NTFS USB 3.0 gấp 3–8x (/dev/rdisk DMA), Cuộn chuột lò xo 120Hz & Clipboard chuẩn Maccy (ô Password & TeamViewer)!",
-    announcementBadge: "MỚI v2.3.1"
+    announcementText: "Mới ra mắt v2.3.2 — Native Liquid Glass 2.0 (macOS 26 Tahoe), Bảng Tổng quan NotchNeik (Thời tiết, Lịch Âm VN, Uống nước, 5 Linh vật) & Auto-Update cho cả Windows!",
+    announcementBadge: "MỚI v2.3.2"
   },
 
   hero: {
@@ -33,12 +33,12 @@ window.SKYMAC_DEFAULT_CONFIG = {
   },
 
   downloads: {
-    macUrl: "https://github.com/fast4gvpn/SKYMYMAC/releases/download/v2.3.1/SkyMyMac.zip",
+    macUrl: "https://github.com/fast4gvpn/SKYMYMAC/releases/download/v2.3.2/SkyMyMac.zip",
     macFileName: "SkyMyMac.zip",
-    macSize: "~5.4 MB",
-    macSha256: "e00ddf9257239b5277bf04af019516febc3c92eaab9155256b2a168498f97f99",
-    winExeUrl: "https://github.com/fast4gvpn/SKYMYMAC/releases/download/v2.3.1/SkyMyMac-Windows-x64.exe",
-    winZipUrl: "https://github.com/fast4gvpn/SKYMYMAC/releases/download/v2.3.1/SkyMyMac-Windows-x64.zip",
+    macSize: "~5.5 MB",
+    macSha256: "b7e71898c934af45a474557a433f1d93074e3aa087058cbaa712951c7bf4530f",
+    winExeUrl: "https://github.com/fast4gvpn/SKYMYMAC/releases/download/v2.3.2/SkyMyMac-Windows-x64.exe",
+    winZipUrl: "https://github.com/fast4gvpn/SKYMYMAC/releases/download/v2.3.2/SkyMyMac-Windows-x64.zip",
     winSize: "~72 MB (Trọn gói .NET 8)",
     releasesUrl: "https://github.com/fast4gvpn/SKYMYMAC/releases/latest",
     gatekeeperCmd: "xattr -cr /Applications/SkyMyMac.app && open /Applications/SkyMyMac.app"
@@ -259,9 +259,21 @@ window.SKYMAC_DEFAULT_CONFIG = {
 
   changelog: [
     {
+      version: "v2.3.2",
+      date: "28/12/2026",
+      tag: "Mới nhất",
+      title: "Native Liquid Glass 2.0 (macOS 26 & Windows), Bảng Tổng Quan NotchNeik, Tối Ưu RAM/Lag & Windows Auto-Update",
+      bullets: [
+        "Kích hoạt lớp kính lỏng phần cứng NSGlassEffectView gốc của macOS 26 Tahoe (khúc xạ SDF thật, 120Hz ProMotion, ~0% CPU app) cho cả SkyIsland, Popover & cửa sổ mở rộng; bổ sung hiệu ứng Kính Lỏng 2.0 tán sắc RGB & quầng sáng bám chuột cho cả macOS & Windows.",
+        "Thêm Bảng Tổng quan 2 cột chuẩn NotchNeik trên cả macOS & Windows: Thời tiết trực tiếp Open-Meteo (không cần API Key), Lịch Âm Việt Nam GMT+7 (Can Chi, Mùng 1/Rằm/Tết/Trung Thu), Theo dõi uống nước tương tác & 5 Linh vật Notch vuốt ve được (Bolitas, Neko, Pixel, Kitsune, Mochi).",
+        "Sửa triệt để lag & tối ưu RAM/CPU macOS (tách hover tracking khỏi @Published, giải phóng tab ẩn, hạ timer nền xuống 2Hz khi nghỉ).",
+        "Bổ sung Tự động cập nhật cho Windows (WindowsAutoUpdaterService) kiểm tra GitHub Releases định kỳ mỗi 6 giờ kèm sao lưu rollback .bak."
+      ]
+    },
+    {
       version: "v2.3.1",
       date: "27/12/2026",
-      tag: "Mới nhất",
+      tag: "Ổn định",
       title: "Tăng Tốc NTFS USB 3.0 (/dev/rdisk DMA), Cuộn Chuột Lò Xo 120Hz & Clipboard Chuẩn Maccy",
       bullets: [
         "Biên dịch mới lõi ntfs-3g-macfuse chạy /dev/rdisk Raw DMA (110–128 KB/t) kèm Helper v17 (nosyncwrites, nosynconclose, auto_xattr), tăng tốc ghi NTFS USB 3.0 gấp 3–8 lần và không còn lỗi -8062.",

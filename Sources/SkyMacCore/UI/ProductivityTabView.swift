@@ -1149,11 +1149,36 @@ private struct DynamicIslandCardView: View {
                         .font(.system(size: FS.caption))
                         .toggleStyle(.switch)
                         .controlSize(.mini)
+
+                    Toggle(tr("Lịch Âm trên Notch", "Lunar on Notch"), isOn: $island.showLunarOnCollapsed)
+                        .font(.system(size: FS.caption))
+                        .toggleStyle(.switch)
+                        .controlSize(.mini)
                 }
 
-                // 4 Animated Border / Neon Glow Effect Selector
+                // 5 Interactive Notch Mascots (NotchNeik)
                 VStack(alignment: .leading, spacing: 5) {
-                    Text(tr("Hiệu ứng viền & ánh sáng Neon:", "Neon Border & Glow Effect:"))
+                    Text(tr("Linh vật Notch tương tác (5 nhân vật):", "Interactive Notch Mascot:"))
+                        .font(.system(size: FS.caption, weight: .semibold))
+                        .foregroundColor(Tone.muted)
+                    LazyVGrid(columns: [GridItem(.flexible(), spacing: 4), GridItem(.flexible(), spacing: 4), GridItem(.flexible(), spacing: 4)], spacing: 4) {
+                        ForEach(NotchMascotKind.allCases) { kind in
+                            UniformChoiceTile(
+                                kind.displayName,
+                                isSelected: island.mascotKind == kind,
+                                activeColor: kind == .off ? Tone.accent : kind.accentTint
+                            ) {
+                                withAnimation(.spring(response: 0.32, dampingFraction: 0.74)) {
+                                    island.mascotKind = kind
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // 5 Animated Border / Liquid Glass 2.0 Effect Selector
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(tr("Hiệu ứng viền & Kính Lỏng 2.0:", "Liquid Glass 2.0 & Border Effect:"))
                         .font(.system(size: FS.caption, weight: .semibold))
                         .foregroundColor(Tone.muted)
                     LazyVGrid(columns: [GridItem(.flexible(), spacing: 5), GridItem(.flexible(), spacing: 5)], spacing: 5) {

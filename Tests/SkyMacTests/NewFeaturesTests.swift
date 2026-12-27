@@ -424,7 +424,7 @@ struct NewFeaturesTests {
     @Test
     func v2DynamicIslandThemesAndTodos() throws {
         #expect(IslandVisualTheme.allCases.count == 12)
-        #expect(IslandBorderEffect.allCases.count == 4)
+        #expect(IslandBorderEffect.allCases.count == 5)
         for t in IslandVisualTheme.allCases {
             #expect(t.borderSpectrum.count >= 4)
         }
