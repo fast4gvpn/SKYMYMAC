@@ -132,4 +132,19 @@ struct ClipboardTests {
         #expect(reloaded.items.filter { $0.type == .image }.count == 1)
         #expect(reloaded.items.first(where: { $0.type == .image })?.isPinned == true)
     }
+
+    @Test
+    func clipboardCarbonHotKeyAndRemoteDesktopPasteHelpers() {
+        let mods = ClipboardPasteHelper.carbonModifiers(from: [.maskCommand, .maskShift])
+        #expect(mods != 0)
+        #expect(ClipboardPasteHelper.carbonModifiers(from: []) == 0)
+
+        #expect(ClipboardPasteHelper.isRemoteDesktopApp("com.teamviewer.TeamViewer") == true)
+        #expect(ClipboardPasteHelper.isRemoteDesktopApp("com.philandro.anydesk") == true)
+        #expect(ClipboardPasteHelper.isRemoteDesktopApp("com.carriez.rustdesk") == true)
+        #expect(ClipboardPasteHelper.isRemoteDesktopApp("com.apple.Safari") == false)
+
+        #expect(ClipboardPasteHelper.pasteSettleDelay(forBundleID: "com.teamviewer.TeamViewer") >= 0.15)
+        #expect(ClipboardPasteHelper.pasteSettleDelay(forBundleID: "com.apple.Safari") < 0.10)
+    }
 }

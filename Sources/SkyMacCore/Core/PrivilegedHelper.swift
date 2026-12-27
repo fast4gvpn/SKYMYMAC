@@ -4,8 +4,8 @@ public enum PrivilegedHelper {
     public static let powerPath = "/Library/PrivilegedHelperTools/com.opensource.skymac.power"
     public static let smcPath = "/Library/PrivilegedHelperTools/com.opensource.skymac.smc"
     public static let sudoersPath = "/etc/sudoers.d/skymac_power"
-    public static let requiredVersion = 13
-    public static let ntfsMinVersion = 13
+    public static let requiredVersion = 17
+    public static let ntfsMinVersion = 17
     public static let adBlockMinVersion = 13
 
     public static var isInstalled: Bool {
@@ -96,8 +96,16 @@ public enum PrivilegedHelper {
             try fm.copyItem(at: powerSrc, to: stagedPower)
             try fm.copyItem(at: scriptSrc, to: stagedScript)
 
+            let ntfsSrc = resURL.appendingPathComponent("ntfs/ntfs-3g-macfuse")
+            var ntfsArg = ""
+            if fm.fileExists(atPath: ntfsSrc.path) {
+                let stagedNtfs = stageDir.appendingPathComponent("ntfs-3g-macfuse")
+                try fm.copyItem(at: ntfsSrc, to: stagedNtfs)
+                ntfsArg = " \(shellQuote(stagedNtfs.path))"
+            }
+
             let user = NSUserName()
-            let cmd = "/bin/bash \(shellQuote(stagedScript.path)) \(shellQuote(stagedSMC.path)) \(shellQuote(stagedPower.path)) \(shellQuote(user))"
+            let cmd = "/bin/bash \(shellQuote(stagedScript.path)) \(shellQuote(stagedSMC.path)) \(shellQuote(stagedPower.path)) \(shellQuote(user))\(ntfsArg)"
             let appleScript = "do shell script \"\(appleScriptEscape(cmd))\" with administrator privileges"
 
             let proc = Process()

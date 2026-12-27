@@ -28,18 +28,39 @@ struct MouseFixTests {
     }
 
     @Test
-    func smoothScrollImpulseAcceleratesRapidFlicksAndRespectsInversion() {
+    func smoothScrollImpulseNormalizesNotchesDampsTimelineAndAcceleratesProgressively() {
         let gentle = MouseScrollTransform.computeSmoothPixelImpulse(
             rawNotchDelta: 1,
             reverse: false,
             multiplier: 1.0,
             secondsSincePreviousSameDirection: 0.5
         )
-        let rapid = MouseScrollTransform.computeSmoothPixelImpulse(
+        // macOS HID pre-accelerated delta (e.g. 5) must normalize to 1 discrete notch (no double-accel explosion!)
+        let hidPreAccelerated = MouseScrollTransform.computeSmoothPixelImpulse(
+            rawNotchDelta: 5,
+            reverse: false,
+            multiplier: 1.0,
+            secondsSincePreviousSameDirection: 0.5
+        )
+        let rapidSustained = MouseScrollTransform.computeSmoothPixelImpulse(
             rawNotchDelta: 1,
             reverse: false,
             multiplier: 1.0,
-            secondsSincePreviousSameDirection: 0.025
+            secondsSincePreviousSameDirection: 0.025,
+            consecutiveFastTicks: 4
+        )
+        let slowFine = MouseScrollTransform.computeSmoothPixelImpulse(
+            rawNotchDelta: 1,
+            reverse: false,
+            multiplier: 0.2,
+            secondsSincePreviousSameDirection: 0.5
+        )
+        let shiftTimeline = MouseScrollTransform.computeSmoothPixelImpulse(
+            rawNotchDelta: 1,
+            reverse: false,
+            multiplier: 1.0,
+            secondsSincePreviousSameDirection: 0.5,
+            isHorizontalPrecision: true
         )
         let inverted = MouseScrollTransform.computeSmoothPixelImpulse(
             rawNotchDelta: 1,
@@ -48,9 +69,36 @@ struct MouseFixTests {
             secondsSincePreviousSameDirection: 0.5
         )
 
-        #expect(gentle > 40 && gentle < 70)
-        #expect(rapid > gentle * 3.0)
-        #expect(inverted < 0 && abs(inverted) == gentle * 2.0)
+        #expect(gentle == 32.0)
+        #expect(hidPreAccelerated == gentle)
+        #expect(slowFine > 5.0 && slowFine < 8.0)
+        #expect(shiftTimeline == gentle * 0.5)
+        #expect(rapidSustained > gentle * 2.0 && rapidSustained < gentle * 3.0)
+        #expect(inverted == -gentle * 2.0)
+    }
+
+    @Test
+    func criticallyDampedSpringScrollHasZeroOvershootAndSmoothConvergence() {
+        var remaining = 32.0
+        var velocity = remaining * MouseScrollSmoothness.standard.springOmega * 0.25
+        var totalMoved = 0.0
+
+        for _ in 0..<60 { // 500ms at 120Hz
+            let res = MouseScrollTransform.stepCriticallyDampedSpring(
+                remaining: remaining,
+                velocity: velocity,
+                omega: MouseScrollSmoothness.standard.springOmega,
+                dt: 1.0 / 120.0
+            )
+            #expect(res.remaining >= -0.0001) // Strictly zero overshoot
+            #expect(res.stepDelta >= 0.0)     // Monotonic smooth progression
+            remaining = res.remaining
+            velocity = res.velocity
+            totalMoved += res.stepDelta
+        }
+
+        #expect(abs(totalMoved - 32.0) < 0.2)
+        #expect(remaining < 0.2)
     }
 
     @Test

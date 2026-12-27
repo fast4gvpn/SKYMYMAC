@@ -25,6 +25,7 @@ public final class AppUpdaterManager: ObservableObject, SkyModule {
     @Published public private(set) var state: AppUpdateState = .idle
     @Published public private(set) var latestDownloadURL: URL?
     @Published public private(set) var latestVersionTag: String?
+    private var periodicCheckTimer: Timer?
     @Published public var isAutoUpdateEnabled: Bool {
         didSet {
             UserDefaults.standard.set(isAutoUpdateEnabled, forKey: "skymymac_auto_update_github_v2")
@@ -61,9 +62,23 @@ public final class AppUpdaterManager: ObservableObject, SkyModule {
             guard let self else { return }
             await self.checkForUpdates(silent: true, autoInstallIfNewer: self.isAutoUpdateEnabled)
         }
+        // Also re-check every 6 hours so Macs kept awake for days/weeks still pick up new releases automatically
+        periodicCheckTimer?.invalidate()
+        let timer = Timer(timeInterval: 6 * 3600, repeats: true) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                await self.checkForUpdates(silent: true, autoInstallIfNewer: self.isAutoUpdateEnabled)
+            }
+        }
+        timer.tolerance = 600
+        RunLoop.main.add(timer, forMode: .common)
+        periodicCheckTimer = timer
     }
 
-    public func stop() {}
+    public func stop() {
+        periodicCheckTimer?.invalidate()
+        periodicCheckTimer = nil
+    }
 
     /// Validates that a remote update download URL uses HTTPS on an official GitHub release host.
     public nonisolated static func isTrustedReleaseURL(_ url: URL) -> Bool {

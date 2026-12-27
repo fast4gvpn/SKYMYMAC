@@ -1,0 +1,678 @@
+<!DOCTYPE html>
+<html lang="vi" data-theme="cyberNeon">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SkyMyMac — All-in-One Super Toolkit cho macOS & Windows</title>
+  <meta name="description" content="Thay thế 12+ phần mềm trả phí trên macOS & Windows chỉ trong 1 ứng dụng ~5.6 MB: Dynamic Island 120 FPS, SkyAI Giọng nói Neural Zero-Key, Cuộn chuột 120Hz không khoảng đen, Gõ Nhanh Tiếng Việt, Khoá sạc Pin AlDente, Đọc/Ghi NTFS & BetterDisplay." />
+  <link rel="icon" type="image/png" href="assets/logo.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <!-- Animated Liquid Glass Aurora Mesh -->
+  <div class="aurora-bg" aria-hidden="true">
+    <div class="aurora-orb o1"></div>
+    <div class="aurora-orb o2"></div>
+    <div class="aurora-orb o3"></div>
+  </div>
+  <div class="grid-overlay" aria-hidden="true"></div>
+
+  <!-- Local Draft Indicator (only visible if edited via Admin Studio in this browser) -->
+  <div id="draftBanner" class="draft-banner" hidden>
+    <span>🛠️ Đang hiển thị bản chỉnh sửa cục bộ từ <strong>Admin Studio</strong></span>
+    <a href="admin.html" class="draft-link">Mở Admin Studio ↗</a>
+    <button id="btnResetDraftQuick" type="button" class="draft-reset">Khôi phục bản gốc</button>
+  </div>
+
+  <!-- Dynamic Announcement Ribbon -->
+  <div id="announcementBar" class="announcement-bar">
+    <span id="announcementBadge" class="pill">MỚI v2.3.0</span>
+    <span id="announcementText"></span>
+  </div>
+
+  <!-- Sticky Liquid Glass Navbar -->
+  <header class="navbar">
+    <a href="#" class="brand">
+      <img src="assets/logo.png" alt="SkyMyMac Logo" />
+      <span id="navSiteName">SkyMyMac</span>
+      <span id="navVersion" class="brand-ver">v2.3.0</span>
+    </a>
+
+    <nav class="nav-links" aria-label="Điều hướng chính">
+      <a href="#playground">Trải nghiệm</a>
+      <a href="#bento">Điểm sáng</a>
+      <a href="#features">Tính năng</a>
+      <a href="#compare">So sánh</a>
+      <a href="#install">Cài đặt</a>
+      <a href="#services" id="navServicesLink">Hỗ trợ</a>
+    </nav>
+
+    <div class="nav-actions">
+      <div class="theme-dots" id="themeDots" title="Đổi màu chủ đề Liquid Glass trực tiếp"></div>
+      <a id="navDownloadBtn" href="#install" class="btn btn-primary btn-sm">⬇ Tải ngay</a>
+      <a href="admin.html" class="btn btn-ghost btn-sm" title="Quản trị nội dung No-DB Admin Studio">⚙ Admin</a>
+    </div>
+  </header>
+
+  <main>
+    <!-- ==================================================================
+         HERO SECTION
+         ================================================================== -->
+    <section class="hero">
+      <div class="container">
+        <div class="hero-eyebrow">
+          <span class="pulse-dot"></span>
+          <span id="heroEyebrow">macOS 14–26 Tahoe (Apple Silicon) • Windows 10/11 x64 • Mã nguồn mở MIT</span>
+        </div>
+
+        <h1>
+          <span id="heroTitle1">Biến máy Mac của bạn thành</span><br />
+          <span id="heroTitleGradient" class="gradient-text">Siêu Công Cụ All-in-One</span>
+        </h1>
+
+        <p id="heroSubtitle" class="hero-sub"></p>
+
+        <div class="hero-ctas">
+          <a id="ctaMacDownload" href="#" class="btn btn-primary">
+            <span></span>
+            <span id="ctaMacText">Tải bản macOS (Apple Silicon)</span>
+          </a>
+          <a id="ctaWinDownload" href="#" class="btn">
+            <span>🪟</span>
+            <span id="ctaWinText">Tải bản Windows x64</span>
+          </a>
+          <a id="ctaGithub" href="https://github.com/fast4gvpn/SKYMYMAC" target="_blank" rel="noopener" class="btn btn-ghost">
+            <span>★</span>
+            <span>Mã nguồn GitHub</span>
+          </a>
+        </div>
+
+        <div class="live-gh-bar" id="liveGhBar">
+          <span>📦 Phiên bản: <strong id="ghLatestTag">v2.3.0</strong></span>
+          <span>•</span>
+          <span>⭐ GitHub Stars: <strong id="ghStars">—</strong></span>
+          <span>•</span>
+          <span>⬇️ Tổng lượt tải: <strong id="ghDownloads">—</strong></span>
+          <span>•</span>
+          <span>📅 Phát hành: <strong id="ghReleaseDate">19/12/2026</strong></span>
+        </div>
+
+        <div class="stats-grid" id="heroStats"></div>
+
+        <!-- ================================================================
+             INTERACTIVE MACBOOK + SKYISLAND LIVE SIMULATOR
+             ================================================================ -->
+        <div id="playground" class="demo-stage reveal">
+          <div class="demo-screen">
+            <!-- Simulated macOS Menu Bar -->
+            <div class="mac-menubar">
+              <div class="mac-menu-left">
+                <span></span>
+                <strong>SkyMyMac</strong>
+                <span class="menu-dim">Tiện ích</span>
+                <span class="menu-dim">Tai Thỏ</span>
+                <span class="menu-dim">SkyAI</span>
+              </div>
+              <div class="mac-menu-right">
+                <span id="simMenuCpu">CPU 14%</span>
+                <span id="simMenuBat">🔋 80%</span>
+                <span id="simMenuClock">09:41</span>
+              </div>
+            </div>
+
+            <!-- Interactive Live SkyIsland Notch -->
+            <div class="notch-anchor">
+              <div id="liveIsland" class="skyisland" role="button" tabindex="0" title="Bấm để thu gọn / mở rộng SkyIsland">
+                <div class="skyisland-inner" id="liveIslandInner">
+                  <!-- Compact Pill State -->
+                  <div class="island-compact-row">
+                    <div style="display:flex;align-items:center;gap:8px;">
+                      <span class="eq-bars" id="compactEq"><i></i><i></i><i></i><i></i></span>
+                      <span id="compactTrackName">Đừng Làm Trái Tim Anh Đau</span>
+                    </div>
+                    <span id="compactRightBadge" style="font-family:var(--font-mono);font-size:10.5px;color:var(--accent-3);">120 FPS</span>
+                  </div>
+
+                  <!-- Expanded Liquid Glass State -->
+                  <div class="island-expanded-content">
+                    <div class="island-top-meta">
+                      <div style="display:flex;align-items:center;gap:6px;">
+                        <button type="button" class="island-chip" id="btnCycleSkin" title="Đổi giao diện Tai Thỏ">✨ Cyber Neon</button>
+                        <button type="button" class="island-chip" id="btnQuickTimer" title="Chạy đếm ngược 5 giây trực tiếp">⏱ 5s Demo</button>
+                      </div>
+                      <div style="display:flex;align-items:center;gap:8px;font-family:var(--font-mono);">
+                        <span id="islandTimerDisplay" style="color:var(--warn);font-weight:800;display:none;">00:05</span>
+                        <span>CPU <b id="islandCpuVal">14%</b></span>
+                        <span>🔋 <b id="islandBatVal">80%</b></span>
+                      </div>
+                    </div>
+
+                    <div class="island-music-row">
+                      <div class="album-art" id="islandArt">🎵</div>
+                      <div class="music-info">
+                        <div class="music-title" id="islandTitle">Đừng Làm Trái Tim Anh Đau</div>
+                        <div class="music-artist" id="islandArtist">Sơn Tùng M-TP • Spotify</div>
+                        <div class="music-lyric" id="islandLyric">♪ Hình như trong lòng anh đã không còn hình bóng ai ngoài em...</div>
+                      </div>
+                      <div class="music-controls">
+                        <button type="button" class="ctrl-btn" id="btnPrevTrack" aria-label="Bài trước">⏮</button>
+                        <button type="button" class="ctrl-btn" id="btnPlayPause" aria-label="Phát / Tạm dừng">⏸</button>
+                        <button type="button" class="ctrl-btn" id="btnNextTrack" aria-label="Bài tiếp">⏭</button>
+                      </div>
+                    </div>
+
+                    <div class="island-quick-dock">
+                      <button type="button" class="dock-pill active" data-jump-tab="tab-island">🏝️ Đảo</button>
+                      <button type="button" class="dock-pill" data-jump-tab="tab-ai">✨ AI</button>
+                      <button type="button" class="dock-pill" data-jump-tab="tab-mouse">🖱️ Cuộn</button>
+                      <button type="button" class="dock-pill" data-jump-tab="tab-mouse">⌨️ Gõ</button>
+                      <button type="button" class="dock-pill" data-jump-tab="tab-system">🔋 Pin</button>
+                      <button type="button" class="dock-pill" id="btnToggleCompact">⇕ Gọn</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Interactive Demo Switcher Tabs -->
+            <div class="demo-tabs" role="tablist">
+              <button type="button" class="demo-tab active" data-tab="tab-island">🏝️ SkyIsland 120 FPS</button>
+              <button type="button" class="demo-tab" data-tab="tab-ai">✨ SkyAI Giọng Nói Zero-Key</button>
+              <button type="button" class="demo-tab" data-tab="tab-mouse">🖱️ Cuộn 120Hz & ⌨️ Gõ Nhanh</button>
+              <button type="button" class="demo-tab" data-tab="tab-system">🔋 Pin AlDente & Tiện Ích</button>
+            </div>
+
+            <div class="demo-panels">
+              <!-- TAB 1: SkyIsland 120 FPS Interactive Controls -->
+              <div class="demo-panel active" id="tab-island">
+                <div class="sim-grid-2">
+                  <div class="sim-box">
+                    <div class="sim-box-head">
+                      <strong>🎨 Tuỳ biến Tai Thỏ trực tiếp</strong>
+                      <span class="sim-mini-tag">ProMotion 120Hz</span>
+                    </div>
+                    <p class="sim-note">Bấm vào Tai Thỏ phía trên để mở rộng / thu gọn, thử đổi màu chủ đề, phát nhạc hoặc bấm thử các thanh HUD Neon:</p>
+
+                    <div class="sim-control-row">
+                      <span>Trạng thái Đảo:</span>
+                      <button type="button" class="prompt-chip" id="btnIslandExpand">Mở rộng / Thu gọn</button>
+                      <button type="button" class="prompt-chip" id="btnIslandDemoAlarm">🔔 Test Đếm ngược 5s</button>
+                    </div>
+
+                    <div class="sim-slider-group">
+                      <label for="hudVolumeSlider">
+                        <span>🔊 HUD Âm lượng Neon</span>
+                        <strong id="hudVolumeVal">72%</strong>
+                      </label>
+                      <input type="range" id="hudVolumeSlider" min="0" max="100" value="72" />
+                      <div class="neon-hud-bar"><div id="hudVolumeFill" style="width:72%;"></div></div>
+                    </div>
+
+                    <div class="sim-slider-group">
+                      <label for="hudBrightSlider">
+                        <span>☀️ HUD Độ sáng Màn hình Ngoài (DDC/CI)</span>
+                        <strong id="hudBrightVal">85%</strong>
+                      </label>
+                      <input type="range" id="hudBrightSlider" min="10" max="100" value="85" />
+                      <div class="neon-hud-bar warm"><div id="hudBrightFill" style="width:85%;"></div></div>
+                    </div>
+                  </div>
+
+                  <div class="sim-box">
+                    <div class="sim-box-head">
+                      <strong>⚡ Tiện ích mở tức thì trên Tai Thỏ</strong>
+                      <span class="sim-mini-tag">0% CPU nghỉ</span>
+                    </div>
+                    <div class="island-feature-pills">
+                      <div class="mini-tile">
+                        <span>🎵</span>
+                        <div>
+                          <b>Lời bài hát 1:1</b>
+                          <small>Spotify • Apple Music • YouTube</small>
+                        </div>
+                      </div>
+                      <div class="mini-tile">
+                        <span>🪞</span>
+                        <div>
+                          <b>Gương soi Camera</b>
+                          <small>Chỉnh tóc nhanh trước khi họp Zoom</small>
+                        </div>
+                      </div>
+                      <div class="mini-tile">
+                        <span>📁</span>
+                        <div>
+                          <b>Kệ thả nén Media</b>
+                          <small>Kéo tệp lên Tai Thỏ nén MP4/GIF/MP3</small>
+                        </div>
+                      </div>
+                      <div class="mini-tile">
+                        <span>🎧</span>
+                        <div>
+                          <b>Cảnh báo Pin Bluetooth</b>
+                          <small>AirPods / Magic Mouse tụt dưới 15%</small>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- TAB 2: SkyAI Zero-Key Voice Chat Simulator -->
+              <div class="demo-panel" id="tab-ai">
+                <div class="sim-grid-2">
+                  <div class="sim-box">
+                    <div class="sim-box-head">
+                      <strong>✨ SkyAI — Trò chuyện không cần API Key</strong>
+                      <label class="voice-toggle">
+                        <input type="checkbox" id="aiVoiceToggle" />
+                        <span>🔊 Đọc giọng nói</span>
+                      </label>
+                    </div>
+                    <div class="sim-chat-log" id="aiChatLog"></div>
+                    <form id="aiSimForm" class="sim-chat-form">
+                      <input type="text" id="aiSimInput" class="telex-input" aria-label="Nhập câu hỏi cho SkyAI" placeholder="Thử hỏi: giá vàng, thời tiết, đặt báo thức, pin máy..." autocomplete="off" />
+                      <button type="submit" class="btn btn-primary btn-sm">Gửi ↑</button>
+                    </form>
+                  </div>
+
+                  <div class="sim-box">
+                    <div class="sim-box-head">
+                      <strong>💬 Bấm hỏi thử ngay (3 tầng AI)</strong>
+                      <span class="sim-mini-tag">Zero-Key</span>
+                    </div>
+                    <p class="sim-note">Hoạt động ngay lần đầu cài mà chưa cần API Key. Nhấn các câu hỏi mẫu bên dưới để xem phản hồi thực tế:</p>
+                    <div class="prompt-chips" id="aiPromptChips">
+                      <button type="button" class="prompt-chip" data-prompt="Hôm nay giá vàng bao nhiêu?">🪙 Giá vàng hôm nay?</button>
+                      <button type="button" class="prompt-chip" data-prompt="Thời tiết Hà Nội hôm nay?">🌤️ Thời tiết Hà Nội?</button>
+                      <button type="button" class="prompt-chip" data-prompt="Đặt đếm ngược 5 giây">⏰ Đếm ngược 5 giây</button>
+                      <button type="button" class="prompt-chip" data-prompt="Pin và CPU máy Mac thế nào?">🔋 Tình trạng Pin & CPU?</button>
+                      <button type="button" class="prompt-chip" data-prompt="Hôm nay ngày mấy âm lịch?">📅 Xem ngày & Âm lịch</button>
+                      <button type="button" class="prompt-chip" data-prompt="Kể 1 câu chuyện cười">😄 Kể chuyện cười</button>
+                    </div>
+                    <div class="tier-list">
+                      <div><b>Tầng 1 (Offline):</b> Giờ, Âm lịch, Pin/CPU, Toán, Báo thức thật.</div>
+                      <div><b>Tầng 2 (Miễn phí):</b> Thời tiết, Giá vàng, Tỷ giá, Tin VN, Wiki.</div>
+                      <div><b>Tầng 3 (Nâng cao):</b> Apple Intelligence • Ollama • Gemini / OpenAI.</div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- TAB 3: Mac Mouse Fix Hard-Stop + Gõ Nhanh Live Telex Tester -->
+              <div class="demo-panel" id="tab-mouse">
+                <div class="sim-grid-2">
+                  <div class="sim-box">
+                    <div class="sim-box-head">
+                      <strong>🖱️ Mac Mouse Fix — Hết khoảng đen đỉnh trang</strong>
+                      <button type="button" class="prompt-chip" id="btnTriggerScrollTest">↑ Lăn kịch đỉnh</button>
+                    </div>
+                    <p class="sim-note">Lăn chuột lên trên 2 khung hoặc bấm nút <b>"↑ Lăn kịch đỉnh"</b> để thấy sự khác biệt giữa bật lò xo cũ và cơ chế <b>Dừng Cứng v2.3.0</b>:</p>
+                    <div class="scroll-compare">
+                      <div class="scroll-mini">
+                        <div class="scroll-mini-title bad">❌ Mặc định / App cũ</div>
+                        <div class="scroll-viewport" id="scrollBadViewport">
+                          <div class="scroll-black-label">Khoảng đen thừa khó chịu!</div>
+                          <div class="scroll-sheet" id="scrollBadSheet">
+                            <b>Đầu trang nội dung</b><br />
+                            Khi lăn chuột lên quá đỉnh, khung bị kéo tụt xuống để lộ dải đen phía trên...
+                          </div>
+                        </div>
+                      </div>
+                      <div class="scroll-mini">
+                        <div class="scroll-mini-title good">✅ SkyMyMac v2.3.0</div>
+                        <div class="scroll-viewport" id="scrollGoodViewport">
+                          <div class="scroll-sheet" id="scrollGoodSheet">
+                            <b>Đầu trang nội dung</b><br />
+                            Chạm mép là dừng cứng chắc chắn (0px), cuộn 120Hz siêu mượt & hỗ trợ Shift+Lăn ngang!
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div class="sim-box">
+                    <div class="sim-box-head">
+                      <strong>⌨️ Thử Bộ Gõ Tiếng Việt (Gõ Nhanh Telex)</strong>
+                      <span class="sim-mini-tag">Chuẩn IDE</span>
+                    </div>
+                    <p class="sim-note">Gõ thử tiếng Việt Telex ngay bên dưới (không nuốt chữ, không đúp dấu kiểu <code>caìi</code> / <code>thao tc</code>):</p>
+                    <input type="text" id="telexPlayground" class="telex-input" aria-label="Thử gõ tiếng Việt Telex" placeholder="Gõ thử: thao tacs, vieetj nam, caif ddatw..." autocomplete="off" />
+                    <div class="prompt-chips" style="margin-top:10px;">
+                      <button type="button" class="prompt-chip" data-telex="thao tacs sieeu muowtj">thao tacs → thao tác</button>
+                      <button type="button" class="prompt-chip" data-telex="caif ddatw vieetj nam">caif ddatw → cài đặt</button>
+                      <button type="button" class="prompt-chip" data-telex="khoong bi nuoot chuwx">khoong bi nuoot chuwx</button>
+                    </div>
+                    <div class="telex-status" id="telexStatus">Đang bật chế độ Telex chuẩn • Hỗ trợ Delay Riêng cho Android Studio / VS Code / Antigravity.</div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- TAB 4: Battery AlDente SMC & Productivity Split -->
+              <div class="demo-panel" id="tab-system">
+                <div class="sim-grid-2">
+                  <div class="sim-box">
+                    <div class="sim-box-head">
+                      <strong>🔋 Khoá Sạc Pin SMC (AlDente-Style)</strong>
+                      <span class="sim-mini-tag" id="smcStateTag">Đang khoá sạc 80%</span>
+                    </div>
+                    <div class="sim-slider-group">
+                      <label for="smcLimitSlider">
+                        <span>Giới hạn mức sạc tối đa (Pin hiện tại: 80%)</span>
+                        <strong id="smcLimitVal">80%</strong>
+                      </label>
+                      <input type="range" id="smcLimitSlider" min="60" max="100" step="5" value="80" />
+                    </div>
+                    <div class="power-flow">
+                      <div class="pf-node">🔌 Adapter<br /><b id="pfAdapter">26W</b></div>
+                      <div class="pf-arrow">→</div>
+                      <div class="pf-node">💻 Máy Mac<br /><b>26W</b></div>
+                      <div class="pf-arrow" id="pfBatArrow">✕</div>
+                      <div class="pf-node" id="pfBatNode">🔋 Pin (80%)<br /><b id="pfBatWatt">0W • Giữ ngưỡng</b></div>
+                    </div>
+                    <p class="sim-note" style="margin-top:10px;">Kéo thanh giới hạn lên 85%–100% hoặc xuống 60%–75% để xem sơ đồ dòng điện thay đổi trực tiếp.</p>
+                  </div>
+
+                  <div class="sim-box">
+                    <div class="sim-box-head">
+                      <strong>🧩 Tab Tiện Ích Phân Nhóm v2.3.0</strong>
+                      <div class="mini-seg">
+                        <button type="button" class="mini-seg-btn active" data-prod-tier="everyday">Phổ thông (7)</button>
+                        <button type="button" class="mini-seg-btn" data-prod-tier="power">Chuyên sâu (7)</button>
+                      </div>
+                    </div>
+                    <div class="prod-preview-list" id="prodPreviewList"></div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================================================================
+         BENTO SPOTLIGHT HIGHLIGHTS
+         ================================================================== -->
+    <section id="bento">
+      <div class="container">
+        <div class="section-head reveal">
+          <span class="section-tag">Thiết kế tinh hoa</span>
+          <h2>Mọi công cụ đắt giá nhất, hợp nhất trong 1 trải nghiệm Liquid Glass</h2>
+          <p>Thuần Swift + AppKit trên macOS & native WPF .NET 8 trên Windows — không Electron nặng nề, không quảng cáo, tối ưu 120Hz.</p>
+        </div>
+
+        <div class="bento-grid">
+          <article class="glass-card bento-card bento-span-7 reveal">
+            <div class="bento-icon">✨</div>
+            <h3>SkyAI Zero-Key — Nói chuyện & Ra lệnh thật ngay khi vừa cài</h3>
+            <p>Không cần tài khoản, không cần nhập API Key vẫn nghe giọng đọc Neural tiếng Việt tự nhiên, hỏi thời tiết, giá vàng, tỷ giá, tin tức, lịch họp, âm lịch và đặt báo thức đổ chuông trực tiếp trên Tai Thỏ.</p>
+            <ul class="mini-list">
+              <li>3 tầng trí tuệ: Offline tức thì → Dữ liệu thực tế miễn phí → Apple Intelligence / Ollama / Gemini & OpenAI</li>
+              <li>5 công cụ Writing Tools (Tóm tắt, Viết lại, Gợi ý đáp, Dịch chuẩn, Đây là gì?) tự động dán thay thế văn bản</li>
+              <li>Tự động tránh lỗi giới hạn Free Tier của Google AI Studio bằng grounding dữ liệu thực tế miễn phí</li>
+            </ul>
+          </article>
+
+          <article class="glass-card bento-card bento-span-5 reveal">
+            <div class="bento-icon">🏝️</div>
+            <h3>SkyIsland 120 FPS Liquid Glass</h3>
+            <p>Biến vùng Tai Thỏ thành trung tâm điều khiển nghệ thuật với viền Neon xoay 360°, 12 chủ đề phong cảnh, lời bài hát trực tiếp, gương soi camera & kệ kéo-thả nén video.</p>
+            <ul class="mini-list">
+              <li>Hiển thị HUD Âm lượng & Độ sáng thay thế hoàn toàn hộp macOS cũ</li>
+              <li>Tự tắt mọi vòng lặp timer khi nghỉ — tiêu thụ 0% CPU</li>
+            </ul>
+          </article>
+
+          <article class="glass-card bento-card bento-span-4 reveal">
+            <div class="bento-icon">🖱️</div>
+            <h3>Mac Mouse Fix & Gõ Nhanh IDE</h3>
+            <p>Cuộn chuột rời 120Hz chạm đỉnh dừng cứng hết khoảng đen, giữ Shift cuộn ngang, kèm Bộ gõ Tiếng Việt Telex/VNI kiến trúc GoNhanh không nuốt chữ trên Android Studio, VS Code & Cursor.</p>
+          </article>
+
+          <article class="glass-card bento-card bento-span-4 reveal">
+            <div class="bento-icon">🔋</div>
+            <h3>Phần cứng: Pin SMC, NTFS & HiDPI</h3>
+            <p>Khoá sạc pin chống chai kiểu AlDente, đọc/ghi ổ cứng NTFS Windows 1 chạm không cần Terminal, chỉnh độ sáng màn hình rời bằng F1/F2 và tạo Màn hình ảo 4K 120Hz.</p>
+          </article>
+
+          <article class="glass-card bento-card bento-span-4 reveal">
+            <div class="bento-icon">🪟</div>
+            <h3>Đồng bộ macOS ↔ Windows (SkyLink)</h3>
+            <p>Bản Windows x64 gói gọn 1 file .exe duy nhất có SkyLauncher (Alt+Space), Dynamic Island, Lưu XMP Camera Raw và đồng bộ Clipboard / gửi tệp siêu tốc 2 chiều qua LAN Wi-Fi.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================================================================
+         FULL FEATURE EXPLORER (DYNAMIC FROM site-config.js)
+         ================================================================== -->
+    <section id="features">
+      <div class="container">
+        <div class="section-head reveal">
+          <span class="section-tag">Hệ sinh thái 35+ công cụ</span>
+          <h2>Khám phá trọn bộ tính năng SkyMyMac</h2>
+          <p>Phân tách rõ ràng giữa nhu cầu <strong>Phổ thông</strong> dùng hằng ngày, bộ công cụ <strong>Chuyên sâu</strong> cho Dev/Designer/Nhiếp ảnh, <strong>Phần cứng</strong> và <strong>Windows x64</strong>.</p>
+        </div>
+
+        <div class="filter-bar reveal">
+          <div class="filter-pills" id="featureFilterPills">
+            <button type="button" class="filter-pill active" data-cat="all">Tất cả</button>
+            <button type="button" class="filter-pill" data-cat="everyday">⭐ Phổ thông</button>
+            <button type="button" class="filter-pill" data-cat="power">⚡ Chuyên sâu</button>
+            <button type="button" class="filter-pill" data-cat="hardware">🖥️ Phần cứng & Pin</button>
+            <button type="button" class="filter-pill" data-cat="windows">🪟 Windows x64</button>
+          </div>
+          <input type="search" id="featureSearch" class="search-box" aria-label="Tìm kiếm tính năng" placeholder="🔍 Tìm tính năng (vd: NTFS, XMP, OCR, Pin)..." />
+        </div>
+
+        <div class="features-grid" id="featuresGrid"></div>
+      </div>
+    </section>
+
+    <!-- ==================================================================
+         COMPARISON TABLE VS PAID APPS
+         ================================================================== -->
+    <section id="compare">
+      <div class="container">
+        <div class="section-head reveal">
+          <span class="section-tag">Tiết kiệm hàng triệu đồng</span>
+          <h2>1 ứng dụng 5.6 MB thay thế cả kho phần mềm trả phí</h2>
+          <p>Thay vì cài rời rạc hơn 10 ứng dụng chạy ngầm tốn hàng GB RAM và tốn hàng trăm USD bản quyền, tất cả đều nằm gọn trong SkyMyMac.</p>
+        </div>
+
+        <div class="compare-wrap reveal">
+          <div style="overflow-x:auto;">
+            <table class="compare-table">
+              <thead>
+                <tr>
+                  <th>Phần mềm trả phí tương đương</th>
+                  <th>Chức năng chính</th>
+                  <th>Chi phí mua lẻ</th>
+                  <th>Trên SkyMyMac</th>
+                </tr>
+              </thead>
+              <tbody id="compareBody"></tbody>
+            </table>
+          </div>
+          <div class="compare-summary">
+            <div>
+              <strong>Tổng giá trị thay thế:</strong>
+              <span id="compareTotalUsd" class="price-old" style="font-size:18px;margin-left:8px;">$152+</span>
+              <span style="color:var(--text-muted);margin-left:6px;">(~3.800.000đ+)</span>
+            </div>
+            <div style="display:flex;align-items:center;gap:12px;">
+              <span class="price-free" style="font-size:16px;">✨ SkyMyMac: 0đ Trọn đời • Mã nguồn mở MIT</span>
+              <a id="compareDownloadCta" href="#install" class="btn btn-primary btn-sm">Tải ngay</a>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================================================================
+         3-STEP INSTALL GUIDE & DOWNLOAD CENTER
+         ================================================================== -->
+    <section id="install">
+      <div class="container">
+        <div class="section-head reveal">
+          <span class="section-tag">Cài đặt trong 30 giây</span>
+          <h2>Tải xuống & Bắt đầu sử dụng ngay</h2>
+          <p>Hỗ trợ đầy đủ MacBook/iMac/Mac mini chip Apple Silicon (M1–M4, macOS 14–26) và PC/Laptop Windows 10/11 64-bit.</p>
+        </div>
+
+        <div class="steps-grid reveal">
+          <div class="glass-card">
+            <div class="step-num">01</div>
+            <h3 style="margin:0 0 8px;">Tải gói phát hành chính thức</h3>
+            <p style="margin:0 0 14px;color:var(--text-muted);font-size:13.5px;">Chọn phiên bản phù hợp với máy tính của bạn. Đóng gói sạch trực tiếp từ GitHub Releases.</p>
+            <div style="display:flex;flex-direction:column;gap:8px;">
+              <a id="dlMacBtn" href="#" class="btn btn-primary btn-sm"> Tải macOS (<span id="dlMacSize">~5.6 MB</span>)</a>
+              <a id="dlWinExeBtn" href="#" class="btn btn-sm">🪟 Tải Windows .exe (<span id="dlWinSize">~72 MB</span>)</a>
+              <a id="dlWinZipBtn" href="#" class="btn btn-ghost btn-sm">📦 Tải Windows Portable .zip</a>
+            </div>
+          </div>
+
+          <div class="glass-card">
+            <div class="step-num">02</div>
+            <h3 style="margin:0 0 8px;">Mở ứng dụng qua Gatekeeper (macOS)</h3>
+            <p style="margin:0 0 8px;color:var(--text-muted);font-size:13.5px;">Giải nén kéo <code>SkyMyMac.app</code> vào thư mục <strong>Applications</strong>, sau đó mở Terminal chạy đúng 1 dòng lệnh:</p>
+            <div class="code-copy">
+              <code id="gatekeeperCode">xattr -cr /Applications/SkyMyMac.app && open /Applications/SkyMyMac.app</code>
+              <button type="button" class="btn btn-sm" id="btnCopyGatekeeper">Copy</button>
+            </div>
+            <div class="sha-row">
+              <span>SHA-256 macOS:</span>
+              <code id="macShaText">...</code>
+              <button type="button" class="island-chip" id="btnCopySha">Chép</button>
+            </div>
+          </div>
+
+          <div class="glass-card">
+            <div class="step-num">03</div>
+            <h3 style="margin:0 0 8px;">Cấp quyền & Trải nghiệm 120Hz</h3>
+            <p style="margin:0 0 12px;color:var(--text-muted);font-size:13.5px;">Bật quyền Trợ năng (Accessibility) để dùng Cuộn chuột 120Hz, Gõ Nhanh & phím tắt toàn cục. Trợ lý SkyAI trò chuyện được ngay không cần nhập Key!</p>
+            <ul class="mini-list">
+              <li>Bật/tắt từng module độc lập theo nhu cầu</li>
+              <li>Tự động báo cập nhật bản mới từ GitHub</li>
+              <li>An toàn tuyệt đối — 100% mã nguồn công khai</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================================================================
+         CHANGELOG TIMELINE
+         ================================================================== -->
+    <section id="changelog">
+      <div class="container">
+        <div class="section-head reveal">
+          <span class="section-tag">Lịch sử nâng cấp</span>
+          <h2>Liên tục tối ưu từng khung hình</h2>
+          <p>Mọi bản phát hành đều lắng nghe phản hồi thực tế từ cộng đồng người dùng macOS & Windows tại Việt Nam.</p>
+        </div>
+        <div class="timeline reveal" id="changelogTimeline"></div>
+      </div>
+    </section>
+
+    <!-- ==================================================================
+         COMMUNITY, SERVICES & DONATE (TOGGLEABLE FROM ADMIN STUDIO)
+         ================================================================== -->
+    <section id="services">
+      <div class="container">
+        <div class="section-head reveal">
+          <span class="section-tag">Cộng đồng & Đồng hành</span>
+          <h2 id="servicesTitle">Cộng Đồng Hỗ Trợ & Dịch Vụ Đồng Hành</h2>
+          <p id="servicesSubtitle"></p>
+        </div>
+
+        <div class="services-grid reveal" id="servicesGrid"></div>
+
+        <div class="glass-card support-bar reveal">
+          <div>
+            <strong style="font-size:15.5px;">Cần hỗ trợ cài đặt, góp ý tính năng hoặc tư vấn bản quyền?</strong>
+            <div style="color:var(--text-muted);font-size:13px;margin-top:3px;">
+              Zalo trực tiếp: <strong id="supportZaloPhone" style="color:#fff;">08 6832 6832</strong> • Hỗ trợ nhanh chóng 1-1
+            </div>
+          </div>
+          <div style="display:flex;flex-wrap:wrap;gap:8px;">
+            <a id="btnZaloDirect" href="#" target="_blank" rel="noopener" class="btn btn-primary btn-sm">💬 Nhắn Zalo</a>
+            <a id="btnZaloGroup" href="#" target="_blank" rel="noopener" class="btn btn-sm">👥 Box Zalo Hỗ Trợ</a>
+            <a id="btnFacebook" href="#" target="_blank" rel="noopener" class="btn btn-sm">📘 Facebook</a>
+            <button type="button" id="btnOpenPricing" class="btn btn-sm">🖼️ Bảng giá Adobe</button>
+            <button type="button" id="btnOpenDonate" class="btn btn-sm">☕ Donate tác giả</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================================================================
+         FAQ ACCORDION
+         ================================================================== -->
+    <section id="faq">
+      <div class="container">
+        <div class="section-head reveal">
+          <span class="section-tag">Câu hỏi thường gặp</span>
+          <h2>Giải đáp nhanh trước khi tải</h2>
+        </div>
+        <div class="faq-list reveal" id="faqList"></div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Footer -->
+  <footer>
+    <div class="container footer-row">
+      <div style="display:flex;align-items:center;gap:10px;">
+        <img src="assets/logo.png" alt="SkyMyMac" style="width:26px;height:26px;border-radius:7px;" />
+        <span><strong id="footerBrand" style="color:#fff;">SkyMyMac</strong> — Thiết kế bởi © Doanh • Giấy phép MIT Mã nguồn mở</span>
+      </div>
+      <div style="display:flex;flex-wrap:wrap;align-items:center;gap:14px;">
+        <a id="footerReleases" href="https://github.com/fast4gvpn/SKYMYMAC/releases" target="_blank" rel="noopener">GitHub Releases</a>
+        <a id="footerRepo" href="https://github.com/fast4gvpn/SKYMYMAC" target="_blank" rel="noopener">Mã nguồn</a>
+        <a href="admin.html" class="btn btn-sm">⚙️ Admin Studio (No-DB)</a>
+      </div>
+    </div>
+  </footer>
+
+  <!-- Donate QR Modal -->
+  <div id="donateModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="donateModalTitle">
+    <div class="modal-card">
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;">
+        <strong id="donateModalTitle" style="font-size:17px;">☕ Ủng hộ tác giả SkyMyMac</strong>
+        <button type="button" class="ctrl-btn" data-close-modal="donateModal" aria-label="Đóng">✕</button>
+      </div>
+      <p style="margin:0;font-size:13px;color:var(--text-muted);">Mọi ly cà phê đều là động lực giúp SkyMyMac duy trì miễn phí trọn đời & cập nhật tính năng mới.</p>
+      <img src="assets/donate_qr.jpg" alt="QR Donate Techcombank" />
+      <div class="code-copy" style="margin-top:8px;justify-content:center;">
+        <span id="donateBankInfo">Techcombank • 71728888888</span>
+        <button type="button" class="btn btn-sm" id="btnCopyBank">Chép STK</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Adobe Pricing Poster Modal -->
+  <div id="pricingModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="pricingModalTitle">
+    <div class="modal-card" style="width:min(680px,100%);">
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">
+        <strong id="pricingModalTitle" style="font-size:17px;">🎨 Bảng giá dịch vụ bản quyền chính hãng</strong>
+        <button type="button" class="ctrl-btn" data-close-modal="pricingModal" aria-label="Đóng">✕</button>
+      </div>
+      <img src="assets/adobe_pricing.jpg" alt="Bảng giá dịch vụ Adobe & AI" style="width:100%;max-height:72vh;object-fit:contain;border-radius:14px;" />
+      <div style="margin-top:12px;display:flex;justify-content:center;gap:10px;">
+        <a id="modalZaloBtn" href="#" target="_blank" rel="noopener" class="btn btn-primary btn-sm">💬 Liên hệ Zalo tư vấn ngay</a>
+        <button type="button" class="btn btn-sm" data-close-modal="pricingModal">Đóng</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Scripts (Pure Static, No Database Required) -->
+  <script src="site-config.js"></script>
+  <script src="store.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

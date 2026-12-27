@@ -262,7 +262,7 @@ case "$1" in
         echo "MODE:" $("$SMC" -k "F${ID}Md" -r 2>/dev/null || true)
         ;;
     version)
-        echo "HELPER_VERSION:13"
+        echo "HELPER_VERSION:17"
         ;;
     ntfs-rw)
         PART="${2:-}"
@@ -315,8 +315,10 @@ case "$1" in
             for CANDIDATE in "/Library/Application Support/SkyMyMac/ntfs/ntfs-3g" /usr/local/bin/ntfs-3g /usr/local/sbin/ntfs-3g; do
                 if BIN=$(trusted_executable "$CANDIDATE"); then
                     RESOLVED_BIN=$(/usr/bin/readlink "$CANDIDATE" 2>/dev/null || echo "$CANDIDATE")
+                    IS_MACFUSE_BIN=0
                     case "$RESOLVED_BIN" in
                         *ntfs-3g-macfuse)
+                            IS_MACFUSE_BIN=1
                             if ! trusted_file /usr/local/lib/libfuse.2.dylib >/dev/null; then
                                 LAST_NTFS_ERR="Thư viện macFUSE (/usr/local/lib/libfuse.2.dylib) thiếu hoặc không an toàn (không thuộc root). Hãy cài lại macFUSE."
                                 continue
@@ -329,11 +331,33 @@ case "$1" in
                             fi
                             ;;
                     esac
-                    LAST_NTFS_ERR=$("$BIN" "/dev/$PART" "$MNT_POINT" -o "local,allow_other,nodev,nosuid,auto_xattr,recover,sync,windows_names,uid=${UID_NUM},gid=${GID_NUM},volname=${SAFE_NAME}" 2>&1)
+                    # High-throughput buffered NTFS-3G options:
+                    # - nosyncwrites + nosynconclose (macFUSE): disables MNT_SYNCHRONOUS & per-file close() fsync stalls.
+                    # - auto_xattr (NEVER noapplexattr): allows macOS Finder to copy folders with xattrs without error -8062.
+                    # - big_writes + max_write=131072 + iosize=1048576: 128KB-1MB write batches paired with /dev/rdisk raw DMA.
+                    # - daemon_timeout=600 (macFUSE): prevents macFUSE from forcibly unmounting slow SMR HDDs mid-copy.
+                    # Note: Eject & Sleep still flush cleanly via diskutil unmount + /bin/sync before unmounting.
+                    if [ "$IS_MACFUSE_BIN" -eq 1 ]; then
+                        PRIMARY_OPTS="local,allow_other,nodev,nosuid,noatime,nosyncwrites,nosynconclose,auto_xattr,big_writes,iosize=1048576,max_write=131072,recover,windows_names,daemon_timeout=600,uid=${UID_NUM},gid=${GID_NUM},volname=${SAFE_NAME}"
+                    else
+                        PRIMARY_OPTS="local,allow_other,nodev,nosuid,noatime,big_writes,auto_xattr,recover,windows_names,uid=${UID_NUM},gid=${GID_NUM},volname=${SAFE_NAME}"
+                    fi
+                    FALLBACK_OPTS="local,allow_other,nodev,nosuid,noatime,auto_xattr,recover,windows_names,uid=${UID_NUM},gid=${GID_NUM},volname=${SAFE_NAME}"
+
+                    LAST_NTFS_ERR=$("$BIN" "/dev/$PART" "$MNT_POINT" -o "$PRIMARY_OPTS" 2>&1)
                     if [ $? -eq 0 ]; then
                         MOUNTED_OK=1
-                        DRIVER_USED="ntfs-3g-sync"
+                        DRIVER_USED="ntfs-3g-fast"
                         return 0
+                    fi
+                    # Fallback only if FUSE rejected an optional flag (never retry on hibernated/dirty volume errors)
+                    if ! printf '%s' "$LAST_NTFS_ERR" | /usr/bin/grep -qiE 'hibernat|dirty|unsafe|unclean|metadata kept in Windows cache'; then
+                        LAST_NTFS_ERR=$("$BIN" "/dev/$PART" "$MNT_POINT" -o "$FALLBACK_OPTS" 2>&1)
+                        if [ $? -eq 0 ]; then
+                            MOUNTED_OK=1
+                            DRIVER_USED="ntfs-3g"
+                            return 0
+                        fi
                     fi
                 elif [ -e "$CANDIDATE" ]; then
                     LAST_NTFS_ERR="Driver NTFS hoặc thư mục chứa driver không an toàn (phải do root sở hữu, không cho người dùng sửa). Hãy cài lại driver từ SkyMyMac."
@@ -343,7 +367,7 @@ case "$1" in
             # Priority 2: Tuxera NTFS driver
             TUXERA_BIN="/Library/Filesystems/tuxera_ntfs.fs/Contents/Resources/mount_tuxera_ntfs"
             if TUXERA_BIN=$(trusted_executable "$TUXERA_BIN"); then
-                if "$TUXERA_BIN" -o rw,sync,auto,nodev,nosuid,noowners "/dev/$PART" "$MNT_POINT" >/dev/null 2>&1 ||
+                if "$TUXERA_BIN" -o rw,noatime,auto,nodev,nosuid,noowners "/dev/$PART" "$MNT_POINT" >/dev/null 2>&1 ||
                    "$TUXERA_BIN" -o rw,auto,nodev,nosuid,noowners "/dev/$PART" "$MNT_POINT" >/dev/null 2>&1; then
                     MOUNTED_OK=1
                     DRIVER_USED="tuxera"
@@ -354,7 +378,7 @@ case "$1" in
             # Priority 3: Paragon NTFS driver if installed
             PARAGON_BIN="/Library/Filesystems/ufsd_NTFS.fs/Contents/Resources/mount_ufsd_NTFS"
             if PARAGON_BIN=$(trusted_executable "$PARAGON_BIN"); then
-                if "$PARAGON_BIN" -o rw,sync,auto,nodev,nosuid,noowners "/dev/$PART" "$MNT_POINT" >/dev/null 2>&1 ||
+                if "$PARAGON_BIN" -o rw,noatime,auto,nodev,nosuid,noowners "/dev/$PART" "$MNT_POINT" >/dev/null 2>&1 ||
                    "$PARAGON_BIN" -o rw,auto,nodev,nosuid,noowners "/dev/$PART" "$MNT_POINT" >/dev/null 2>&1; then
                     MOUNTED_OK=1
                     DRIVER_USED="paragon"

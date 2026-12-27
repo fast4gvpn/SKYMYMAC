@@ -554,7 +554,7 @@ public struct SystemTabView: View {
                             }
                         } else if battery.needsHelperUpdate {
                             HStack {
-                                Text(tr("Có bản Helper v\(PrivilegedHelper.requiredVersion) mới với bản sửa bảo mật (hiện tại: v\(battery.helperVersion)).", "SMC Helper v\(PrivilegedHelper.requiredVersion) includes security fixes (current: v\(battery.helperVersion))."))
+                                Text(tr("Có bản Helper v\(PrivilegedHelper.requiredVersion) mới (tăng tốc NTFS USB 3.0 & sửa bảo mật, hiện tại: v\(battery.helperVersion)).", "Helper v\(PrivilegedHelper.requiredVersion) adds fast USB 3.0 NTFS DMA & security fixes (current: v\(battery.helperVersion))."))
                                     .font(.system(size: FS.caption))
                                     .foregroundColor(Tone.warn)
                                 Spacer()

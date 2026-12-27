@@ -7,6 +7,7 @@ export PATH=/usr/bin:/bin:/usr/sbin:/sbin
 SRC_SMC="${1:-}"
 SRC_HELPER="${2:-}"
 TARGET_USER="${3:-}"
+SRC_NTFS_MACFUSE="${4:-}"
 
 DIR=/Library/PrivilegedHelperTools
 POWER="$DIR/com.opensource.skymac.power"
@@ -50,6 +51,17 @@ echo "$TARGET_USER ALL=(root) NOPASSWD: $POWER" >> "$TMP"
 /bin/mv -f "$SMC_NEW" "$SMC"
 /bin/mv -f "$POWER_NEW" "$POWER"
 /usr/bin/install -o root -g wheel -m 440 "$TMP" "$SUDOERS"
+
+# Also refresh already-installed ntfs-3g-macfuse with the bundled /dev/rdisk-accelerated binary
+if [ -n "$SRC_NTFS_MACFUSE" ] && [ -f "$SRC_NTFS_MACFUSE" ] && [ ! -L "$SRC_NTFS_MACFUSE" ]; then
+    for DST_NTFS in "/usr/local/bin/ntfs-3g-macfuse" "/Library/Application Support/SkyMyMac/ntfs/ntfs-3g-macfuse"; do
+        if [ -f "$DST_NTFS" ] && [ ! -L "$DST_NTFS" ]; then
+            NTFS_NEW="${DST_NTFS}.new.$$"
+            /usr/bin/install -o root -g wheel -m 755 "$SRC_NTFS_MACFUSE" "$NTFS_NEW"
+            /bin/mv -f "$NTFS_NEW" "$DST_NTFS"
+        fi
+    done
+fi
 
 trap - EXIT
 /bin/rm -f "$TMP"

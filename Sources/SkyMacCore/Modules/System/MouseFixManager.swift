@@ -2,7 +2,7 @@ import AppKit
 import CoreGraphics
 import Combine
 
-/// Smooth scroll decay feel presets inspired by Mac Mouse Fix.
+/// Smooth scroll feel presets inspired by Mac Mouse Fix (critically-damped spring physics).
 public enum MouseScrollSmoothness: String, CaseIterable, Identifiable, Sendable {
     case crisp
     case standard
@@ -19,17 +19,21 @@ public enum MouseScrollSmoothness: String, CaseIterable, Identifiable, Sendable 
         }
     }
 
-    /// Exponential decay time constant in seconds (smaller = tighter stop, larger = silkier glide).
-    public var decayTau: Double {
+    /// Natural angular frequency ω (rad/s) for critically-damped spring (ζ = 1.0).
+    /// Higher ω = tighter/snappier stop; lower ω = longer, silkier Mac Mouse Fix glide.
+    public var springOmega: Double {
         switch self {
-        case .crisp: return 0.036
-        case .standard: return 0.054
-        case .silky: return 0.086
+        case .crisp: return 28.0
+        case .standard: return 19.0
+        case .silky: return 13.5
         }
     }
+
+    /// Characteristic time constant (1 / ω) in seconds.
+    public var decayTau: Double { 1.0 / springOmega }
 }
 
-/// Pure scroll-inversion, phase & acceleration math helper (unit-testable without CGEvent tap).
+/// Pure scroll-inversion, phase, critically-damped spring & acceleration math helper (unit-testable).
 public enum MouseScrollTransform {
     /// Built-in apps (remote desktop & VM consoles) where discrete scrolling should not be smoothed.
     public static let defaultExcludedBundleIDs: Set<String> = [
@@ -74,40 +78,76 @@ public enum MouseScrollTransform {
         return (deltaY, deltaX, false)
     }
 
-    /// Computes smooth, continuously-accelerated pixel impulse for a single discrete external mouse wheel notch.
-    /// Single gentle click -> crisp ~54px; rapid consecutive flicks -> smoothly ramps up to 3.6x
-    /// without jerky step-function jumps.
+    /// Advances a critically-damped spring (ζ = 1.0) chasing target displacement `0` from
+    /// remaining distance `remaining` and current signed speed `velocity` (px/s).
+    /// Closed-form analytical solution: unconditionally stable for any `dt`, C¹ continuous velocity
+    /// (buttery Mac Mouse Fix motion without harsh frame-1 jerks), and mathematically ZERO overshoot.
+    public static func stepCriticallyDampedSpring(
+        remaining: Double,
+        velocity: Double,
+        omega: Double,
+        dt: Double
+    ) -> (remaining: Double, velocity: Double, stepDelta: Double) {
+        let w = max(5.0, min(60.0, omega))
+        // State variable d = position - target = -remaining; v = d(position)/dt = velocity
+        let d = -remaining
+        let expTerm = exp(-w * dt)
+        let c = velocity + w * d
+        let newD = (d + c * dt) * expTerm
+        let newV = (velocity - w * c * dt) * expTerm
+        let newRemaining = -newD
+        let stepDelta = remaining - newRemaining
+        return (newRemaining, newV, stepDelta)
+    }
+
+    /// Computes controlled, Mac Mouse Fix-style pixel impulse for a single discrete external mouse wheel notch.
+    /// - Normalizes discrete wheel notches to ±1 so macOS HID's built-in acceleration (deltaAxis1 = 2..6)
+    ///   NEVER double-multiplies with our own curve.
+    /// - Gentle single clicks are crisp & controlled (~32px vertical / ~16px horizontal Shift+Scroll timeline).
+    /// - Rapid sustained flicks smoothly build progressive momentum without sudden speed explosions.
     public static func computeSmoothPixelImpulse(
         rawNotchDelta: Double,
         reverse: Bool,
         multiplier: Double,
-        secondsSincePreviousSameDirection: Double
+        secondsSincePreviousSameDirection: Double,
+        consecutiveFastTicks: Int = 0,
+        isHorizontalPrecision: Bool = false
     ) -> Double {
         guard rawNotchDelta != 0 else { return 0 }
-        let sign = reverse ? -1.0 : 1.0
-        let clampedMult = max(0.5, min(8.0, multiplier))
-        let basePixelsPerNotch = 54.0
+        let sign = (rawNotchDelta > 0 ? 1.0 : -1.0) * (reverse ? -1.0 : 1.0)
+        let clampedMult = max(0.2, min(4.0, multiplier))
 
-        // Continuous quadratic ease-in acceleration curve from 1.0x (dt >= 0.22s) up to 3.6x (dt <= 0.025s)
+        // Normalize discrete notches to unit magnitude (preserve sub-unit high-res fractions < 1.0)
+        let absRaw = abs(rawNotchDelta)
+        let normalizedNotch = absRaw < 1.0 ? absRaw : 1.0
+
+        // Calibrated Mac Mouse Fix base step at 1.0x:
+        // Vertical: 32px (~2 lines) | Horizontal / Shift+Scroll (editing timelines): 16px (precision damped)
+        let basePixelsPerNotch = isHorizontalPrecision ? 16.0 : 32.0
+
+        // Progressive acceleration: slow clicks (dt >= 0.16s) stay strictly 1.0x;
+        // rapid multi-tick spins scale smoothly up to ~2.65x vertical / ~1.75x horizontal.
         let dt = max(0.0, secondsSincePreviousSameDirection)
+        let maxExtraAccel = isHorizontalPrecision ? 0.75 : 1.65
         let accel: Double
-        if dt >= 0.22 {
+        if dt >= 0.16 {
             accel = 1.0
         } else {
-            let t = max(0.0, min(1.0, (0.22 - dt) / (0.22 - 0.025)))
-            accel = 1.0 + 2.6 * (t * t)
+            let speedT = max(0.0, min(1.0, (0.16 - dt) / (0.16 - 0.025)))
+            let streakFactor = consecutiveFastTicks <= 0
+                ? 0.45
+                : min(1.0, 0.45 + Double(consecutiveFastTicks) * 0.22)
+            accel = 1.0 + maxExtraAccel * (speedT * speedT) * streakFactor
         }
 
-        // Normalize typical hardware notch magnitudes (±1..±3) cleanly
-        let clampedNotch = max(-6.0, min(6.0, rawNotchDelta))
-        return clampedNotch * sign * basePixelsPerNotch * clampedMult * accel
+        return sign * normalizedNotch * basePixelsPerNotch * clampedMult * accel
     }
 
     public static func apply(to event: CGEvent, reverseVertical: Bool, reverseHorizontal: Bool, multiplier: Double) {
         let isContinuous = event.getIntegerValueField(.scrollWheelEventIsContinuous) != 0
         guard !isContinuous else { return } // Never touch MacBook Trackpad!
 
-        let scale = max(0.5, min(8.0, multiplier))
+        let scale = max(0.2, min(4.0, multiplier))
         if reverseVertical || abs(scale - 1.0) > 0.01 {
             let sign = reverseVertical ? -1.0 : 1.0
             let d1 = event.getIntegerValueField(.scrollWheelEventDeltaAxis1)
@@ -129,10 +169,10 @@ public enum MouseScrollTransform {
     }
 }
 
-/// High-frequency (120Hz) smooth pixel-scroll synthesizer inspired by Mac Mouse Fix.
-/// Converts discrete mouse wheel steps (`isContinuous == 0`) into smooth continuous pixel streams
-/// (`isContinuous == 1`) with optional elastic bounce (OFF by default so scrolling stops cleanly at
-/// top/bottom edges with zero black overscroll gap) and 0% CPU when idle.
+/// High-frequency (120Hz) critically-damped spring smooth scroll engine inspired by Mac Mouse Fix.
+/// Converts discrete external mouse wheel clicks (`isContinuous == 0`) into buttery C¹-continuous
+/// pixel streams (`isContinuous == 1`) with optional elastic bounce (OFF by default so scrolling
+/// stops cleanly at top/bottom edges with zero black overscroll gap) and 0% CPU when idle.
 final class SmoothMouseScrollEngine: @unchecked Sendable {
     static let syntheticScrollMarker: Int64 = 0x534B59534352 // "SKYSCR"
 
@@ -141,24 +181,29 @@ final class SmoothMouseScrollEngine: @unchecked Sendable {
     private var cachedEventSource: CGEventSource?
 
     private var remainingY: Double = 0
+    private var velocityY: Double = 0
     private var remainingX: Double = 0
+    private var velocityX: Double = 0
     private var fracY: Double = 0
     private var fracX: Double = 0
+
     private var lastTickTime: CFAbsoluteTime = 0
     private var lastNotchTimeY: CFAbsoluteTime = 0
     private var lastNotchSignY: Double = 0
+    private var fastStreakY: Int = 0
     private var lastNotchTimeX: CFAbsoluteTime = 0
     private var lastNotchSignX: Double = 0
+    private var fastStreakX: Int = 0
     private var activeFlags: CGEventFlags = []
     private var gestureActive: Bool = false
 
-    private var decayTau: Double = MouseScrollSmoothness.standard.decayTau
+    private var springOmega: Double = MouseScrollSmoothness.standard.springOmega
     private var elasticBounceEnabled: Bool = false
     private let frameIntervalSeconds: Double = 1.0 / 120.0
 
-    func updateConfig(decayTau: Double, elasticBounceEnabled: Bool) {
+    func updateConfig(springOmega: Double, elasticBounceEnabled: Bool) {
         queue.async { [weak self] in
-            self?.decayTau = max(0.02, min(0.15, decayTau))
+            self?.springOmega = max(8.0, min(40.0, springOmega))
             self?.elasticBounceEnabled = elasticBounceEnabled
         }
     }
@@ -169,60 +214,86 @@ final class SmoothMouseScrollEngine: @unchecked Sendable {
         reverseVertical: Bool,
         reverseHorizontal: Bool,
         multiplier: Double,
-        flags: CGEventFlags
+        flags: CGEventFlags,
+        isHorizontalPrecision: Bool
     ) {
         let now = CFAbsoluteTimeGetCurrent()
         queue.async { [weak self] in
             guard let self else { return }
             self.activeFlags = flags
 
-            var addedY = 0.0
             if deltaY != 0 {
                 let signNow = deltaY > 0 ? 1.0 : -1.0
                 let dtSame = (signNow == self.lastNotchSignY) ? (now - self.lastNotchTimeY) : 999.0
+                if dtSame < 0.16 {
+                    self.fastStreakY = min(8, self.fastStreakY + 1)
+                } else {
+                    self.fastStreakY = 0
+                }
                 self.lastNotchTimeY = now
                 self.lastNotchSignY = signNow
 
-                addedY = MouseScrollTransform.computeSmoothPixelImpulse(
+                let addedY = MouseScrollTransform.computeSmoothPixelImpulse(
                     rawNotchDelta: deltaY,
                     reverse: reverseVertical,
                     multiplier: multiplier,
-                    secondsSincePreviousSameDirection: dtSame
+                    secondsSincePreviousSameDirection: dtSame,
+                    consecutiveFastTicks: self.fastStreakY,
+                    isHorizontalPrecision: false
                 )
 
-                // Instant reversal: immediately drop stale opposite momentum so direction change has 0ms lag
+                // Instant reversal: drop stale opposite momentum so direction change has 0ms lag
                 if (self.remainingY > 0 && addedY < 0) || (self.remainingY < 0 && addedY > 0) {
                     self.remainingY = 0
+                    self.velocityY = 0
                     self.fracY = 0
                 }
-                self.remainingY = max(-4500.0, min(4500.0, self.remainingY + addedY))
+                let wasResting = abs(self.remainingY) < 0.5 && abs(self.velocityY) < 2.0
+                self.remainingY = max(-2400.0, min(2400.0, self.remainingY + addedY))
+                if wasResting {
+                    // Seed gentle initial velocity (0.25*ω*d) for immediate 0ms first-frame motion
+                    // while still mathematically guaranteeing ZERO overshoot (0.25 < 1.0).
+                    self.velocityY = self.remainingY * self.springOmega * 0.25
+                }
             }
 
-            var addedX = 0.0
             if deltaX != 0 {
                 let signNow = deltaX > 0 ? 1.0 : -1.0
                 let dtSame = (signNow == self.lastNotchSignX) ? (now - self.lastNotchTimeX) : 999.0
+                if dtSame < 0.16 {
+                    self.fastStreakX = min(8, self.fastStreakX + 1)
+                } else {
+                    self.fastStreakX = 0
+                }
                 self.lastNotchTimeX = now
                 self.lastNotchSignX = signNow
 
-                addedX = MouseScrollTransform.computeSmoothPixelImpulse(
+                let addedX = MouseScrollTransform.computeSmoothPixelImpulse(
                     rawNotchDelta: deltaX,
                     reverse: reverseHorizontal,
                     multiplier: multiplier,
-                    secondsSincePreviousSameDirection: dtSame
+                    secondsSincePreviousSameDirection: dtSame,
+                    consecutiveFastTicks: self.fastStreakX,
+                    isHorizontalPrecision: isHorizontalPrecision
                 )
+
                 if (self.remainingX > 0 && addedX < 0) || (self.remainingX < 0 && addedX > 0) {
                     self.remainingX = 0
+                    self.velocityX = 0
                     self.fracX = 0
                 }
-                self.remainingX = max(-4500.0, min(4500.0, self.remainingX + addedX))
+                let wasResting = abs(self.remainingX) < 0.5 && abs(self.velocityX) < 2.0
+                self.remainingX = max(-1800.0, min(1800.0, self.remainingX + addedX))
+                if wasResting {
+                    self.velocityX = self.remainingX * self.springOmega * 0.25
+                }
             }
 
-            // Emit an immediate first frame so there is ZERO perceived latency from wheel click to motion
+            // Emit an immediate first frame for zero perceived latency
             if !self.gestureActive {
                 self.gestureActive = true
                 self.lastTickTime = now
-                self.stepFrame(dt: self.frameIntervalSeconds * 1.4, phase: .began)
+                self.stepFrame(dt: self.frameIntervalSeconds, phase: .began)
             }
             self.ensureTimerRunning()
         }
@@ -236,9 +307,13 @@ final class SmoothMouseScrollEngine: @unchecked Sendable {
                 self.postPixelScroll(pxY: 0, pxX: 0, exactY: 0, exactX: 0, phase: .ended)
             }
             self.remainingY = 0
+            self.velocityY = 0
             self.remainingX = 0
+            self.velocityX = 0
             self.fracY = 0
             self.fracX = 0
+            self.fastStreakY = 0
+            self.fastStreakX = 0
             self.gestureActive = false
         }
     }
@@ -249,7 +324,7 @@ final class SmoothMouseScrollEngine: @unchecked Sendable {
         t.schedule(
             deadline: .now() + frameIntervalSeconds,
             repeating: frameIntervalSeconds,
-            leeway: .milliseconds(1)
+            leeway: .microseconds(400)
         )
         t.setEventHandler { [weak self] in
             self?.tick()
@@ -271,10 +346,12 @@ final class SmoothMouseScrollEngine: @unchecked Sendable {
 
     private func tick() {
         let now = CFAbsoluteTimeGetCurrent()
-        let dt = min(0.035, max(0.004, now - lastTickTime))
+        let dt = min(0.025, max(0.004, now - lastTickTime))
         lastTickTime = now
 
-        if abs(remainingY) < 0.35 && abs(remainingX) < 0.35 {
+        let ySettled = abs(remainingY) < 0.25 && abs(velocityY) < 4.0
+        let xSettled = abs(remainingX) < 0.25 && abs(velocityX) < 4.0
+        if ySettled && xSettled {
             if gestureActive {
                 if elasticBounceEnabled {
                     postPixelScroll(pxY: 0, pxX: 0, exactY: 0, exactX: 0, phase: .ended)
@@ -282,7 +359,9 @@ final class SmoothMouseScrollEngine: @unchecked Sendable {
                 gestureActive = false
             }
             remainingY = 0
+            velocityY = 0
             remainingX = 0
+            velocityX = 0
             fracY = 0
             fracX = 0
             stopTimer()
@@ -293,21 +372,33 @@ final class SmoothMouseScrollEngine: @unchecked Sendable {
     }
 
     private func stepFrame(dt: Double, phase: PhaseKind) {
-        let factor = 1.0 - exp(-dt / decayTau)
-        let stepY = remainingY * factor
-        let stepX = remainingX * factor
-        remainingY -= stepY
-        remainingX -= stepX
+        let resY = MouseScrollTransform.stepCriticallyDampedSpring(
+            remaining: remainingY,
+            velocity: velocityY,
+            omega: springOmega,
+            dt: dt
+        )
+        remainingY = resY.remaining
+        velocityY = resY.velocity
 
-        fracY += stepY
-        fracX += stepX
+        let resX = MouseScrollTransform.stepCriticallyDampedSpring(
+            remaining: remainingX,
+            velocity: velocityX,
+            omega: springOmega,
+            dt: dt
+        )
+        remainingX = resX.remaining
+        velocityX = resX.velocity
+
+        fracY += resY.stepDelta
+        fracX += resX.stepDelta
         let intY = Int32(fracY.rounded(.towardZero))
         let intX = Int32(fracX.rounded(.towardZero))
         fracY -= Double(intY)
         fracX -= Double(intX)
 
         if intY != 0 || intX != 0 || (elasticBounceEnabled && phase == .began) {
-            postPixelScroll(pxY: intY, pxX: intX, exactY: stepY, exactX: stepX, phase: phase)
+            postPixelScroll(pxY: intY, pxX: intX, exactY: resY.stepDelta, exactX: resX.stepDelta, phase: phase)
         }
     }
 
@@ -346,10 +437,10 @@ final class SmoothMouseScrollEngine: @unchecked Sendable {
     }
 }
 
-/// Mac Mouse Fix replacement: 120Hz smooth continuous scrolling for external mice (hard-stop at
-/// page edges without rubber-band overscroll gap by default), continuous acceleration curve,
-/// Shift+Scroll smooth horizontal scrolling, per-app exclusions, independent mouse wheel inversion,
-/// side Back/Forward buttons, and Mission Control chord.
+/// Mac Mouse Fix replacement: 120Hz critically-damped spring smooth scrolling for external mice
+/// (hard-stop at page edges without rubber-band overscroll gap by default), unit-notch normalized
+/// progressive acceleration, precision-damped Shift+Scroll horizontal timeline scrolling, per-app
+/// exclusions, independent mouse wheel inversion, side Back/Forward buttons, and Mission Control chord.
 @MainActor
 public final class MouseFixManager: ObservableObject, SkyModule {
     public static let shared = MouseFixManager()
@@ -363,7 +454,7 @@ public final class MouseFixManager: ObservableObject, SkyModule {
         static let smoothness = "skymymac_mouse_smoothness"
         static let elasticBounce = "skymymac_mouse_elastic_bounce"
         static let shiftHorizontal = "skymymac_mouse_shift_horizontal"
-        static let scrollMultiplier = "skymymac_mouse_scroll_multiplier"
+        static let scrollMultiplierV2 = "skymymac_mouse_scroll_multiplier_v2"
         static let sideButtons = "skymymac_mouse_side_buttons"
         static let missionControlChord = "skymymac_mouse_mission_control_chord"
         static let excludedApps = "skymymac_mouse_excluded_apps"
@@ -386,7 +477,7 @@ public final class MouseFixManager: ObservableObject, SkyModule {
         didSet { UserDefaults.standard.set(isReverseHorizontalEnabled, forKey: Keys.reverseHorizontal) }
     }
 
-    /// 120Hz Mac Mouse Fix-style smooth scrolling + fast continuous scrolling for macOS apps & Camera Raw.
+    /// 120Hz Mac Mouse Fix-style smooth scrolling for macOS apps & creative timelines.
     @Published public var isSmoothScrollEnabled: Bool {
         didSet {
             UserDefaults.standard.set(isSmoothScrollEnabled, forKey: Keys.smoothScroll)
@@ -395,7 +486,7 @@ public final class MouseFixManager: ObservableObject, SkyModule {
         }
     }
 
-    /// Smooth scroll damping feel: Crisp / Balanced / Silky.
+    /// Smooth scroll feel: Crisp / Balanced / Silky.
     @Published public var smoothness: MouseScrollSmoothness {
         didSet {
             UserDefaults.standard.set(smoothness.rawValue, forKey: Keys.smoothness)
@@ -403,8 +494,7 @@ public final class MouseFixManager: ObservableObject, SkyModule {
         }
     }
 
-    /// Elastic overscroll bounce at top/bottom edges. Default `false` so scrolling stops hard at edges
-    /// without pulling content past the top into a dark/blank overscroll gap (Mac Mouse Fix behavior).
+    /// When OFF (default, matching Mac Mouse Fix), scroll stops flush at top/bottom page limits with zero black gap.
     @Published public var isElasticBounceEnabled: Bool {
         didSet {
             UserDefaults.standard.set(isElasticBounceEnabled, forKey: Keys.elasticBounce)
@@ -412,16 +502,20 @@ public final class MouseFixManager: ObservableObject, SkyModule {
         }
     }
 
-    /// Hold Shift + Scroll wheel to smoothly scroll horizontally (great for Excel, Figma, Timelines, Camera Raw).
+    /// Hold Shift + Scroll wheel to smoothly scroll horizontally with precision damping (Excel/Figma/Timelines).
     @Published public var isShiftHorizontalScrollEnabled: Bool {
         didSet { UserDefaults.standard.set(isShiftHorizontalScrollEnabled, forKey: Keys.shiftHorizontal) }
     }
 
+    /// Scroll wheel speed multiplier (0.20x – 4.00x; default 1.00x calibrated to Mac Mouse Fix).
     @Published public var scrollMultiplier: Double {
         didSet {
-            let clamped = min(8.0, max(0.5, scrollMultiplier))
-            if scrollMultiplier != clamped { scrollMultiplier = clamped; return }
-            UserDefaults.standard.set(clamped, forKey: Keys.scrollMultiplier)
+            let clamped = max(0.2, min(4.0, scrollMultiplier))
+            if abs(clamped - scrollMultiplier) > 0.001 {
+                scrollMultiplier = clamped
+                return
+            }
+            UserDefaults.standard.set(clamped, forKey: Keys.scrollMultiplierV2)
             syncInterceptorFlags()
         }
     }
@@ -433,7 +527,7 @@ public final class MouseFixManager: ObservableObject, SkyModule {
         }
     }
 
-    /// Press Left + Right mouse buttons simultaneously (<= 300ms) -> Open Mission Control (like 3-finger swipe up).
+    /// Simultaneous Left + Right mouse button click triggers Mission Control (like 3-finger trackpad swipe up).
     @Published public var isMissionControlChordEnabled: Bool {
         didSet {
             UserDefaults.standard.set(isMissionControlChordEnabled, forKey: Keys.missionControlChord)
@@ -471,8 +565,8 @@ public final class MouseFixManager: ObservableObject, SkyModule {
         } else {
             self.isShiftHorizontalScrollEnabled = true
         }
-        let savedMult = UserDefaults.standard.double(forKey: Keys.scrollMultiplier)
-        self.scrollMultiplier = savedMult >= 0.5 ? min(8.0, savedMult) : 1.5
+        let savedMult = UserDefaults.standard.double(forKey: Keys.scrollMultiplierV2)
+        self.scrollMultiplier = savedMult >= 0.2 ? min(4.0, savedMult) : 1.0
         self.isSideButtonsEnabled = UserDefaults.standard.bool(forKey: Keys.sideButtons)
         if UserDefaults.standard.object(forKey: Keys.missionControlChord) != nil {
             self.isMissionControlChordEnabled = UserDefaults.standard.bool(forKey: Keys.missionControlChord)
@@ -489,7 +583,7 @@ public final class MouseFixManager: ObservableObject, SkyModule {
     }
 
     private func syncSmoothEngineConfig() {
-        smoothEngine.updateConfig(decayTau: smoothness.decayTau, elasticBounceEnabled: isElasticBounceEnabled)
+        smoothEngine.updateConfig(springOmega: smoothness.springOmega, elasticBounceEnabled: isElasticBounceEnabled)
     }
 
     public func toggleExcludeApp(bundleID: String) {
@@ -563,9 +657,9 @@ public final class MouseFixManager: ObservableObject, SkyModule {
         let needScrollTap = isReverseScrollEnabled || isSmoothScrollEnabled || abs(scrollMultiplier - 1.0) > 0.01
         guard needScrollTap else { return false }
 
-        // Bypass smooth momentum when Cmd/Ctrl is held (e.g. Cmd+Scroll zoom in Photoshop/Camera Raw/Browser)
+        // Bypass smooth momentum when Cmd / Ctrl / Option is held (zoom in Premiere/CapCut/DaVinci/Photoshop/Figma/Browser)
         // or when the active app is in the smooth-scroll exclusion list (Remote Desktop / VMs / user-excluded).
-        let zoomMods: CGEventFlags = [.maskCommand, .maskControl]
+        let zoomMods: CGEventFlags = [.maskCommand, .maskControl, .maskAlternate]
         let isZoomGesture = !event.flags.intersection(zoomMods).isEmpty
         let isExcludedApp = !frontmostBundleID.isEmpty && effectiveExcludedSet.contains(frontmostBundleID)
 
@@ -592,7 +686,7 @@ public final class MouseFixManager: ObservableObject, SkyModule {
             )
 
             // Strip Shift if we already remapped vertical wheel -> horizontal axis so target apps don't double-remap
-            var passFlags = event.flags.intersection([.maskShift, .maskAlternate])
+            var passFlags = event.flags.intersection([.maskShift])
             if resolvedAxes.consumedShift {
                 passFlags.remove(.maskShift)
             }
@@ -605,7 +699,8 @@ public final class MouseFixManager: ObservableObject, SkyModule {
                     ? isReverseScrollEnabled
                     : (isReverseScrollEnabled && isReverseHorizontalEnabled),
                 multiplier: scrollMultiplier,
-                flags: passFlags
+                flags: passFlags,
+                isHorizontalPrecision: resolvedAxes.consumedShift || resolvedAxes.deltaX != 0
             )
             return true
         }

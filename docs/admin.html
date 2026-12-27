@@ -1,0 +1,489 @@
+<!DOCTYPE html>
+<html lang="vi" data-theme="cyberNeon">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Admin Studio — Quản trị Website SkyMyMac (No-Database CMS)</title>
+  <link rel="icon" type="image/png" href="assets/logo.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="aurora-bg" aria-hidden="true">
+    <div class="aurora-orb o1"></div>
+    <div class="aurora-orb o2"></div>
+    <div class="aurora-orb o3"></div>
+  </div>
+  <div class="grid-overlay" aria-hidden="true"></div>
+
+  <!-- ======================================================================
+       PIN LOGIN SCREEN (SHA-256 LOCAL AUTH, ZERO BACKEND)
+       ====================================================================== -->
+  <div id="loginScreen" class="admin-login-screen">
+    <div class="admin-login-card">
+      <div style="display:flex;align-items:center;gap:12px;margin-bottom:16px;">
+        <img src="assets/logo.png" alt="SkyMyMac" style="width:44px;height:44px;border-radius:12px;" />
+        <div>
+          <strong style="font-size:19px;display:block;">SkyMyMac Admin Studio</strong>
+          <span style="font-size:12.5px;color:var(--text-muted);">No-Database Static CMS • Bảo vệ SHA-256</span>
+        </div>
+      </div>
+
+      <p style="margin:0 0 18px;font-size:13.5px;color:var(--text-muted);">
+        Nhập mã PIN quản trị để chỉnh sửa nội dung, tính năng, link tải & đồng bộ 1 chạm từ GitHub Release mà không cần máy chủ hay cơ sở dữ liệu.
+      </p>
+
+      <form id="loginForm">
+        <div class="field">
+          <label for="pinInput">Mã PIN quản trị</label>
+          <input type="password" id="pinInput" placeholder="Nhập mã PIN..." autocomplete="current-password" required />
+        </div>
+        <div id="loginError" style="color:var(--danger);font-size:12.5px;margin-bottom:12px;display:none;"></div>
+        <button type="submit" class="btn btn-primary" style="width:100%;">🔓 Mở khoá Admin Studio</button>
+      </form>
+
+      <div id="pinHintBox" style="margin-top:14px;padding:10px 12px;border-radius:11px;background:rgba(255,255,255,0.04);border:1px solid var(--border);font-size:12px;color:var(--text-muted);">
+        💡 Mã PIN mặc định: <strong id="pinHintVal" style="color:var(--accent-3);font-family:var(--font-mono);">2026</strong> (bạn có thể đổi PIN ngay trong tab <em>Xuất bản & Bảo mật</em>).
+      </div>
+
+      <div style="margin-top:16px;text-align:center;">
+        <a href="index.html" class="btn btn-ghost btn-sm">← Quay lại trang giới thiệu User</a>
+      </div>
+    </div>
+  </div>
+
+  <!-- ======================================================================
+       AUTHENTICATED ADMIN SHELL
+       ====================================================================== -->
+  <div id="adminShell" class="admin-shell" style="display:none;">
+    <!-- Sidebar -->
+    <aside class="admin-sidebar">
+      <div class="brand" style="padding:4px 8px 12px;border-bottom:1px solid var(--border);margin-bottom:8px;">
+        <img src="assets/logo.png" alt="SkyMyMac" />
+        <div>
+          <div style="font-size:15px;line-height:1.15;">Admin Studio</div>
+          <div id="sidebarStatusBadge" style="font-size:11px;color:var(--good);font-weight:600;margin-top:2px;">Bản gốc site-config.js</div>
+        </div>
+      </div>
+
+      <button type="button" class="admin-nav-btn active" data-pane="pane-overview">📊 Tổng quan & GitHub Sync</button>
+      <button type="button" class="admin-nav-btn" data-pane="pane-hero">🎨 Hero & Giao diện</button>
+      <button type="button" class="admin-nav-btn" data-pane="pane-downloads">⬇️ Tải xuống & Changelog</button>
+      <button type="button" class="admin-nav-btn" data-pane="pane-features">✨ Quản lý Tính năng</button>
+      <button type="button" class="admin-nav-btn" data-pane="pane-services">💬 Dịch vụ, Liên hệ & FAQ</button>
+      <button type="button" class="admin-nav-btn" data-pane="pane-publish">🚀 Xuất bản & Bảo mật</button>
+
+      <div style="margin-top:auto;padding-top:14px;border-top:1px solid var(--border);display:flex;flex-direction:column;gap:8px;">
+        <a href="index.html" target="_blank" class="btn btn-sm">👁️ Xem trang User ↗</a>
+        <button type="button" id="btnSidebarExport" class="btn btn-primary btn-sm">💾 Xuất site-config.js</button>
+        <button type="button" id="btnLogout" class="btn btn-ghost btn-sm">🚪 Khoá & Đăng xuất</button>
+      </div>
+    </aside>
+
+    <!-- Main Workspace -->
+    <main class="admin-main">
+      <!-- PANE 1: OVERVIEW & GITHUB SYNC -->
+      <section class="admin-pane active" id="pane-overview">
+        <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;margin-bottom:18px;">
+          <div>
+            <h1 style="margin:0;font-size:26px;">Tổng quan Website</h1>
+            <p style="margin:4px 0 0;color:var(--text-muted);font-size:13.5px;">Chỉnh sửa trực tiếp không cần Database — mọi thay đổi lưu tức thì để xem trước, rồi xuất 1 file duy nhất để phát hành.</p>
+          </div>
+          <span id="overridePill" class="badge-soft">● Đồng bộ với site-config.js</span>
+        </div>
+
+        <div class="admin-kpi-grid">
+          <div class="admin-kpi">
+            <div class="kpi-label">Phiên bản đang hiển thị</div>
+            <div class="kpi-val" id="kpiVersion">v2.3.0</div>
+          </div>
+          <div class="admin-kpi">
+            <div class="kpi-label">Số tính năng niêm yết</div>
+            <div class="kpi-val" id="kpiFeatureCount">0</div>
+          </div>
+          <div class="admin-kpi">
+            <div class="kpi-label">GitHub Stars (Live)</div>
+            <div class="kpi-val" id="kpiStars">—</div>
+          </div>
+          <div class="admin-kpi">
+            <div class="kpi-label">Tổng lượt tải Releases</div>
+            <div class="kpi-val" id="kpiDownloads">—</div>
+          </div>
+        </div>
+
+        <div class="glass-card" style="margin-bottom:18px;">
+          <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px;">
+            <div>
+              <h3 style="margin:0;font-size:17px;">🔄 Đồng bộ 1 chạm từ GitHub Releases</h3>
+              <p style="margin:4px 0 0;font-size:13px;color:var(--text-muted);">Tự động đọc bản phát hành mới nhất từ repo <strong id="syncRepoLabel" style="color:#fff;">fast4gvpn/SKYMYMAC</strong> và điền sẵn version + link tải macOS & Windows.</p>
+            </div>
+            <button type="button" id="btnSyncGitHub" class="btn btn-primary btn-sm">🔄 Đồng bộ ngay</button>
+          </div>
+          <div id="ghAssetsReport" style="font-size:12.5px;color:var(--text-muted);font-family:var(--font-mono);">
+            Đang tải dữ liệu GitHub...
+          </div>
+        </div>
+
+        <div class="glass-card">
+          <h3 style="margin:0 0 10px;font-size:16.5px;">⚡ Quy trình vận hành không cần Database (3 bước)</h3>
+          <ul class="mini-list">
+            <li><strong>Bước 1 — Sửa nội dung trực tiếp:</strong> Chỉnh văn bản, giao diện, thêm/xoá tính năng ở các tab bên trái rồi bấm <em>Lưu thay đổi</em>.</li>
+            <li><strong>Bước 2 — Xem trước tức thì:</strong> Bấm <em>👁️ Xem trang User ↗</em> để kiểm tra ngay giao diện thật trên trình duyệt của bạn.</li>
+            <li><strong>Bước 3 — Phát hành toàn cầu:</strong> Bấm <em>💾 Xuất site-config.js</em>, chép đè vào thư mục <code>docs/site-config.js</code> và push lên GitHub Pages / Netlify là toàn bộ người dùng thấy bản mới!</li>
+          </ul>
+        </div>
+      </section>
+
+      <!-- PANE 2: HERO & APPEARANCE -->
+      <section class="admin-pane" id="pane-hero">
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:16px;">
+          <h1 style="margin:0;font-size:24px;">🎨 Hero & Giao diện</h1>
+          <button type="button" class="btn btn-primary btn-sm" id="btnSaveHero">💾 Lưu Hero & Giao diện</button>
+        </div>
+
+        <div class="glass-card" style="margin-bottom:16px;">
+          <h3 style="margin:0 0 12px;font-size:15.5px;">Giao diện & Thanh thông báo</h3>
+          <div class="switch-row">
+            <div>
+              <strong>Hiển thị thanh thông báo đầu trang (Announcement Bar)</strong>
+              <div style="font-size:12px;color:var(--text-muted);">Dùng để báo bản cập nhật mới hoặc chương trình nổi bật</div>
+            </div>
+            <input type="checkbox" id="f_showAnnouncement" aria-label="Hiển thị thanh thông báo đầu trang" />
+          </div>
+          <div class="switch-row">
+            <div>
+              <strong>Hiệu ứng cực quang Liquid Glass (Aurora Mesh)</strong>
+              <div style="font-size:12px;color:var(--text-muted);">Tắt nếu muốn nền tối tĩnh siêu tối giản</div>
+            </div>
+            <input type="checkbox" id="f_enableAurora" aria-label="Bật hiệu ứng cực quang Liquid Glass" />
+          </div>
+          <div class="field-grid">
+            <div class="field">
+              <label for="f_defaultTheme">Chủ đề màu mặc định</label>
+              <select id="f_defaultTheme">
+                <option value="cyberNeon">Cyber Neon (Tím Hồng)</option>
+                <option value="oceanBlue">Ocean Blue (Xanh Đại Dương)</option>
+                <option value="emeraldMint">Emerald Mint (Xanh Ngọc)</option>
+                <option value="sunsetAmber">Sunset Amber (Cam Hoàng Hôn)</option>
+                <option value="roseQuartz">Rose Quartz (Hồng Thạch Anh)</option>
+                <option value="obsidianMono">Obsidian Mono (Đơn Sắc Xám Bạc)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="f_announcementBadge">Nhãn Badge thông báo</label>
+              <input type="text" id="f_announcementBadge" />
+            </div>
+          </div>
+          <div class="field">
+            <label for="f_announcementText">Nội dung thanh thông báo</label>
+            <input type="text" id="f_announcementText" />
+          </div>
+        </div>
+
+        <div class="glass-card" style="margin-bottom:16px;">
+          <h3 style="margin:0 0 12px;font-size:15.5px;">Nội dung Hero trang chủ</h3>
+          <div class="field-grid">
+            <div class="field">
+              <label for="f_siteName">Tên Website / Ứng dụng</label>
+              <input type="text" id="f_siteName" />
+            </div>
+            <div class="field">
+              <label for="f_repoSlug">GitHub Repo (owner/repo)</label>
+              <input type="text" id="f_repoSlug" />
+            </div>
+          </div>
+          <div class="field">
+            <label for="f_tagline">Tagline tiêu đề trình duyệt</label>
+            <input type="text" id="f_tagline" />
+          </div>
+          <div class="field">
+            <label for="f_eyebrow">Dòng Eyebrow phía trên tiêu đề</label>
+            <input type="text" id="f_eyebrow" />
+          </div>
+          <div class="field-grid">
+            <div class="field">
+              <label for="f_titleLine1">Tiêu đề dòng 1</label>
+              <input type="text" id="f_titleLine1" />
+            </div>
+            <div class="field">
+              <label for="f_titleGradient">Tiêu đề dòng 2 (Hiệu ứng Gradient)</label>
+              <input type="text" id="f_titleGradient" />
+            </div>
+          </div>
+          <div class="field">
+            <label for="f_subtitle">Mô tả ngắn Hero</label>
+            <textarea id="f_subtitle"></textarea>
+          </div>
+          <div class="field-grid">
+            <div class="field">
+              <label for="f_primaryCta">Nút CTA Chính (macOS)</label>
+              <input type="text" id="f_primaryCta" />
+            </div>
+            <div class="field">
+              <label for="f_secondaryCta">Nút CTA Phụ (Windows)</label>
+              <input type="text" id="f_secondaryCta" />
+            </div>
+          </div>
+        </div>
+
+        <div class="glass-card">
+          <h3 style="margin:0 0 12px;font-size:15.5px;">4 Thẻ Thống kê Nổi bật (Hero Stats)</h3>
+          <div id="heroStatsEditor" class="field-grid"></div>
+        </div>
+      </section>
+
+      <!-- PANE 3: DOWNLOADS & CHANGELOG -->
+      <section class="admin-pane" id="pane-downloads">
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:16px;">
+          <h1 style="margin:0;font-size:24px;">⬇️ Tải xuống & Changelog</h1>
+          <button type="button" class="btn btn-primary btn-sm" id="btnSaveDownloads">💾 Lưu thông tin tải</button>
+        </div>
+
+        <div class="glass-card" style="margin-bottom:16px;">
+          <div class="field-grid">
+            <div class="field">
+              <label for="d_version">Phiên bản (vd: v2.3.0)</label>
+              <input type="text" id="d_version" />
+            </div>
+            <div class="field">
+              <label for="d_releaseDate">Ngày phát hành</label>
+              <input type="text" id="d_releaseDate" />
+            </div>
+          </div>
+          <div class="field-grid">
+            <div class="field">
+              <label for="d_macUrl">Link tải macOS (.zip)</label>
+              <input type="url" id="d_macUrl" />
+            </div>
+            <div class="field">
+              <label for="d_macSize">Dung lượng bản macOS</label>
+              <input type="text" id="d_macSize" />
+            </div>
+          </div>
+          <div class="field">
+            <label for="d_macSha256">Mã SHA-256 macOS</label>
+            <input type="text" id="d_macSha256" />
+          </div>
+          <div class="field-grid">
+            <div class="field">
+              <label for="d_winExeUrl">Link tải Windows (.exe)</label>
+              <input type="url" id="d_winExeUrl" />
+            </div>
+            <div class="field">
+              <label for="d_winZipUrl">Link tải Windows Portable (.zip)</label>
+              <input type="url" id="d_winZipUrl" />
+            </div>
+          </div>
+          <div class="field-grid">
+            <div class="field">
+              <label for="d_winSize">Dung lượng Windows</label>
+              <input type="text" id="d_winSize" />
+            </div>
+            <div class="field">
+              <label for="d_releasesUrl">Trang Releases GitHub</label>
+              <input type="url" id="d_releasesUrl" />
+            </div>
+          </div>
+          <div class="field">
+            <label for="d_gatekeeperCmd">Lệnh mở khoá Gatekeeper (Terminal)</label>
+            <input type="text" id="d_gatekeeperCmd" />
+          </div>
+        </div>
+
+        <div class="glass-card">
+          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;">
+            <h3 style="margin:0;font-size:15.5px;">📜 Lịch sử phiên bản (Changelog)</h3>
+            <button type="button" class="btn btn-sm" id="btnAddChangelog">+ Thêm phiên bản mới</button>
+          </div>
+          <div id="changelogAdminList"></div>
+        </div>
+      </section>
+
+      <!-- PANE 4: FEATURES CRUD -->
+      <section class="admin-pane" id="pane-features">
+        <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;margin-bottom:16px;">
+          <h1 style="margin:0;font-size:24px;">✨ Quản lý Danh mục Tính năng</h1>
+          <button type="button" class="btn btn-primary btn-sm" id="btnNewFeature">+ Thêm tính năng mới</button>
+        </div>
+
+        <!-- Inline Add / Edit Feature Card -->
+        <div id="featureEditorCard" class="glass-card" style="margin-bottom:18px;display:none;">
+          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;">
+            <strong id="featEditorHeading" style="font-size:16px;">Thêm tính năng mới</strong>
+            <button type="button" class="btn btn-ghost btn-sm" id="btnCancelFeatEdit">✕ Huỷ</button>
+          </div>
+          <input type="hidden" id="fe_index" value="-1" />
+          <div class="field-grid">
+            <div class="field">
+              <label for="fe_title">Tên tính năng</label>
+              <input type="text" id="fe_title" placeholder="vd: SkyAI — Trợ lý Tai Thỏ" />
+            </div>
+            <div class="field">
+              <label for="fe_category">Phân loại</label>
+              <select id="fe_category">
+                <option value="everyday">⭐ Phổ thông (Everyday)</option>
+                <option value="power">⚡ Chuyên sâu (Power User)</option>
+                <option value="hardware">🖥️ Màn hình & Phần cứng</option>
+                <option value="windows">🪟 Windows x64</option>
+              </select>
+            </div>
+          </div>
+          <div class="field-grid">
+            <div class="field">
+              <label for="fe_icon">Icon Emoji</label>
+              <input type="text" id="fe_icon" placeholder="✨" />
+            </div>
+            <div class="field">
+              <label for="fe_badge">Nhãn Badge</label>
+              <input type="text" id="fe_badge" placeholder="MỚI v2.3" />
+            </div>
+          </div>
+          <div class="field">
+            <label for="fe_shortcut">Phím tắt / Nhãn phụ</label>
+            <input type="text" id="fe_shortcut" placeholder="vd: ⌃⇧V" />
+          </div>
+          <div class="field">
+            <label for="fe_summary">Mô tả chi tiết</label>
+            <textarea id="fe_summary"></textarea>
+          </div>
+          <div class="field">
+            <label for="fe_highlights">Các điểm nổi bật (mỗi ý 1 dòng)</label>
+            <textarea id="fe_highlights" placeholder="Mỗi dòng sẽ hiển thị 1 dấu tick xanh ✓"></textarea>
+          </div>
+          <button type="button" class="btn btn-primary btn-sm" id="btnCommitFeat">✅ Lưu tính năng này</button>
+        </div>
+
+        <div class="filter-pills" id="adminFeatFilter" style="margin-bottom:14px;">
+          <button type="button" class="filter-pill active" data-cat="all">Tất cả</button>
+          <button type="button" class="filter-pill" data-cat="everyday">⭐ Phổ thông</button>
+          <button type="button" class="filter-pill" data-cat="power">⚡ Chuyên sâu</button>
+          <button type="button" class="filter-pill" data-cat="hardware">🖥️ Phần cứng</button>
+          <button type="button" class="filter-pill" data-cat="windows">🪟 Windows</button>
+        </div>
+
+        <div id="featuresAdminList"></div>
+      </section>
+
+      <!-- PANE 5: SERVICES, CONTACT & FAQ -->
+      <section class="admin-pane" id="pane-services">
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:16px;">
+          <h1 style="margin:0;font-size:24px;">💬 Dịch vụ, Liên hệ & FAQ</h1>
+          <button type="button" class="btn btn-primary btn-sm" id="btnSaveServices">💾 Lưu mục Hỗ trợ & FAQ</button>
+        </div>
+
+        <div class="glass-card" style="margin-bottom:16px;">
+          <div class="switch-row">
+            <div>
+              <strong>Hiển thị khu vực Cộng đồng & Dịch vụ đồng hành</strong>
+              <div style="font-size:12px;color:var(--text-muted);">Tắt nếu bạn chỉ muốn trang thuần giới thiệu app</div>
+            </div>
+            <input type="checkbox" id="s_enabled" aria-label="Hiển thị khu vực Cộng đồng và Dịch vụ" />
+          </div>
+          <div class="switch-row">
+            <div>
+              <strong>Hiển thị nút xem Bảng giá Adobe (Poster ảnh)</strong>
+              <div style="font-size:12px;color:var(--text-muted);">Sử dụng ảnh docs/assets/adobe_pricing.jpg</div>
+            </div>
+            <input type="checkbox" id="s_showPricingPoster" aria-label="Hiển thị nút xem Bảng giá Adobe" />
+          </div>
+          <div class="field">
+            <label for="s_sectionTitle">Tiêu đề mục Hỗ trợ / Dịch vụ</label>
+            <input type="text" id="s_sectionTitle" />
+          </div>
+          <div class="field">
+            <label for="s_sectionSubtitle">Mô tả mục Hỗ trợ / Dịch vụ</label>
+            <textarea id="s_sectionSubtitle"></textarea>
+          </div>
+          <div class="field-grid">
+            <div class="field">
+              <label for="s_zaloPhone">Số Zalo hiển thị</label>
+              <input type="text" id="s_zaloPhone" />
+            </div>
+            <div class="field">
+              <label for="s_zaloUrl">Link Zalo cá nhân</label>
+              <input type="url" id="s_zaloUrl" />
+            </div>
+          </div>
+          <div class="field-grid">
+            <div class="field">
+              <label for="s_zaloGroupUrl">Link Box Zalo Hỗ trợ</label>
+              <input type="url" id="s_zaloGroupUrl" />
+            </div>
+            <div class="field">
+              <label for="s_facebookUrl">Link Facebook</label>
+              <input type="url" id="s_facebookUrl" />
+            </div>
+          </div>
+          <div class="field-grid">
+            <div class="field">
+              <label for="s_bankName">Ngân hàng Donate</label>
+              <input type="text" id="s_bankName" />
+            </div>
+            <div class="field">
+              <label for="s_bankAccount">Số tài khoản Donate</label>
+              <input type="text" id="s_bankAccount" />
+            </div>
+          </div>
+        </div>
+
+        <div class="glass-card" style="margin-bottom:16px;">
+          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;">
+            <h3 style="margin:0;font-size:15.5px;">❓ Quản lý Câu hỏi thường gặp (FAQ)</h3>
+            <button type="button" class="btn btn-sm" id="btnAddFaq">+ Thêm câu hỏi FAQ</button>
+          </div>
+          <div id="faqAdminList"></div>
+        </div>
+      </section>
+
+      <!-- PANE 6: PUBLISH, BACKUP & SECURITY -->
+      <section class="admin-pane" id="pane-publish">
+        <h1 style="margin:0 0 16px;font-size:24px;">🚀 Xuất bản (No-DB) & Bảo mật PIN</h1>
+
+        <div class="glass-card" style="margin-bottom:16px;">
+          <h3 style="margin:0 0 8px;font-size:16.5px;">📦 Xuất file cấu hình để đưa lên Internet</h3>
+          <p style="margin:0 0 14px;font-size:13.5px;color:var(--text-muted);">
+            Website này không cần Database. Sau khi chỉnh xong ở Admin Studio, chỉ cần tải file <code>site-config.js</code> về rồi chép đè vào thư mục <code>docs/site-config.js</code> và push lên GitHub Pages / Netlify / Vercel.
+          </p>
+          <div style="display:flex;flex-wrap:wrap;gap:10px;">
+            <button type="button" class="btn btn-primary" id="btnExportConfigJS">💾 Tải file site-config.js</button>
+            <button type="button" class="btn" id="btnCopyConfigJS">📋 Copy mã site-config.js</button>
+            <button type="button" class="btn" id="btnExportJson">🗂️ Sao lưu JSON</button>
+            <label class="btn" style="cursor:pointer;">
+              📥 Khôi phục JSON
+              <input type="file" id="importJsonFile" accept="application/json" style="display:none;" />
+            </label>
+          </div>
+        </div>
+
+        <div class="glass-card" style="margin-bottom:16px;">
+          <h3 style="margin:0 0 10px;font-size:16px;">🔐 Đổi mã PIN Admin (Lưu dạng băm SHA-256)</h3>
+          <p style="margin:0 0 12px;font-size:13px;color:var(--text-muted);">Sau khi đổi PIN, nhớ bấm <strong>Xuất file site-config.js</strong> để lưu mã PIN mới vĩnh viễn.</p>
+          <div class="field-grid">
+            <div class="field">
+              <label for="pinCurrent">Mã PIN hiện tại</label>
+              <input type="password" id="pinCurrent" placeholder="Nhập PIN hiện tại" />
+            </div>
+            <div class="field">
+              <label for="pinNew">Mã PIN mới (tối thiểu 4 ký tự)</label>
+              <input type="password" id="pinNew" placeholder="Nhập PIN mới" />
+            </div>
+          </div>
+          <button type="button" class="btn btn-sm" id="btnChangePin">🔑 Cập nhật mã PIN</button>
+        </div>
+
+        <div class="glass-card" style="border-color:rgba(248,113,113,0.32);">
+          <h3 style="margin:0 0 8px;font-size:16px;color:var(--danger);">⚠️ Khôi phục về dữ liệu gốc trong site-config.js</h3>
+          <p style="margin:0 0 12px;font-size:13px;color:var(--text-muted);">Xoá toàn bộ bản nháp lưu trong trình duyệt này (localStorage) và quay về cấu hình mặc định trong file <code>site-config.js</code>.</p>
+          <button type="button" class="btn btn-sm" id="btnHardReset" style="border-color:rgba(248,113,113,0.5);color:#fecaca;">♻️ Khôi phục bản gốc</button>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script src="site-config.js"></script>
+  <script src="store.js"></script>
+  <script src="admin.js"></script>
+</body>
+</html>

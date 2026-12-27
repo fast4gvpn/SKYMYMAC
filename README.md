@@ -1,6 +1,6 @@
 # ⚡ SkyMyMac — All-in-One Toolkit cho macOS & Windows
 
-**SkyMyMac v2.3.0** là hệ sinh thái công cụ hệ thống tất-cả-trong-một siêu nhẹ dành cho **macOS 14.0+ (Apple Silicon M1/M2/M3/M4 — `arm64`, tương thích macOS 26 Tahoe)** và **Windows 10/11 (x64)** — tích hợp **Trợ lý AI `SkyAI` trò chuyện giọng nói Neural miễn phí (Zero-Key + Apple Intelligence + Gemini/OpenAI)** ngay trên **Dynamic Island `SkyIsland`**, **Mac Mouse Fix 120Hz dừng cứng không khoảng đen**, **Bộ gõ Tiếng Việt Gõ Nhanh chuẩn IDE**, **Lưu XMP Camera Raw 1 chạm**, **Tab Tiện ích phân nhóm Phổ thông / Chuyên sâu**, và hơn **35 tiện ích thiết yếu** khác.
+**SkyMyMac v2.3.1** là hệ sinh thái công cụ hệ thống tất-cả-trong-một siêu nhẹ dành cho **macOS 14.0+ (Apple Silicon M1/M2/M3/M4 — `arm64`, tương thích macOS 26 Tahoe)** và **Windows 10/11 (x64)** — tích hợp **Đọc/Ghi NTFS tốc độ cao USB 3.0 (`/dev/rdisk` Raw DMA)**, **Trợ lý AI `SkyAI` trò chuyện giọng nói Neural miễn phí (Zero-Key + Apple Intelligence + Gemini/OpenAI)** ngay trên **Dynamic Island `SkyIsland`**, **Mac Mouse Fix lò xo 120Hz dừng cứng không khoảng đen**, **Clipboard chuẩn Maccy (Carbon HotKey + TeamViewer)**, **Bộ gõ Tiếng Việt Gõ Nhanh chuẩn IDE**, **Lưu XMP Camera Raw 1 chạm**, và hơn **35 tiện ích thiết yếu** khác.
 
 <p align="center">
   <a href="https://github.com/fast4gvpn/SKYMYMAC/releases/latest"><b>⬇️ Tải bản macOS (SkyMyMac.zip) & Windows (SkyMyMac-Windows-x64.exe)</b></a><br/>

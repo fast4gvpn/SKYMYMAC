@@ -423,7 +423,7 @@ final class SkyMacApp: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             switch match.action {
             case .clipboard:
                 guard ClipboardManager.shared.isMonitoringEnabled else { return false }
-                DispatchQueue.main.async { ClipboardManager.shared.toggleHUD() }
+                DispatchQueue.main.async { ClipboardManager.shared.toggleHUDFromHotKey() }
                 return true
             case .switchWindows:
                 guard WindowSwitcherManager.shared.isEnabled else { return false }

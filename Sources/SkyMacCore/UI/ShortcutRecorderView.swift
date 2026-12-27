@@ -81,6 +81,7 @@ public struct ShortcutRecorderSheet: View {
         .padding(16)
         .frame(width: 340)
         .onAppear {
+            ClipboardManager.shared.setHotKeyRecordingPaused(true)
             monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
                 if event.keyCode == 53 { // Esc cancels
                     dismiss()
@@ -100,6 +101,7 @@ public struct ShortcutRecorderSheet: View {
             }
         }
         .onDisappear {
+            ClipboardManager.shared.setHotKeyRecordingPaused(false)
             if let monitor {
                 NSEvent.removeMonitor(monitor)
                 self.monitor = nil

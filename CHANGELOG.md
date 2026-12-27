@@ -4,6 +4,28 @@ Tài liệu này ghi nhận toàn bộ tính năng mới, bản sửa lỗi và 
 
 ---
 
+## v2.3.1 (2026-12-27) — Tăng Tốc NTFS USB 3.0 Gấp 3–8x (/dev/rdisk Raw DMA), Chuột Mượt Lò Xo 120Hz & Clipboard Chuẩn Maccy
+
+### Tăng tốc Đọc/Ghi Ổ NTFS USB 3.0 (`/dev/rdisk` Raw DMA + Helper v17)
+- **Biên dịch lại lõi `ntfs-3g-macfuse` cho Apple Silicon (Universal `arm64 + x86_64`):** Tự động chuyển luồng I/O từ `/dev/diskXsY` (bị XNU chặt gói 16 KB/lần gây tụt còn ~11–25 MB/s) sang **`/dev/rdiskXsY` Raw DMA** (kích thước gói tăng lên `110–128 KB/t`, đo thực tế tăng gấp 3–8 lần — đạt `60–70+ MB/s` trên HDD cơ và `250–680+ MB/s` trên ảnh đĩa/SSD) kèm lớp căn chỉnh sector 512B/4KB an toàn và `DKIOCSYNCHRONIZECACHE`.
+- **Tối ưu cờ mount macFUSE (`Helper v17`):** Dùng đúng cặp cờ thật của macFUSE `nosyncwrites,nosynconclose,auto_xattr,big_writes,iosize=1048576,max_write=131072,noatime,daemon_timeout=600` (tắt hẳn ghi đồng bộ cưỡng bức nhưng giữ `auto_xattr` để Finder copy thư mục mượt không lỗi `-8062`, vẫn tự chạy `/bin/sync` khi Eject và trước khi Sleep).
+- **Cập nhật 1 chạm cho mọi máy đang dùng bản cũ:** Khi bấm **"Cài lại Helper"** (v17), bộ cài sẽ tự thay luôn `/usr/local/bin/ntfs-3g-macfuse` sang bản `/dev/rdisk` tốc độ cao mà không cần cài lại macFUSE.
+
+### Nâng cấp Mac Mouse Fix — Vật lý Lò Xo Tắt Dần Tới Hạn 120Hz & Kéo Timeline Chính Xác
+- **Động cơ cuộn lò xo `Critically-Damped Spring` (ζ = 1.0, 120Hz):** Trượt mượt chuẩn Mac Mouse Fix, không giật frame đầu, 0% quá đà, vẫn giữ dừng cứng tại đỉnh/đáy trang không tạo khoảng đen.
+- **Chuẩn hoá nấc con lăn về đơn vị `±1`** (loại bỏ lỗi nhân đôi gia tốc của macOS HID), mở rộng thanh tốc độ xuống **`0.20x – 4.00x`** (mặc định `1.00x`), giảm chấn riêng **`0.5x` cho `Shift + Lăn` ngang** (kéo timeline Premiere / CapCut / DaVinci / Figma cực mịn) và tự bỏ qua đà trượt khi giữ **`Option + Lăn`** để zoom timeline từng nấc chuẩn.
+
+### Sửa triệt để Clipboard History (Chuẩn Maccy — Ô Password, Full-Screen & TeamViewer)
+- **Đăng ký phím tắt toàn cục qua Carbon `RegisterEventHotKey`:** Hoạt động ở tầng WindowServer ngay cả trong ô nhập mật khẩu (`IsSecureEventInputEnabled()`), khắc phục hoàn toàn lỗi bấm `⌘⇧C` bị lọt sang Chrome mở DevTools (`F12`).
+- **Khung `ClipboardHUDPanel` không cướp tiêu điểm (`.nonactivatingPanel`):** Đè lên mọi ứng dụng Full-Screen, mọi Space, luôn mở đúng màn hình có con trỏ chuột mà không làm mất focus app phía sau.
+- **Dán 1 phát ăn ngay trên TeamViewer / AnyDesk / RustDesk:** Chờ đồng bộ clipboard thích ứng (`160ms` cho remote desktop), nhả phím dư và gửi đầy đủ chuỗi `flagsChanged` Left Command (`NX_DEVICELCMDKEYMASK`) → `V` Down → `V` Up → Command Up, hết hẳn lỗi dán lần đầu ra chữ `v`.
+
+### Tự Động Cập Nhật & Website Giới Thiệu
+- **Kiểm tra cập nhật định kỳ mỗi 6 giờ** trong `AppUpdaterManager` (bên cạnh lần kiểm tra lúc mở máy) để máy Mac mở liên tục nhiều ngày vẫn nhận thông báo bản mới tự động.
+- Bổ sung website giới thiệu tĩnh + Admin Studio không cần database trong thư mục `docs/` và nâng bộ kiểm thử lên **82/82 unit tests pass**.
+
+---
+
 ## v2.3.0 (2026-12-19) — SkyAI Giọng Nói Neural Zero-Key, Chuột Mượt Không Khoảng Đen, Gõ Nhanh Chuẩn IDE, Phân Nhóm Tiện Ích & Camera Raw XMP 🚀
 
 ### 🧭 Sắp Xếp Lại Tab *Tiện Ích* Gọn Gàng Theo Mức Độ Người Dùng

@@ -634,12 +634,12 @@ public struct ProductivityTabView: View {
                         Text(tr("Tốc độ cuộn con lăn:", "Scroll speed:"))
                             .font(.system(size: FS.caption))
                             .foregroundColor(Tone.muted)
-                        Slider(value: $mouseFix.scrollMultiplier, in: 0.5...8.0, step: 0.25)
+                        Slider(value: $mouseFix.scrollMultiplier, in: 0.2...4.0, step: 0.05)
                             .controlSize(.mini)
-                        Text(String(format: "%.2gx", mouseFix.scrollMultiplier))
+                        Text(String(format: "%.2fx", mouseFix.scrollMultiplier))
                             .font(.system(size: FS.caption, weight: .semibold, design: .monospaced))
                             .foregroundColor(abs(mouseFix.scrollMultiplier - 1.0) > 0.01 ? Tone.accent : Tone.muted)
-                            .frame(width: 40, alignment: .trailing)
+                            .frame(width: 44, alignment: .trailing)
                     }
 
                     Toggle(tr("Nút hông chuột Back / Forward (⌘[ / ⌘])", "Side buttons Back / Forward (⌘[ / ⌘])"), isOn: $mouseFix.isSideButtonsEnabled)
