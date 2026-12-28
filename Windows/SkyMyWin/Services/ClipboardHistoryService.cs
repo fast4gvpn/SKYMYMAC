@@ -1,12 +1,25 @@
 using System.Collections.ObjectModel;
 using System.IO;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using System.Windows.Media.Imaging;
 
 namespace SkyMyWin.Services;
 
+public enum ClipboardFilterTab
+{
+    All = 0,
+    Text = 1,
+    Link = 2,
+    Color = 3,
+    Image = 4,
+    Pinned = 5
+}
+
 public sealed class ClipboardItemModel
 {
+    private static readonly Regex HexColorRx = new(@"^#(?:[0-9A-Fa-f]{3}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$", RegexOptions.Compiled);
+
     public string Id { get; set; } = Guid.NewGuid().ToString("N");
     public string Text { get; set; } = "";
     public bool IsImage { get; set; }
@@ -14,11 +27,52 @@ public sealed class ClipboardItemModel
     public bool IsPinned { get; set; }
     public DateTime CapturedAt { get; set; } = DateTime.Now;
 
-    public string PreviewTitle => IsImage
-        ? $"🖼 Ảnh chụp Clipboard ({(ImagePngBytes?.Length ?? 0) / 1024} KB)"
-        : Text.Replace("\r", " ").Replace("\n", " ↵ ").Trim();
+    public bool IsLink => !IsImage && !string.IsNullOrWhiteSpace(Text) &&
+        (Text.Trim().StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
+         Text.Trim().StartsWith("https://", StringComparison.OrdinalIgnoreCase) ||
+         Text.Trim().StartsWith("www.", StringComparison.OrdinalIgnoreCase));
 
-    public string TimeLabel => CapturedAt.ToString("HH:mm:ss");
+    public bool IsColorHex => !IsImage && !string.IsNullOrWhiteSpace(Text) &&
+        HexColorRx.IsMatch(Text.Trim());
+
+    public string KindGlyph => IsImage ? "🖼" : (IsColorHex ? "🎨" : (IsLink ? "🔗" : "📝"));
+
+    public string KindLabel => IsImage ? "Ảnh" : (IsColorHex ? "Màu" : (IsLink ? "Link" : "Chữ"));
+
+    public string PreviewTitle
+    {
+        get
+        {
+            if (IsImage)
+                return $"Ảnh Clipboard ({(ImagePngBytes?.Length ?? 0) / 1024} KB)";
+            string flat = Text.Replace("\r", " ").Replace("\n", " ↵ ").Trim();
+            return flat.Length > 120 ? flat[..120] + "…" : flat;
+        }
+    }
+
+    public string TimeLabel => CapturedAt.ToString("HH:mm");
+
+    public string MetaLabel => IsImage
+        ? $"{(ImagePngBytes?.Length ?? 0) / 1024} KB • {TimeLabel}"
+        : $"{Text.Length} ký tự • {TimeLabel}";
+
+    public BitmapImage? CreatePreviewBitmap(int decodeWidth = 220)
+    {
+        if (!IsImage || ImagePngBytes == null || ImagePngBytes.Length == 0) return null;
+        try
+        {
+            using var ms = new MemoryStream(ImagePngBytes);
+            var bmp = new BitmapImage();
+            bmp.BeginInit();
+            bmp.CacheOption = BitmapCacheOption.OnLoad;
+            if (decodeWidth > 0) bmp.DecodePixelWidth = decodeWidth;
+            bmp.StreamSource = ms;
+            bmp.EndInit();
+            bmp.Freeze();
+            return bmp;
+        }
+        catch { return null; }
+    }
 }
 
 public sealed class ClipboardHotkeyConfig
@@ -28,7 +82,8 @@ public sealed class ClipboardHotkeyConfig
 }
 
 /// <summary>
-/// Maccy-inspired smart Clipboard History for Windows (up to 200 items, pinning, search, customizable hotkey, JSON persistence).
+/// Maccy + Pilune inspired smart Clipboard History for Windows
+/// (up to 200 items, type filter tabs, pinning, search, color/image previews, customizable hotkey, JSON persistence).
 /// </summary>
 public sealed class ClipboardHistoryService
 {
@@ -64,34 +119,47 @@ public sealed class ClipboardHistoryService
         _timer.Start();
     }
 
-    public IEnumerable<ClipboardItemModel> Filter(string query)
+    public IEnumerable<ClipboardItemModel> Filter(string query, ClipboardFilterTab tab = ClipboardFilterTab.All)
     {
-        query = query.Trim();
-        var ordered = Items.OrderByDescending(i => i.IsPinned).ThenByDescending(i => i.CapturedAt);
-        if (string.IsNullOrEmpty(query)) return ordered;
-        return ordered.Where(i => i.PreviewTitle.Contains(query, StringComparison.OrdinalIgnoreCase));
+        query = (query ?? "").Trim();
+        IEnumerable<ClipboardItemModel> seq = Items
+            .OrderByDescending(i => i.IsPinned)
+            .ThenByDescending(i => i.CapturedAt);
+
+        seq = tab switch
+        {
+            ClipboardFilterTab.Text => seq.Where(i => !i.IsImage && !i.IsLink && !i.IsColorHex),
+            ClipboardFilterTab.Link => seq.Where(i => i.IsLink),
+            ClipboardFilterTab.Color => seq.Where(i => i.IsColorHex),
+            ClipboardFilterTab.Image => seq.Where(i => i.IsImage),
+            ClipboardFilterTab.Pinned => seq.Where(i => i.IsPinned),
+            _ => seq
+        };
+
+        if (string.IsNullOrEmpty(query)) return seq;
+        return seq.Where(i =>
+            i.PreviewTitle.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+            (!i.IsImage && i.Text.Contains(query, StringComparison.OrdinalIgnoreCase)));
     }
 
-    public void CopyToSystemClipboard(ClipboardItemModel item)
+    public void CopyToSystemClipboard(ClipboardItemModel item, bool plainTextOnly = false)
     {
         try
         {
-            if (item.IsImage && item.ImagePngBytes != null)
+            if (item.IsImage && !plainTextOnly && item.ImagePngBytes != null)
             {
-                using var ms = new MemoryStream(item.ImagePngBytes);
-                var bmp = new BitmapImage();
-                bmp.BeginInit();
-                bmp.CacheOption = BitmapCacheOption.OnLoad;
-                bmp.StreamSource = ms;
-                bmp.EndInit();
-                bmp.Freeze();
-                _lastImageByteLen = item.ImagePngBytes.Length;
-                System.Windows.Clipboard.SetImage(bmp);
+                var bmp = item.CreatePreviewBitmap(0);
+                if (bmp != null)
+                {
+                    _lastImageByteLen = item.ImagePngBytes.Length;
+                    System.Windows.Clipboard.SetImage(bmp);
+                }
             }
             else if (!string.IsNullOrEmpty(item.Text))
             {
-                _lastText = item.Text;
-                System.Windows.Clipboard.SetText(item.Text);
+                string val = plainTextOnly ? item.Text.Trim() : item.Text;
+                _lastText = val;
+                System.Windows.Clipboard.SetText(val);
             }
             item.CapturedAt = DateTime.Now;
         }
@@ -132,6 +200,7 @@ public sealed class ClipboardHistoryService
                     if (existing != null)
                     {
                         existing.CapturedAt = DateTime.Now;
+                        Items.Move(Items.IndexOf(existing), 0);
                     }
                     else
                     {

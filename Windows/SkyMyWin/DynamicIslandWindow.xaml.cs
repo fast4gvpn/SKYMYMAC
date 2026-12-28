@@ -116,6 +116,8 @@ public partial class DynamicIslandWindow : Window
 
     public event Action? AnnotateRequested;
     public event Action? OcrRequested;
+    public event Action? ClipboardRequested;
+    private int _pillPageIndex; // 0: Compact Media, 1: Dashboard, 2: Notes, 3: SkyAI
 
     public int ThemeIndex => _themeIndex;
     public int BorderEffectIndex => _borderEffectIndex;
@@ -468,6 +470,42 @@ public partial class DynamicIslandWindow : Window
         ShowBanner($"✨ Hiệu ứng viền: {BorderEffectNames[_borderEffectIndex]}");
         e.Handled = true;
     }
+
+    private void Island_MouseWheel(object sender, MouseWheelEventArgs e)
+    {
+        if (!_isExpanded) return;
+        // Skip wheel page flip if user is scrolling inside Notes or AI reply textbox
+        if (e.OriginalSource is System.Windows.Controls.TextBox) return;
+
+        int delta = e.Delta < 0 ? 1 : -1;
+        _pillPageIndex = (_pillPageIndex + delta + 4) % 4;
+        ApplyPillPage(_pillPageIndex);
+        e.Handled = true;
+    }
+
+    private void ApplyPillPage(int page)
+    {
+        DashboardPanel.Visibility = page == 1 ? Visibility.Visible : Visibility.Collapsed;
+        NotesPanel.Visibility = page == 2 ? Visibility.Visible : Visibility.Collapsed;
+        SkyAiPanel.Visibility = page == 3 ? Visibility.Visible : Visibility.Collapsed;
+
+        if (page == 1)
+        {
+            RefreshLunarAndWaterUi();
+            RenderMascots(false, 0);
+            _ = RefreshWeatherUiAsync(false);
+        }
+        else if (page == 3)
+        {
+            _aiService.LoadSettings();
+            TxtAiHeader.Text = _aiService.HasConfiguredAi
+                ? $"✨ SkyAI ({_aiService.Settings.Provider.ToUpperInvariant()})"
+                : "✨ SkyAI (Offline)";
+        }
+        PulseShellPop();
+    }
+
+    private void BtnOpenClipboard_Click(object sender, RoutedEventArgs e) => ClipboardRequested?.Invoke();
 
     private void TickSmoothVisualizer()
     {

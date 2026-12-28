@@ -18,7 +18,8 @@
         MouseLeave="Island_MouseLeave"
         MouseMove="Island_MouseMove"
         MouseLeftButtonDown="Island_MouseLeftButtonDown"
-        MouseRightButtonUp="Island_MouseRightButtonUp">
+        MouseRightButtonUp="Island_MouseRightButtonUp"
+        PreviewMouseWheel="Island_MouseWheel">
     <Window.Resources>
         <Style x:Key="IslandPillBtn" TargetType="Button">
             <Setter Property="Background" Value="#20FFFFFF"/>
@@ -435,15 +436,18 @@
                             </StackPanel>
                         </Border>
 
-                        <!-- Quick Action Bar -->
-                        <UniformGrid Columns="6">
-                            <Button x:Name="BtnToggleDashboard" Content="🧩 Tổng" Click="BtnToggleDashboard_Click" Style="{StaticResource IslandPillBtn}" Background="#3406B6D4" Padding="3,5" Margin="0,0,2,0" FontSize="9.5"/>
-                            <Button x:Name="BtnToggleAi" Content="✨ AI" Click="BtnToggleAi_Click" Style="{StaticResource IslandPillBtn}" Background="#36EC4899" Padding="3,5" Margin="2,0,2,0" FontSize="9.5"/>
-                            <Button Content="📸 Vẽ" Click="BtnQuickAnnotate_Click" Style="{StaticResource IslandPillBtn}" Padding="3,5" Margin="2,0,2,0" FontSize="9.5"/>
-                            <Button Content="🔍 OCR" Click="BtnQuickOcr_Click" Style="{StaticResource IslandPillBtn}" Padding="3,5" Margin="2,0,2,0" FontSize="9.5"/>
-                            <Button x:Name="BtnToggleNotes" Content="📝 Note" Click="BtnToggleNotes_Click" Style="{StaticResource IslandPillBtn}" Padding="3,5" Margin="2,0,2,0" FontSize="9.5"/>
-                            <Button x:Name="BtnTogglePin" Content="📌 Ghim" Click="BtnTogglePin_Click" Style="{StaticResource IslandPillBtn}" Padding="3,5" Margin="2,0,0,0" FontSize="9.5"/>
+                        <!-- Quick Action Bar (Pilune Pill Actions + Floating Clipboard HUD) -->
+                        <UniformGrid Columns="7">
+                            <Button x:Name="BtnToggleDashboard" Content="🧩 Tổng" Click="BtnToggleDashboard_Click" Style="{StaticResource IslandPillBtn}" Background="#3406B6D4" Padding="2,5" Margin="0,0,2,0" FontSize="9.2"/>
+                            <Button x:Name="BtnOpenClipboard" Content="📋 Copy" Click="BtnOpenClipboard_Click" Style="{StaticResource IslandPillBtn}" Background="#300A84FF" Padding="2,5" Margin="1.5,0,1.5,0" FontSize="9.2" ToolTip="Mở Bảng nổi Lịch sử Copy (Ctrl+Shift+V)"/>
+                            <Button x:Name="BtnToggleAi" Content="✨ AI" Click="BtnToggleAi_Click" Style="{StaticResource IslandPillBtn}" Background="#36EC4899" Padding="2,5" Margin="1.5,0,1.5,0" FontSize="9.2"/>
+                            <Button Content="📸 Vẽ" Click="BtnQuickAnnotate_Click" Style="{StaticResource IslandPillBtn}" Padding="2,5" Margin="1.5,0,1.5,0" FontSize="9.2"/>
+                            <Button Content="🔍 OCR" Click="BtnQuickOcr_Click" Style="{StaticResource IslandPillBtn}" Padding="2,5" Margin="1.5,0,1.5,0" FontSize="9.2"/>
+                            <Button x:Name="BtnToggleNotes" Content="📝 Note" Click="BtnToggleNotes_Click" Style="{StaticResource IslandPillBtn}" Padding="2,5" Margin="1.5,0,1.5,0" FontSize="9.2"/>
+                            <Button x:Name="BtnTogglePin" Content="📌 Ghim" Click="BtnTogglePin_Click" Style="{StaticResource IslandPillBtn}" Padding="2,5" Margin="2,0,0,0" FontSize="9.2"/>
                         </UniformGrid>
+                        <TextBlock Text="Lăn chuột trên Đảo để đổi trang (Tổng quan / Ghi chú / SkyAI)  •  Alt+Kéo để dời vị trí"
+                                   FontSize="8.5" Foreground="#6F7C91" HorizontalAlignment="Center" Margin="0,4,0,0"/>
                     </StackPanel>
                 </StackPanel>
             </Grid>

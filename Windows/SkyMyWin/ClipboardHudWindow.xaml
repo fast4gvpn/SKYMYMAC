@@ -1,0 +1,311 @@
+<Window x:Class="SkyMyWin.ClipboardHudWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="SkyMyMac Clipboard"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        Background="Transparent"
+        Topmost="True"
+        ShowInTaskbar="False"
+        ResizeMode="NoResize"
+        Width="668"
+        Height="456"
+        Deactivated="Window_Deactivated"
+        PreviewKeyDown="Window_PreviewKeyDown"
+        MouseMove="Window_MouseMove">
+    <Window.Resources>
+        <Style x:Key="ClipTabPill" TargetType="Button">
+            <Setter Property="Background" Value="#14FFFFFF"/>
+            <Setter Property="Foreground" Value="#B4C0D0"/>
+            <Setter Property="BorderBrush" Value="#20FFFFFF"/>
+            <Setter Property="BorderThickness" Value="0.8"/>
+            <Setter Property="Padding" Value="8,4"/>
+            <Setter Property="Margin" Value="0,0,4,0"/>
+            <Setter Property="FontSize" Value="10.5"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="8" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#2AFFFFFF"/>
+                                <Setter Property="Foreground" Value="#FFFFFF"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="ClipActionBtn" TargetType="Button">
+            <Setter Property="Background" Value="#1CFFFFFF"/>
+            <Setter Property="Foreground" Value="#F1F5F9"/>
+            <Setter Property="BorderBrush" Value="#28FFFFFF"/>
+            <Setter Property="BorderThickness" Value="0.8"/>
+            <Setter Property="Padding" Value="9,5"/>
+            <Setter Property="FontSize" Value="10.5"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="8" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#34FFFFFF"/>
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="#55FFFFFF"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bd" Property="Opacity" Value="0.80"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="ClipRowStyle" TargetType="ListBoxItem">
+            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+            <Setter Property="Padding" Value="0"/>
+            <Setter Property="Margin" Value="0,1.5"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ListBoxItem">
+                        <Border x:Name="RowBd"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="Transparent"
+                                BorderThickness="0.9"
+                                CornerRadius="10"
+                                Padding="8,6.5">
+                            <ContentPresenter/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="RowBd" Property="Background" Value="#1AFFFFFF"/>
+                                <Setter TargetName="RowBd" Property="BorderBrush" Value="#2AFFFFFF"/>
+                            </Trigger>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter TargetName="RowBd" Property="Background" Value="#300A84FF"/>
+                                <Setter TargetName="RowBd" Property="BorderBrush" Value="#8838BDF8"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+
+    <Grid x:Name="RootHost" Margin="18,14,18,20" RenderTransformOrigin="0.5,0.2">
+        <Grid.RenderTransform>
+            <TransformGroup>
+                <ScaleTransform x:Name="RootScale" ScaleX="1" ScaleY="1"/>
+                <TranslateTransform x:Name="RootSlide" Y="0"/>
+            </TransformGroup>
+        </Grid.RenderTransform>
+
+        <Border x:Name="OuterShell" CornerRadius="20" BorderThickness="1.35" Padding="13,11,13,10">
+            <Border.Background>
+                <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                    <GradientStop Color="#EA101522" Offset="0"/>
+                    <GradientStop Color="#E6151D2E" Offset="0.55"/>
+                    <GradientStop Color="#EC0D121D" Offset="1"/>
+                </LinearGradientBrush>
+            </Border.Background>
+            <Border.BorderBrush>
+                <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                    <LinearGradientBrush.RelativeTransform>
+                        <RotateTransform x:Name="HudRimRotate" CenterX="0.5" CenterY="0.5" Angle="-42"/>
+                    </LinearGradientBrush.RelativeTransform>
+                    <GradientStop Color="#CCFFFFFF" Offset="0.0"/>
+                    <GradientStop Color="#9938BDF8" Offset="0.32"/>
+                    <GradientStop Color="#88EC4899" Offset="0.66"/>
+                    <GradientStop Color="#AAFFFFFF" Offset="1.0"/>
+                </LinearGradientBrush>
+            </Border.BorderBrush>
+            <Border.Effect>
+                <DropShadowEffect x:Name="ShellGlow" Color="#0A84FF" BlurRadius="28" ShadowDepth="0" Opacity="0.40"/>
+            </Border.Effect>
+
+            <Grid>
+                <!-- Liquid Glass 2.0 Cursor-Tracking Caustic Sheen -->
+                <Border IsHitTestVisible="False" CornerRadius="18" Margin="-11,-9,-11,-8" Opacity="0.55">
+                    <Border.Background>
+                        <RadialGradientBrush x:Name="HudCausticBrush" Center="0.28,0.18" GradientOrigin="0.28,0.18" RadiusX="0.52" RadiusY="0.62">
+                            <GradientStop Color="#26FFFFFF" Offset="0.0"/>
+                            <GradientStop Color="#1238BDF8" Offset="0.45"/>
+                            <GradientStop Color="#00FFFFFF" Offset="1.0"/>
+                        </RadialGradientBrush>
+                    </Border.Background>
+                </Border>
+
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+
+                    <!-- Row 0: Search Bar + Drag Handle + Clear Unpinned -->
+                    <DockPanel Grid.Row="0" Margin="0,0,0,8" MouseLeftButtonDown="Header_MouseLeftButtonDown">
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                            <Button Content="🧹 Xoá chưa ghim" Click="BtnClearUnpinned_Click" Style="{StaticResource ClipTabPill}" Margin="6,0,4,0" FontSize="9.8"/>
+                            <Button Content="✕" Click="BtnClose_Click" Background="Transparent" Foreground="#98A2B3" BorderThickness="0" FontSize="13" Padding="6,2" Cursor="Hand"/>
+                        </StackPanel>
+
+                        <Border Background="#20FFFFFF" BorderBrush="#2CFFFFFF" BorderThickness="0.9" CornerRadius="10" Padding="9,5">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="🔍" FontSize="12" VerticalAlignment="Center" Margin="0,0,7,0"/>
+                                <Grid Grid.Column="1" VerticalAlignment="Center">
+                                    <TextBlock x:Name="TxtSearchHint" Text="Tìm lịch sử Copy (chữ, link, mã màu, ảnh)..." Foreground="#7C8798" FontSize="11.5" IsHitTestVisible="False" VerticalAlignment="Center"/>
+                                    <TextBox x:Name="TxtHudSearch" Background="Transparent" Foreground="White" CaretBrush="#38BDF8" BorderThickness="0" FontSize="11.5" VerticalContentAlignment="Center" TextChanged="TxtHudSearch_TextChanged"/>
+                                </Grid>
+                                <Button x:Name="BtnClearSearch" Grid.Column="2" Content="✕" Visibility="Collapsed" Click="BtnClearSearch_Click" Background="Transparent" Foreground="#98A2B3" BorderThickness="0" Padding="4,0" Cursor="Hand"/>
+                            </Grid>
+                        </Border>
+                    </DockPanel>
+
+                    <!-- Row 1: macOS / Pilune-style Filter Tabs -->
+                    <DockPanel Grid.Row="1" Margin="0,0,0,8">
+                        <TextBlock x:Name="TxtCountSummary" DockPanel.Dock="Right" Text="0 mục" FontSize="10" Foreground="#94A3B8" FontFamily="Consolas" VerticalAlignment="Center"/>
+                        <StackPanel Orientation="Horizontal">
+                            <Button x:Name="TabClipAll" Content="Tất cả" Tag="0" Click="FilterTab_Click" Style="{StaticResource ClipTabPill}"/>
+                            <Button x:Name="TabClipText" Content="📝 Chữ" Tag="1" Click="FilterTab_Click" Style="{StaticResource ClipTabPill}"/>
+                            <Button x:Name="TabClipLink" Content="🔗 Link" Tag="2" Click="FilterTab_Click" Style="{StaticResource ClipTabPill}"/>
+                            <Button x:Name="TabClipColor" Content="🎨 Màu" Tag="3" Click="FilterTab_Click" Style="{StaticResource ClipTabPill}"/>
+                            <Button x:Name="TabClipImage" Content="🖼 Ảnh" Tag="4" Click="FilterTab_Click" Style="{StaticResource ClipTabPill}"/>
+                            <Button x:Name="TabClipPinned" Content="📌 Đã ghim" Tag="5" Click="FilterTab_Click" Style="{StaticResource ClipTabPill}"/>
+                        </StackPanel>
+                    </DockPanel>
+
+                    <!-- Row 2: Split List (Left) + Rich Preview & Actions (Right) -->
+                    <Grid Grid.Row="2">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="1.22*"/>
+                            <ColumnDefinition Width="10"/>
+                            <ColumnDefinition Width="0.95*"/>
+                        </Grid.ColumnDefinitions>
+
+                        <!-- Left: Clipboard Items List -->
+                        <Border Grid.Column="0" Background="#16000000" BorderBrush="#20FFFFFF" BorderThickness="0.8" CornerRadius="12" Padding="5">
+                            <Grid>
+                                <ListBox x:Name="ListHudItems"
+                                         Background="Transparent"
+                                         BorderThickness="0"
+                                         Foreground="#F8FAFC"
+                                         ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                         ItemContainerStyle="{StaticResource ClipRowStyle}"
+                                         SelectionChanged="ListHudItems_SelectionChanged"
+                                         MouseDoubleClick="ListHudItems_MouseDoubleClick">
+                                    <ListBox.ItemTemplate>
+                                        <DataTemplate>
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                </Grid.ColumnDefinitions>
+
+                                                <Border Grid.Column="0" Width="22" Height="22" CornerRadius="6" Background="{Binding BadgeBg}" Margin="0,0,8,0" VerticalAlignment="Center">
+                                                    <TextBlock Text="{Binding IndexOrGlyph}" FontSize="10" FontWeight="Bold" Foreground="{Binding BadgeFg}" HorizontalAlignment="Center" VerticalAlignment="Center" FontFamily="Consolas"/>
+                                                </Border>
+
+                                                <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,6,0">
+                                                    <TextBlock Text="{Binding Title}" FontSize="11.2" FontWeight="Medium" Foreground="#F8FAFC" TextTrimming="CharacterEllipsis"/>
+                                                    <StackPanel Orientation="Horizontal" Margin="0,1,0,0">
+                                                        <TextBlock Text="{Binding PinMark}" FontSize="9.5" Foreground="#FBBF24" Margin="0,0,4,0"/>
+                                                        <TextBlock Text="{Binding Meta}" FontSize="9.5" Foreground="#94A3B8"/>
+                                                    </StackPanel>
+                                                </StackPanel>
+
+                                                <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                                                    <Button Content="📌" Tag="{Binding Model}" Click="BtnRowPin_Click" Background="Transparent" Foreground="{Binding PinBtnFg}" BorderThickness="0" Padding="3,1" FontSize="10.5" Cursor="Hand" ToolTip="Ghim / Bỏ ghim"/>
+                                                    <Button Content="✕" Tag="{Binding Model}" Click="BtnRowDelete_Click" Background="Transparent" Foreground="#94A3B8" BorderThickness="0" Padding="3,1" FontSize="10.5" Cursor="Hand" ToolTip="Xoá mục này"/>
+                                                </StackPanel>
+                                            </Grid>
+                                        </DataTemplate>
+                                    </ListBox.ItemTemplate>
+                                </ListBox>
+
+                                <StackPanel x:Name="EmptyStateBox" Visibility="Collapsed" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                    <TextBlock Text="📋" FontSize="26" HorizontalAlignment="Center" Opacity="0.65"/>
+                                    <TextBlock Text="Chưa có mục phù hợp" FontSize="11.5" Foreground="#94A3B8" Margin="0,5,0,0"/>
+                                </StackPanel>
+                            </Grid>
+                        </Border>
+
+                        <!-- Right: Live Preview Pane -->
+                        <Border Grid.Column="2" Background="#20000000" BorderBrush="#24FFFFFF" BorderThickness="0.8" CornerRadius="12" Padding="10">
+                            <Grid>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="*"/>
+                                    <RowDefinition Height="Auto"/>
+                                </Grid.RowDefinitions>
+
+                                <DockPanel Grid.Row="0" Margin="0,0,0,7">
+                                    <Border x:Name="PreviewKindPill" DockPanel.Dock="Right" Background="#2438BDF8" CornerRadius="6" Padding="6,2">
+                                        <TextBlock x:Name="TxtPreviewKind" Text="Xem trước" FontSize="9.5" FontWeight="SemiBold" Foreground="#7CD4FD"/>
+                                    </Border>
+                                    <TextBlock x:Name="TxtPreviewMeta" Text="Chọn mục để xem chi tiết" FontSize="10" Foreground="#94A3B8" VerticalAlignment="Center"/>
+                                </DockPanel>
+
+                                <!-- Text / Color / Image Preview Body -->
+                                <Grid Grid.Row="1">
+                                    <ScrollViewer x:Name="PreviewTextScroll" VerticalScrollBarVisibility="Auto">
+                                        <TextBox x:Name="TxtPreviewBody" IsReadOnly="True" TextWrapping="Wrap" Background="Transparent" BorderThickness="0" Foreground="#E2E8F0" FontSize="11" FontFamily="Consolas"/>
+                                    </ScrollViewer>
+
+                                    <Border x:Name="PreviewColorCard" Visibility="Collapsed" CornerRadius="12" BorderBrush="#44FFFFFF" BorderThickness="1" VerticalAlignment="Center" Height="130">
+                                        <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
+                                            <Border Background="#99000000" CornerRadius="8" Padding="10,4">
+                                                <TextBlock x:Name="TxtPreviewColorHex" Text="#0A84FF" Foreground="White" FontSize="15" FontWeight="Bold" FontFamily="Consolas"/>
+                                            </Border>
+                                        </StackPanel>
+                                    </Border>
+
+                                    <Image x:Name="ImgPreview" Visibility="Collapsed" Stretch="Uniform" MaxHeight="200"/>
+                                </Grid>
+
+                                <!-- Quick Paste / Plain / Pin Buttons -->
+                                <StackPanel Grid.Row="2" Margin="0,8,0,0">
+                                    <Button x:Name="BtnPasteSelected" Content="⚡ Dán ngay (Enter)" Click="BtnPasteSelected_Click" Style="{StaticResource ClipActionBtn}" Background="#CC0A84FF" BorderBrush="#887CD4FD" Margin="0,0,0,5"/>
+                                    <UniformGrid Columns="2">
+                                        <Button Content="📄 Dán thuần" Click="BtnPastePlain_Click" Style="{StaticResource ClipActionBtn}" Margin="0,0,3,0" FontSize="10"/>
+                                        <Button x:Name="BtnPreviewPin" Content="📌 Ghim (Alt+P)" Click="BtnPreviewPin_Click" Style="{StaticResource ClipActionBtn}" Margin="3,0,0,0" FontSize="10"/>
+                                    </UniformGrid>
+                                </StackPanel>
+                            </Grid>
+                        </Border>
+                    </Grid>
+
+                    <!-- Row 3: Compact Keyboard Hints Footer -->
+                    <DockPanel Grid.Row="3" Margin="2,8,2,0">
+                        <TextBlock DockPanel.Dock="Right" Text="Esc / Click ngoài: Đóng" FontSize="9.8" Foreground="#7C8798"/>
+                        <TextBlock Text="1–9 Dán nhanh  •  Enter Dán  •  Tab Đổi nhóm  •  Alt+P Ghim  •  Del Xoá" FontSize="9.8" Foreground="#8B96A8"/>
+                    </DockPanel>
+                </Grid>
+            </Grid>
+        </Border>
+    </Grid>
+</Window>

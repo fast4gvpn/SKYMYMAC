@@ -14,46 +14,65 @@
             <GradientStop Color="#0A84FF" Offset="0"/>
             <GradientStop Color="#38BDF8" Offset="1"/>
         </LinearGradientBrush>
+        <!-- Pilune / Liquid Glass 2.0 Frosted Depth Card -->
         <Style x:Key="CardBorder" TargetType="Border">
             <Setter Property="Background">
                 <Setter.Value>
-                    <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-                        <GradientStop Color="#202531" Offset="0"/>
-                        <GradientStop Color="#161A23" Offset="1"/>
+                    <LinearGradientBrush StartPoint="0,0" EndPoint="0.4,1">
+                        <GradientStop Color="#D81F2636" Offset="0"/>
+                        <GradientStop Color="#C8141925" Offset="0.55"/>
+                        <GradientStop Color="#D4101520" Offset="1"/>
                     </LinearGradientBrush>
                 </Setter.Value>
             </Setter>
-            <Setter Property="BorderBrush" Value="#2D3546"/>
+            <Setter Property="BorderBrush">
+                <Setter.Value>
+                    <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                        <GradientStop Color="#42FFFFFF" Offset="0"/>
+                        <GradientStop Color="#2238BDF8" Offset="0.45"/>
+                        <GradientStop Color="#1CFFFFFF" Offset="1"/>
+                    </LinearGradientBrush>
+                </Setter.Value>
+            </Setter>
             <Setter Property="BorderThickness" Value="1"/>
-            <Setter Property="CornerRadius" Value="12"/>
-            <Setter Property="Padding" Value="11"/>
+            <Setter Property="CornerRadius" Value="14"/>
+            <Setter Property="Padding" Value="12"/>
             <Setter Property="Margin" Value="0,0,0,9"/>
             <Style.Triggers>
                 <Trigger Property="IsMouseOver" Value="True">
-                    <Setter Property="BorderBrush" Value="#6638BDF8"/>
+                    <Setter Property="BorderBrush" Value="#7A38BDF8"/>
                 </Trigger>
             </Style.Triggers>
         </Style>
         <Style x:Key="PrimaryBtn" TargetType="Button">
             <Setter Property="Background" Value="{DynamicResource AccentGradBrush}"/>
             <Setter Property="Foreground" Value="White"/>
-            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="BorderBrush" Value="#48FFFFFF"/>
+            <Setter Property="BorderThickness" Value="0.8"/>
             <Setter Property="Padding" Value="10,5.5"/>
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="FontWeight" Value="SemiBold"/>
             <Setter Property="FontSize" Value="11.5"/>
+            <Setter Property="RenderTransformOrigin" Value="0.5,0.5"/>
+            <Setter Property="RenderTransform">
+                <Setter.Value><ScaleTransform ScaleX="1" ScaleY="1"/></Setter.Value>
+            </Setter>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="8" Padding="{TemplateBinding Padding}">
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="9" Padding="{TemplateBinding Padding}">
                             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bd" Property="Opacity" Value="0.92"/>
+                                <Setter TargetName="Bd" Property="Opacity" Value="0.94"/>
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="#88FFFFFF"/>
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="Bd" Property="Opacity" Value="0.78"/>
+                                <Setter TargetName="Bd" Property="Opacity" Value="0.80"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -61,26 +80,26 @@
             </Setter>
         </Style>
         <Style x:Key="SecondaryBtn" TargetType="Button">
-            <Setter Property="Background" Value="#232836"/>
-            <Setter Property="Foreground" Value="#E4E7EC"/>
-            <Setter Property="BorderBrush" Value="#343D52"/>
-            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Background" Value="#20FFFFFF"/>
+            <Setter Property="Foreground" Value="#F1F5F9"/>
+            <Setter Property="BorderBrush" Value="#2EFFFFFF"/>
+            <Setter Property="BorderThickness" Value="0.9"/>
             <Setter Property="Padding" Value="9,5"/>
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="FontSize" Value="11.5"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Border x:Name="Bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="8" Padding="{TemplateBinding Padding}">
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="9" Padding="{TemplateBinding Padding}">
                             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="#2D3446"/>
-                                <Setter TargetName="Bd" Property="BorderBrush" Value="#506080"/>
+                                <Setter TargetName="Bd" Property="Background" Value="#32FFFFFF"/>
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="#6638BDF8"/>
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="Bd" Property="Opacity" Value="0.82"/>
+                                <Setter TargetName="Bd" Property="Opacity" Value="0.80"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -90,20 +109,25 @@
         <Style x:Key="TopTabBtn" TargetType="Button">
             <Setter Property="Background" Value="Transparent"/>
             <Setter Property="Foreground" Value="#98A2B3"/>
-            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="BorderBrush" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="0.8"/>
             <Setter Property="Padding" Value="4,6"/>
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="FontSize" Value="11"/>
-            <Setter Property="FontWeight" Value="Medium"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="9" Padding="{TemplateBinding Padding}">
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="10" Padding="{TemplateBinding Padding}">
                             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bd" Property="Opacity" Value="0.92"/>
+                                <Setter TargetName="Bd" Property="Background" Value="#18FFFFFF"/>
+                                <Setter Property="Foreground" Value="#FFFFFF"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -534,6 +558,7 @@
                                 <TextBlock Text="Lưu văn bản &amp; ảnh • Hỗ trợ ghim &amp; dán nhanh" FontSize="10.5" Foreground="#8E96A4"/>
                             </StackPanel>
                             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                <Button Content="📋 Bảng nổi" ToolTip="Mở bảng nổi Lịch sử Copy (giống macOS)" Style="{StaticResource SecondaryBtn}" Padding="7,3" Margin="0,0,4,0" FontSize="10.5" Click="BtnOpenClipboardHud_Click"/>
                                 <Button x:Name="BtnClipHotkey" Content="⌨ Ctrl+Shift+V" ToolTip="Bấm để đổi phím tắt mở nhanh Clipboard" Style="{StaticResource SecondaryBtn}" Margin="0,0,4,0" Click="BtnClipHotkey_Click"/>
                                 <Button x:Name="BtnToggleClipMonitor" Content="Bật" Style="{StaticResource PrimaryBtn}" Click="BtnToggleClipMonitor_Click"/>
                             </StackPanel>

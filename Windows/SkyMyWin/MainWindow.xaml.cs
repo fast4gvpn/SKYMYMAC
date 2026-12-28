@@ -42,6 +42,7 @@ public partial class MainWindow : Window
     private HwndSource? _hwndSource;
     private DynamicIslandWindow? _islandWindow;
     private SkyLauncherWindow? _launcherWindow;
+    private ClipboardHudWindow? _clipboardHudWindow;
     private CameraRawReminderWindow? _acrReminderWindow;
     private bool _suppressAcrUiEvents;
 
@@ -184,6 +185,7 @@ public partial class MainWindow : Window
     protected override void OnSourceInitialized(EventArgs e)
     {
         base.OnSourceInitialized(e);
+        WindowsGlassBackdrop.ApplyWindowChrome(this, useAcrylic: true);
         var helper = new WindowInteropHelper(this);
         _hwndSource = HwndSource.FromHwnd(helper.Handle);
         _hwndSource?.AddHook(WndProc);
@@ -330,12 +332,16 @@ public partial class MainWindow : Window
         RootSlide.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(0, 12, TimeSpan.FromMilliseconds(150)) { EasingFunction = ease });
     }
 
-    private void AnimateTabReveal(UIElement panel)
+    private void AnimateTabReveal(UIElement panel, int slideDirection = 0)
     {
         if (_reduceEffectsMode)
         {
             panel.Opacity = 1.0;
-            if (panel.RenderTransform is TranslateTransform existing) existing.Y = 0;
+            if (panel.RenderTransform is TranslateTransform existing)
+            {
+                existing.X = 0;
+                existing.Y = 0;
+            }
             return;
         }
         if (panel.RenderTransform is not TranslateTransform tt)
@@ -344,8 +350,17 @@ public partial class MainWindow : Window
             panel.RenderTransform = tt;
         }
         var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
-        panel.BeginAnimation(OpacityProperty, new DoubleAnimation(0.25, 1.0, TimeSpan.FromMilliseconds(210)) { EasingFunction = ease });
-        tt.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(10, 0, TimeSpan.FromMilliseconds(230)) { EasingFunction = ease });
+        panel.BeginAnimation(OpacityProperty, new DoubleAnimation(0.22, 1.0, TimeSpan.FromMilliseconds(220)) { EasingFunction = ease });
+        if (slideDirection != 0)
+        {
+            tt.Y = 0;
+            tt.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(slideDirection * 18, 0, TimeSpan.FromMilliseconds(240)) { EasingFunction = ease });
+        }
+        else
+        {
+            tt.X = 0;
+            tt.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(10, 0, TimeSpan.FromMilliseconds(230)) { EasingFunction = ease });
+        }
     }
 
     private void ToggleWindowFromTray()
@@ -364,16 +379,26 @@ public partial class MainWindow : Window
         }
     }
 
-    private void ShowWindowAndOpenClipboard()
+    private void EnsureClipboardHudWindow()
     {
-        Show();
-        WindowState = WindowState.Normal;
-        if (!_isExpandedWindow) PositionNearTray();
-        Activate();
-        AnimatePopupOpen();
-        SelectMainTab(2);
-        TxtClipSearch.Focus();
+        if (_clipboardHudWindow == null)
+        {
+            _clipboardHudWindow = new ClipboardHudWindow(_clipboardSvc);
+            _clipboardHudWindow.StatusBannerRequested += msg => Dispatcher.BeginInvoke(() => _islandWindow?.ShowBanner(msg));
+            var (_, ac, _) = AppAccentThemes[_accentThemeIndex];
+            _clipboardHudWindow.ApplyTheme(ac, _reduceEffectsMode);
+        }
     }
+
+    private void ToggleClipboardHud()
+    {
+        EnsureClipboardHudWindow();
+        _clipboardHudWindow!.ToggleOverlay();
+    }
+
+    private void ShowWindowAndOpenClipboard() => ToggleClipboardHud();
+
+    private void BtnOpenClipboardHud_Click(object sender, RoutedEventArgs e) => ToggleClipboardHud();
 
     private void MainWindow_Closing(object? sender, System.ComponentModel.CancelEventArgs e)
     {
@@ -384,7 +409,10 @@ public partial class MainWindow : Window
             return;
         }
         _tickTimer.Stop();
+        _updateCheckTimer.Stop();
         _displaySvc.SetNightLight(false);
+        try { _clipboardHudWindow?.Close(); } catch { }
+        _clipboardHudWindow = null;
         _skyLinkSvc.Stop();
         _launcherSvc.Dispose();
         _acrXmpSvc.Dispose();
@@ -425,6 +453,7 @@ public partial class MainWindow : Window
 
     private void SelectMainTab(int idx)
     {
+        int dir = idx == _currentMainTabIdx ? 0 : (idx > _currentMainTabIdx ? 1 : -1);
         _currentMainTabIdx = idx;
         PanelDisplays.Visibility = idx == 0 ? Visibility.Visible : Visibility.Collapsed;
         PanelSystem.Visibility = idx == 1 ? Visibility.Visible : Visibility.Collapsed;
@@ -435,16 +464,18 @@ public partial class MainWindow : Window
         var ac = AppAccentThemes[_accentThemeIndex].Accent;
         var sec = AppAccentThemes[_accentThemeIndex].Secondary;
         var activeBg = new LinearGradientBrush(
-            System.Windows.Media.Color.FromArgb(62, ac.R, ac.G, ac.B),
-            System.Windows.Media.Color.FromArgb(32, sec.R, sec.G, sec.B),
+            System.Windows.Media.Color.FromArgb(68, ac.R, ac.G, ac.B),
+            System.Windows.Media.Color.FromArgb(36, sec.R, sec.G, sec.B),
             45);
-        var activeFg = new SolidColorBrush(ac);
+        var activeBorder = new SolidColorBrush(System.Windows.Media.Color.FromArgb(120, sec.R, sec.G, sec.B));
+        var activeFg = new SolidColorBrush(System.Windows.Media.Colors.White);
         var mutedFg = new SolidColorBrush(System.Windows.Media.Color.FromRgb(152, 162, 179));
 
         System.Windows.Controls.Button[] tabs = { TabBtnDisplays, TabBtnSystem, TabBtnProductivity, TabBtnStartup, TabBtnCleaner };
         for (int i = 0; i < tabs.Length; i++)
         {
             tabs[i].Background = i == idx ? activeBg : System.Windows.Media.Brushes.Transparent;
+            tabs[i].BorderBrush = i == idx ? activeBorder : System.Windows.Media.Brushes.Transparent;
             tabs[i].Foreground = i == idx ? activeFg : mutedFg;
         }
 
@@ -456,7 +487,7 @@ public partial class MainWindow : Window
             3 => PanelStartup,
             _ => PanelCleaner
         };
-        AnimateTabReveal(activePanel);
+        AnimateTabReveal(activePanel, dir);
 
         if (idx == 1) RefreshTasksList();
         if (idx == 3) RefreshStartupList();
@@ -490,6 +521,7 @@ public partial class MainWindow : Window
         TxtBrightnessVal.Foreground = new SolidColorBrush(ac);
         TxtCpuStat.Foreground = new SolidColorBrush(ac);
         _launcherWindow?.ApplyTheme(ac, sec, _reduceEffectsMode);
+        _clipboardHudWindow?.ApplyTheme(ac, _reduceEffectsMode);
     }
 
     private void BtnReduceEffects_Click(object sender, RoutedEventArgs e)
@@ -504,6 +536,7 @@ public partial class MainWindow : Window
         _islandWindow?.SetReduceEffects(_reduceEffectsMode);
         var (_, ac, sec) = AppAccentThemes[_accentThemeIndex];
         _launcherWindow?.ApplyTheme(ac, sec, _reduceEffectsMode);
+        _clipboardHudWindow?.ApplyTheme(ac, _reduceEffectsMode);
     }
 
     private void BtnHeaderTheme_Click(object sender, RoutedEventArgs e)
@@ -522,6 +555,7 @@ public partial class MainWindow : Window
             _islandWindow = new DynamicIslandWindow();
             _islandWindow.AnnotateRequested += () => Dispatcher.Invoke(LaunchScreenshotAnnotator);
             _islandWindow.OcrRequested += () => Dispatcher.Invoke(() => BtnOcr_Click(this, new RoutedEventArgs()));
+            _islandWindow.ClipboardRequested += () => Dispatcher.Invoke(ToggleClipboardHud);
         }
         if (!_islandWindow.IsVisible) _islandWindow.Show();
         _islandWindow.PositionTopCenter();
@@ -563,7 +597,7 @@ public partial class MainWindow : Window
         _islandWindow?.SetBorderEffectIndex(ComboIslandBorder.SelectedIndex);
     }
 
-    private void BtnHeaderClipboard_Click(object sender, RoutedEventArgs e) => SelectMainTab(2);
+    private void BtnHeaderClipboard_Click(object sender, RoutedEventArgs e) => ToggleClipboardHud();
 
     // MARK: - SkyLauncher Spotlight (Windows)
 
