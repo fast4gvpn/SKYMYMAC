@@ -29,16 +29,16 @@ trap '/bin/rm -f "$tmp"' EXIT
     !inside { print }
     END { if (inside) exit 2 }
 ' "$hosts" > "$tmp" || { echo 'Khối hosts không hợp lệ; không thay đổi.' >&2; exit 1; }
-if [ "$mode" = install ]; then
-    printf '%s\n' "$begin" '127.0.0.1 genuine.adobe.com' '127.0.0.1 prod.adobegenuine.com' '::1 genuine.adobe.com' '::1 prod.adobegenuine.com' "$end" >> "$tmp"
+# Migrate away from the previous release's managed block without touching
+# user-created entries or other Adobe domains.
+if ! /usr/bin/cmp -s "$hosts" "$tmp"; then
+    backup="/etc/hosts.skymac-$(/bin/date +%Y%m%d-%H%M%S)-$$.bak"
+    /bin/cp -p "$hosts" "$backup"
+    /bin/cat "$tmp" > "$hosts" || { /bin/cp "$backup" "$hosts"; echo 'Không cập nhật được hosts.' >&2; exit 1; }
+    /usr/bin/dscacheutil -flushcache || true
+    /usr/bin/killall -HUP mDNSResponder 2>/dev/null || true
+    echo "Đã xoá khối hosts do bản cũ tạo. Bản sao: $backup"
 fi
-backup="/etc/hosts.skymac-$(/bin/date +%Y%m%d-%H%M%S)-$$.bak"
-/bin/cp -p "$hosts" "$backup"
-/bin/cat "$tmp" > "$hosts" || { /bin/cp "$backup" "$hosts"; echo 'Không cập nhật được hosts.' >&2; exit 1; }
-/usr/bin/dscacheutil -flushcache || true
-/usr/bin/killall -HUP mDNSResponder 2>/dev/null || true
-
-echo "Đã cập nhật hosts. Bản sao: $backup"
 if [ "$mode" = undo ]; then
     if [ -f "$marker" ] && [ -d "$client" ] && [ ! -L "$client" ]; then
         /bin/chmod -a "$acl" "$client" 2>/dev/null || true
